@@ -6,6 +6,8 @@ adımın başında görür.
 """
 from __future__ import annotations
 
+import inspect
+import os
 import threading
 import time
 from typing import Callable
@@ -17,7 +19,18 @@ from .dongu import Isci
 from .kapi import Kapi
 from .model import ModelKatmani
 
-Gonderici = Callable[[str, str, str], None]  # (kanal, alıcı, metin) -> hata yoksa gönderildi
+# (kanal, alıcı, metin[, anahtar]) → köprünün mesaj kimliği (varsa). Dördüncü parametreyi kabul eden
+# göndericiye outbox anahtarı da verilir; köprü aynı anahtarı ikinci kez göndermemelidir.
+# Sıradan istisna = "kesin gönderilmedi" (yeniden denenir). TeslimBelirsiz = "gitmiş olabilir" (yeniden denenmez).
+Gonderici = Callable[..., object]
+
+
+class TeslimBelirsiz(Exception):
+    """Köprü mesajı aldı mı bilinmiyor (zaman aşımı, bağlantı cevap gelmeden koptu)."""
+
+
+class BaskaSurecCalisiyor(RuntimeError):
+    """Aynı ofis veritabanında başka bir çekirdek süreci çalışıyor."""
 
 
 class Cekirdek:
@@ -33,6 +46,24 @@ class Cekirdek:
         self.kapi = Kapi(self.depo, model, ayar)
         self._dur = threading.Event()
         self._isci_thread: threading.Thread | None = None
+        self._kilit_dosyasi = None
+
+    def tek_surec_kilidi(self) -> None:
+        """Bir ofis veritabanını aynı anda tek çekirdek süreci çalıştırır (işletim sistemi dosya kilidi).
+        Süreç ölünce kilit kendiliğinden düşer; elle silinecek bayat dosya kalmaz."""
+        f = open(self.db_yolu + ".kilit", "a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            raise BaskaSurecCalisiyor(f"{self.db_yolu} için başka bir çekirdek süreci çalışıyor; ikincisi başlatılmadı")
+        self._kilit_dosyasi = f
 
     def kurtar(self) -> list[str]:
         """Açılışta: eski kilitleri bırak, yarım yazma niyetlerini programdan okuyarak kapat."""
@@ -40,8 +71,11 @@ class Cekirdek:
         # görevi elinden alınmaz. Çöken sürecin kilidi süresi dolunca kendiliğinden düşer.
         t = D.simdi()
         self.depo.x("UPDATE tasks SET lock_owner=NULL, lock_until=NULL WHERE lock_until IS NOT NULL AND lock_until<?", t)
-        self.depo.x("DELETE FROM app_locks WHERE until<?", t)
         notlar = acik_niyetleri_uzlastir(self.depo, self.araclar)
+        # Gönderim ortasında ölünmüşse mesaj gitmiş olabilir: körlemesine yeniden gönderilmez.
+        for m in self.depo.q("SELECT key FROM outbox WHERE state='gonderiliyor'"):
+            self.depo.x("UPDATE outbox SET state='teslim_belirsiz' WHERE key=?", m["key"])
+            notlar.append(f"{m['key']}: mesajın teslimi belirsiz, yeniden gönderilmedi")
         for n in notlar:
             self.log(f"[kurtarma] {n}")
         return notlar
@@ -51,17 +85,47 @@ class Cekirdek:
                     receteler=self.receteler)
 
     def outbox_gonder(self, gonder: Gonderici) -> int:
+        try:
+            p = inspect.signature(gonder).parameters.values()
+            anahtarli = len(p) >= 4 or any(x.kind == x.VAR_POSITIONAL for x in p)
+        except (TypeError, ValueError):
+            anahtarli = False
         sayi = 0
         for m in self.depo.q("SELECT * FROM outbox WHERE state='kuyrukta' ORDER BY created_at"):
+            # Önce "gönderiliyor" yazılır: arada süreç ölürse mesaj kuyruğa dönmez, belirsiz kalır.
+            self.depo.x("UPDATE outbox SET state='gonderiliyor', tries=tries+1 WHERE key=?", m["key"])
+            arg = (m["channel"], m["to_addr"], m["text"]) + ((m["key"],) if anahtarli else ())
             try:
-                gonder(m["channel"], m["to_addr"], m["text"])
+                uzak = gonder(*arg)
+            except TeslimBelirsiz as h:
+                self.depo.x("UPDATE outbox SET state='teslim_belirsiz' WHERE key=?", m["key"])
+                self.log(f"[outbox] {m['key']} teslimi belirsiz: {h}")
+                continue
             except Exception as h:
-                self.depo.x("UPDATE outbox SET tries=tries+1 WHERE key=?", m["key"])
+                self.depo.x("UPDATE outbox SET state='kuyrukta' WHERE key=?", m["key"])
                 self.log(f"[outbox] {m['key']} gönderilemedi: {h}")
                 continue
-            self.depo.x("UPDATE outbox SET state='gonderildi', sent_at=? WHERE key=?", D.simdi(), m["key"])
+            self.depo.x("UPDATE outbox SET state='gonderildi', sent_at=?, remote_id=? WHERE key=?",
+                        D.simdi(), str(uzak) if uzak else None, m["key"])
             sayi += 1
         return sayi
+
+    def teslim_uzlastir(self, sorgula: Callable[[str], object]) -> list[str]:
+        """Teslimi belirsiz mesajları köprüye sorarak kapatır. sorgula(anahtar) → mesaj kimliği / True
+        (gitmiş), False (gitmemiş, yeniden kuyruğa), None (köprü bilmiyor: belirsiz kalır)."""
+        notlar = []
+        for m in self.depo.q("SELECT key FROM outbox WHERE state='teslim_belirsiz'"):
+            r = sorgula(m["key"])
+            if r is None:
+                notlar.append(f"{m['key']}: hâlâ belirsiz")
+            elif r is False:
+                self.depo.x("UPDATE outbox SET state='kuyrukta' WHERE key=?", m["key"])
+                notlar.append(f"{m['key']}: gitmemiş, yeniden kuyrukta")
+            else:
+                self.depo.x("UPDATE outbox SET state='gonderildi', sent_at=?, remote_id=? WHERE key=?",
+                            D.simdi(), None if r is True else str(r), m["key"])
+                notlar.append(f"{m['key']}: gitmiş")
+        return notlar
 
     def isciyi_baslat(self, bekleme_sn: float = 1.0) -> None:
         isci = self.isci()
@@ -95,18 +159,21 @@ class Cekirdek:
     def durum(self) -> dict:
         r = {s["status"]: s["c"] for s in self.depo.q("SELECT status, COUNT(*) c FROM tasks GROUP BY status")}
         r["outbox_bekleyen"] = self.depo.q1("SELECT COUNT(*) c FROM outbox WHERE state='kuyrukta'")["c"]
+        r["teslim_belirsiz"] = self.depo.q1("SELECT COUNT(*) c FROM outbox WHERE state='teslim_belirsiz'")["c"]
         return r
 
 
 def calistir_sonsuz(c: Cekirdek, gelen_oku: Callable[[], list[dict]], gonder: Gonderici,
                     aralik_sn: float = 1.0) -> None:
     """Basit servis döngüsü: gelenleri kapıya ver, işçi ayrı iş parçacığında, outbox'ı gönder."""
+    c.tek_surec_kilidi()
     c.kurtar()
     c.isciyi_baslat()
     try:
         while True:
             for m in gelen_oku():
-                c.kapi.gelen(m["msg_id"], m["sender"], m.get("text", ""), m.get("attachments"), m.get("channel", "whatsapp"))
+                c.kapi.gelen(m["msg_id"], m["sender"], m.get("text", ""), m.get("attachments"), m.get("channel", "whatsapp"),
+                             yanit_id=m.get("reply_to"))
             c.outbox_gonder(gonder)
             time.sleep(aralik_sn)
     finally:

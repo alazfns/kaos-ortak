@@ -45,6 +45,8 @@ class Recete:
     ad: str
     uyar: Callable[[str, list], bool]   # (görev metni, ekler) → bu reçete uygun mu?
     adimlar: list[ReceteAdimi]
+    surum: str = "1"   # adım sırası ya da kuralı değişince artar; her adımın kaydına yazılır
+    canli: bool = False  # False: deneme reçetesi; yalnız Ayar.deneme_receteleri açıkken çalışır
 
 
 class ReceteBaglami:
@@ -85,7 +87,7 @@ class ReceteBaglami:
         return sonuc
 
     def karar_bul(self, mukellef: str, kosul: str):
-        return self.depo.q1("SELECT * FROM decisions WHERE taxpayer=? AND condition=? ORDER BY at DESC LIMIT 1",
+        return self.depo.q1("SELECT * FROM decisions WHERE taxpayer=? AND condition=? AND replaced_at IS NULL ORDER BY at DESC LIMIT 1",
                             mukellef, kosul)
 
     def cevap(self, soru_metni: str) -> str | None:
@@ -131,13 +133,27 @@ HESAP_SEMASI = {"type": "object", "properties": {
     "required": ["emin_degilim"]}
 
 
+def satir_kosulu(satici: str, urun: str) -> str:
+    """Kararın ve emsalin kapsamı: aynı satıcının AYNI mal/hizmet satırı. Satıcının bütün faturaları değil."""
+    return f"{satici} | {re.sub(r'\s+', ' ', (urun or '').strip().casefold())}"
+
+
 def efatura_recetesi(yazma_araci: str = "fis_kaydet") -> Recete:
-    """XML e-faturayı kayda alma. Model yalnız hesap kararında ve yalnız gerekirse çağrılır.
+    """XML e-faturayı SATIR BAZINDA kayda alma. Model yalnız hesap kararında ve yalnız gerekirse çağrılır.
+
+    DENEME REÇETESİDİR (canli=False): çekirdek bunu yalnız `Ayar.deneme_receteleri` açıkken eşleştirir.
+    Gerçek muhasebe kaydına bağlanması için Ediz tarafının saha onayı ve gerçek fiş aracı gerekir.
 
     1. oku: her XML'i kodla oku; her fatura bir kalem. Alıcı (mükellef) hedef firma olur.
-    2. isle: fatura fatura: hesabı bul → kaydet (niyet → mükerrer → yürüt → geri oku).
-       Hesap sırası: kalıcı karar → yetkilinin cevabı → emsal (araç varsa) → model önerisi + yetkili onayı.
-       Bir faturanın hesabı bekliyorsa diğerleri durmaz; sorular tek mesajda toplanır.
+       Yalnız düz durum işlenir: satış faturası, TRY, tevkifatsız, kendi içinde tutarlı. Gerisi modele devredilir.
+    2. isle: fatura fatura, satır satır hesap bulunur; bütün satırların hesabı belli olunca fatura kaydedilir
+       (niyet → mükerrer → yürüt → geri oku). Her satır için sıra:
+         kalıcı karar (aynı mükellef + aynı satıcı + aynı mal/hizmet) → yetkilinin cevabı →
+         emsal (araç varsa; aynı satıcının aynı satırı, tek anlamlıysa) → model önerisi + yetkili onayı.
+       Model önerisi onaysız kayda dönüşmez. Bir faturanın satırı bekliyorsa diğer faturalar durmaz;
+       sorular tek mesajda toplanır. Kalıcı karar yalnız yetkilinin cevabından doğar.
+    Yazma aracının girdisi: belge_no, ettn, satirlar[{sira, urun, hesap, tutar}], vergiler, odenecek.
+    Tutarlar metin olarak (ondalık kaybı olmadan) geçer; KDV ve cari hesap satırlarını araç kurar.
     """
 
     def uyar(metin: str, ekler: list) -> bool:
@@ -156,53 +172,63 @@ def efatura_recetesi(yazma_araci: str = "fis_kaydet") -> Recete:
             f = r["sonuc"]
             if f["kontroller"] != ["tutarlı"]:
                 raise ModelDevralsin(f"{dosya} kendi içinde tutarsız: {f['kontroller']}")
-            faturalar[kalem] = {"no": f["fatura_no"], "satici": f["satici"].get("ad"),
-                                "satici_kimlik": next(iter(f["satici"].get("kimlik", {}).values()), ""),
-                                "alici": next(iter(f["alici"].get("kimlik", {}).values()), "") or f["alici"].get("ad"),
-                                "odenecek": f["toplam"]["odenecek"]}
+            if (f.get("tip") or "SATIS") != "SATIS" or (f.get("para_birimi") or "TRY") != "TRY" or f.get("tevkifat") \
+                    or any(s.get("tevkifat") for s in f["satirlar"]):
+                raise ModelDevralsin(f"{dosya}: iade/dövizli/tevkifatlı fatura bu reçetenin kapsamında değil")
+            if not f["satirlar"] or any(not s.get("urun") or s.get("tutar") is None for s in f["satirlar"]):
+                raise ModelDevralsin(f"{dosya}: satır bilgisi eksik")
+            satici = f["satici"]
+            faturalar[kalem] = {
+                "no": f["fatura_no"], "ettn": f.get("ettn"), "satici": satici.get("ad"),
+                "satici_kimlik": next(iter(satici.get("kimlik", {}).values()), "") or satici.get("ad"),
+                "alici": next(iter(f["alici"].get("kimlik", {}).values()), "") or f["alici"].get("ad"),
+                "odenecek": f["toplam"]["odenecek"], "vergiler": f.get("vergiler") or [],
+                "satirlar": [{"sira": s["sira"], "urun": s["urun"], "tutar": s["tutar"]} for s in f["satirlar"]]}
         alicilar = {f["alici"] for f in faturalar.values()}
         if len(alicilar) != 1 or not next(iter(alicilar)):
             raise ModelDevralsin(f"faturalar tek bir mükellefe ait değil: {sorted(map(str, alicilar))}")
         b.durum["mukellef"] = next(iter(alicilar))
         b.cekirdek("hedef_belirle", firma=b.durum["mukellef"])
 
-    def hesap_coz(b: ReceteBaglami, kalem: str, f: dict) -> bool:
-        """Hesabı bulursa f['hesap'] ve f['dayanak'] dolar, True döner. Bulamazsa soruyu kaydeder, False."""
+    def hesap_coz(b: ReceteBaglami, kalem: str, f: dict, s: dict) -> bool:
+        """Satırın hesabını bulursa s['hesap'] ve s['dayanak'] dolar, True döner. Bulamazsa soruyu kaydeder, False."""
         mukellef = b.durum["mukellef"]
-        kosul = f"{f['satici_kimlik'] or f['satici']} alış faturası gider hesabı"
+        kosul = satir_kosulu(f["satici_kimlik"], s["urun"])
         k = b.karar_bul(mukellef, kosul)
         if k:
-            f["hesap"], f["dayanak"] = k["choice"], f"kalıcı karar ({k['basis']})"
+            s["hesap"], s["dayanak"] = k["choice"], f"kalıcı karar ({k['basis']})"
             return True
-        if f.get("soru"):
-            cevap = b.cevap(f["soru"])
+        if s.get("soru"):
+            cevap = b.cevap(s["soru"])
             if not cevap:
                 return False  # soru soruldu, cevap bekleniyor
             kodlar = set(HESAP_RE.findall(cevap))
             hesap = kodlar.pop() if len(kodlar) == 1 else None
             if hesap is None:
-                y = b.yorum(f"Yetkiliye şu soruldu: «{f['soru']}». Cevabı: «{cevap}». "
-                            f"Bu fatura için hangi hesap kodunu kastediyor?", HESAP_SEMASI,
-                            baglam="Cevap açık bir hesap kodu ya da önerinin onayı değilse emin_degilim=true ver.")
+                y = b.yorum(f"Yetkiliye şu soruldu: «{s['soru']}». Cevabı: «{cevap}». "
+                            f"Bu satır için hangi hesap kodunu kastediyor?", HESAP_SEMASI,
+                            baglam="Cevap bu satır için açık bir hesap kodu ya da önerinin onayı değilse emin_degilim=true ver.")
                 if y.get("emin_degilim") or not HESAP_RE.fullmatch(str(y.get("hesap") or "")):
-                    raise ModelDevralsin(f"{kalem}: yetkilinin cevabından hesap kodu çıkarılamadı: «{cevap}»")
+                    raise ModelDevralsin(f"{kalem} satır {s['sira']}: yetkilinin cevabından hesap kodu çıkarılamadı: «{cevap}»")
                 hesap = str(y["hesap"])
-            f["hesap"], f["dayanak"] = hesap, "yetkili cevabı"
-            b.cekirdek("karar_kaydet", mukellef=mukellef, kosul=kosul, tercih=hesap, dayanak="yetkili cevabı")
+            s["hesap"], s["dayanak"] = hesap, "yetkili cevabı"
+            b.cekirdek("karar_kaydet", mukellef=mukellef, kosul=kosul, tercih=hesap, dayanak="yetkili cevabı",
+                       kapsam="mukellef")
             return True
         if b.isci.araclar.get("emsal_ara"):
-            r = b.arac("emsal_ara", kalem=kalem, satici=f["satici_kimlik"] or f["satici"])
+            r = b.arac("emsal_ara", kalem=kalem, satici=f["satici_kimlik"], urun=s["urun"])
             hesaplar = (r.get("sonuc") or {}).get("hesaplar") or {} if "hata" not in r else {}
             if len(hesaplar) == 1:
                 hesap, adet = next(iter(hesaplar.items()))
-                f["hesap"], f["dayanak"] = str(hesap), f"emsal: aynı satıcının {adet} önceki fişi"
+                s["hesap"], s["dayanak"] = str(hesap), f"emsal: aynı satıcının aynı satırı, {adet} önceki kayıt"
                 return True
-        y = b.yorum(f"{f['satici']} satıcısından gelen {f['odenecek']} TL'lik alış faturası hangi gider hesabına yazılır?",
-                    HESAP_SEMASI, baglam="Kalıcı karar ve tek anlamlı emsal yok. Tahmin etme; emin değilsen emin_degilim=true.")
-        soru = f"{f['satici']} faturası ({f['no']}, {f['odenecek']} TL) hangi hesaba kaydedilsin?"
+        y = b.yorum(f"{f['satici']} satıcısının faturasındaki «{s['urun']}» satırı ({s['tutar']} TL, KDV hariç) "
+                    f"hangi hesaba yazılır?", HESAP_SEMASI,
+                    baglam="Kalıcı karar ve tek anlamlı emsal yok. Tahmin etme; emin değilsen emin_degilim=true.")
+        soru = f"{f['satici']} faturası ({f['no']}), satır {s['sira']} «{s['urun']}» ({s['tutar']} TL) hangi hesaba kaydedilsin?"
         if not y.get("emin_degilim") and HESAP_RE.fullmatch(str(y.get("hesap") or "")):
             soru += f" Önerim {y['hesap']}" + (f" ({y['gerekce']})" if y.get("gerekce") else "") + ". Uygunsa onaylamanız yeterli."
-        f["soru"] = soru
+        s["soru"] = soru
         b.cekirdek("soru_sor", soru=soru, kalemler=[kalem])
         return False
 
@@ -212,20 +238,25 @@ def efatura_recetesi(yazma_araci: str = "fis_kaydet") -> Recete:
             k = b.kalem(kalem)
             if k and k["klass"] == D.TAMAM:
                 continue
-            if not f.get("hesap") and not hesap_coz(b, kalem, f):
+            eksik = [s for s in f["satirlar"] if not s.get("hesap") and not hesap_coz(b, kalem, f, s)]
+            if eksik:
                 bekleyen += 1
                 continue
-            r = b.arac(yazma_araci, kalem=kalem, belge_no=f["no"], tutar=float(f["odenecek"]), hesap=f["hesap"])
+            r = b.arac(yazma_araci, kalem=kalem, belge_no=f["no"], ettn=f["ettn"] or "",
+                       satirlar=[{"sira": s["sira"], "urun": s["urun"], "hesap": s["hesap"], "tutar": s["tutar"]}
+                                 for s in f["satirlar"]],
+                       vergiler=f["vergiler"], odenecek=f["odenecek"])
             if "hata" in r:
                 raise ModelDevralsin(f"{kalem} kaydedilemedi: {r['hata']}")
-            s = b.cekirdek("kalem_sinifla", kalem=kalem, sinif=D.TAMAM, dayanak=f["dayanak"])
+            s = b.cekirdek("kalem_sinifla", kalem=kalem, sinif=D.TAMAM,
+                           dayanak="; ".join(f"satır {x['sira']}: {x['hesap']} ({x['dayanak']})" for x in f["satirlar"]))
             if "hata" in s:
                 raise ModelDevralsin(s["hata"])
         if bekleyen:
             raise Bekle("hesap kararı yetkiliden bekleniyor")
         n = len(b.durum["faturalar"])
         b.depo.x("UPDATE tasks SET summary=? WHERE id=?",
-                 f"{n} e-fatura kaydedildi ve programdan doğrulandı.", b.tid)
+                 f"{n} e-fatura satır satır kaydedildi ve programdan doğrulandı.", b.tid)
         raise ReceteBitti()
 
-    return Recete("efatura", uyar, [ReceteAdimi("oku", oku), ReceteAdimi("isle", isle)])
+    return Recete("efatura", uyar, [ReceteAdimi("oku", oku), ReceteAdimi("isle", isle)], surum="2", canli=False)

@@ -23,6 +23,7 @@ class Ayar:
     kaynak_mesgul_bekle_sn: float = 20.0
     son_adim_sayisi: int = 8           # bağlama giren son adım sayısı
     dis_bekleme_sn: tuple = (60, 300, 1800, 7200)
+    deneme_receteleri: bool = False    # True: canli=False reçeteler de eşleşir. Gerçek ofiste KAPALI kalır.
 
     @classmethod
     def dosyadan(cls, yol: str) -> "Ayar":

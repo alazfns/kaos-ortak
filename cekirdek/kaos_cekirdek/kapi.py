@@ -55,7 +55,7 @@ class Kapi:
             sender, *D.KAPALI)
 
     def gelen(self, msg_id: str, sender: str, metin: str = "", ekler: list | None = None,
-              channel: str = "whatsapp") -> dict:
+              channel: str = "whatsapp", yanit_id: str | None = None) -> dict:
         ekler = ekler or []
         # 1. yetki: liste boşsa kimse yok
         if not self.ayar.yetkililer or sender not in self.ayar.yetkililer:
@@ -67,6 +67,17 @@ class Kapi:
             return {"karar": "tekrar"}
         # İz, kararla birlikte yazılır. Arada çökerse mesaj işlenmemiş sayılır ve köprü yeniden verir.
         aktif = self._aktif_gorev(sender)
+
+        # Yanıtlanan mesaj bizim bir soru mesajımızsa hangi göreve ait olduğu kuralla bellidir:
+        # sınıflandırıcıya (modele) gidilmez. Komutlar (dur/iptal) yine komut olarak işlenir.
+        if yanit_id:
+            o = self.depo.q1("SELECT task_id FROM outbox WHERE remote_id=? AND kind='soru'", str(yanit_id))
+            g = self.depo.gorev(o["task_id"]) if o else None
+            if g and g["sender"] == sender and g["status"] not in D.KAPALI:
+                aktif = g
+                sorular = self.depo.q("SELECT * FROM questions WHERE task_id=? AND sent=1 AND answer IS NULL", g["id"])
+                if sorular and not komut_coz(metin) and ((metin or "").strip() or ekler):
+                    return self._cevap(msg_id, sender, channel, g, metin, ekler, sorular)
 
         # 3. komut
         komut = komut_coz(metin) if not ekler else None

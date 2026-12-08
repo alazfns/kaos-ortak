@@ -30,12 +30,90 @@ BELIRSIZ_MESAJ = ("Program 'kaydettim' dedi ama kayıt geri okunamadı. Bu kayı
                   "programdan elle kontrol edilmeli.")
 
 
-class KaynakMesgul(AracHatasi):
+# Araç sonucunun beş hâli (mimari/ARAC-SOZLESMESI.md). Araç değer döndürürse "completed";
+# diğer dört hâli aşağıdaki istisnalarla bildirir.
+TAMAMLANDI, SURUYOR, TEKRAR_DENENEBILIR, ENGELLENDI, BELIRSIZ = (
+    "completed", "in_progress", "retryable_error", "blocked", "outcome_unknown")
+
+
+class Suruyor(AracHatasi):
+    """in_progress: işlem başladı, bitmedi (numaralama, gönderim, kabul bekleme). Hata değildir.
+
+    islem: aracın bu işlemi sonradan tanıyacağı kimlik. ilerleme: ölçülebilen durum ("12/40").
+    gozlem: son görülen şey (ekran/durum metni). sonra_sn: bir sonraki yoklama ne zaman."""
+
+    def __init__(self, islem: str, ilerleme: str = "", gozlem: str = "", sonra_sn: float = 30.0):
+        super().__init__(f"işlem sürüyor: {ilerleme or gozlem or islem}")
+        self.islem, self.ilerleme, self.gozlem, self.sonra_sn = str(islem), str(ilerleme), str(gozlem), float(sonra_sn)
+
+
+class TekrarDenenebilir(AracHatasi):
+    """retryable_error: araç HİÇBİR ŞEY yazmadı ve aynı çağrı biraz sonra yeniden denenebilir."""
+
+    def __init__(self, mesaj: str, sonra_sn: float = 30.0):
+        super().__init__(mesaj)
+        self.sonra_sn = float(sonra_sn)
+
+
+class Engellendi(AracHatasi):
+    """blocked: araç işlemi yapmadı ve aynı girdiyle yapamaz (ret, eksik yetki, kimlik/dönem uyuşmazlığı)."""
+
+
+class SonucBelirsiz(AracHatasi):
+    """outcome_unknown: yazma yapılmış olabilir, doğrulanamadı. Kendiliğinden yeniden yazılmaz."""
+
+
+class ZamanAsimi(AracHatasi):
+    """Araç süresinde cevap vermedi; arka planda hâlâ çalışıyor olabilir."""
+
+
+class KaynakMesgul(TekrarDenenebilir):
     """Kaynak (Luca/ETA oturumu) şu an başka bir görevde."""
 
 
 class MasaustuYok(AracHatasi):
     """Masaüstü yürütücüsüne ulaşılamıyor (kullanıcı oturumu kapalı ya da yürütücü çalışmıyor)."""
+
+
+class SahiplikKaybi(Exception):
+    """Bu işçinin görev ya da kaynak kilidi artık başkasında. AracHatasi DEĞİL: işçi görevi hemen bırakır,
+    hiçbir şey yazmaz, durumu değiştirmez."""
+
+
+def sema_hatasi(sema: dict, deger, yol: str = "") -> str | None:
+    """Araç girdisini şemaya göre denetler (JSON Schema'nın kullandığımız alt kümesi: type, required,
+    properties, enum, minimum, maximum, items). Uymuyorsa ilk hatayı döndürür; araç çalıştırılmaz."""
+    t = sema.get("type")
+    ad = yol or "girdi"
+    tipler = {"object": dict, "array": list, "string": str, "boolean": bool}
+    if t in tipler and not isinstance(deger, tipler[t]):
+        return f"{ad}: {t} olmalı"
+    if t == "integer" and (isinstance(deger, bool) or not isinstance(deger, int)):
+        return f"{ad}: tam sayı olmalı"
+    if t == "number" and (isinstance(deger, bool) or not isinstance(deger, (int, float))):
+        return f"{ad}: sayı olmalı"
+    if "enum" in sema and deger not in sema["enum"]:
+        return f"{ad}: şunlardan biri olmalı: {sema['enum']}"
+    if isinstance(deger, (int, float)) and not isinstance(deger, bool):
+        if "minimum" in sema and deger < sema["minimum"]:
+            return f"{ad}: en az {sema['minimum']} olmalı"
+        if "maximum" in sema and deger > sema["maximum"]:
+            return f"{ad}: en fazla {sema['maximum']} olmalı"
+    if isinstance(deger, dict):
+        for r in sema.get("required", []):
+            if r not in deger or deger[r] is None:
+                return f"{(yol + '.') if yol else ''}{r}: zorunlu"
+        for k, alt in (sema.get("properties") or {}).items():
+            if k in deger and deger[k] is not None:
+                h = sema_hatasi(alt, deger[k], f"{(yol + '.') if yol else ''}{k}")
+                if h:
+                    return h
+    if isinstance(deger, list) and isinstance(sema.get("items"), dict):
+        for i, v in enumerate(deger):
+            h = sema_hatasi(sema["items"], v, f"{ad}[{i}]")
+            if h:
+                return h
+    return None
 
 
 @dataclass
@@ -60,6 +138,12 @@ class AracTanimi:
     zaman_asimi: float = 120.0
     kaynak: str | None = None   # "luca" | "eta" ...: kilit + hedef doğrulaması uygulanır
     hedefsiz: bool = False      # kaynağı kullanır ama firma seçimi gerektirmez (ör. firma listesi)
+    # uzun süren işlemler (araç Suruyor fırlatır):
+    izle: Callable[[dict, str], Any] | None = None  # (girdi, islem) → bittiyse sonuç; bitmediyse yine Suruyor
+    surec_tavani_sn: float = 3600.0  # işlem bu kadar sürede bitmezse görev görünür şekilde durur
+    # Yarıda kalan yazma (program cevap vermeden süreç öldü) programda bulunamazsa yeniden yazılsın mı?
+    # Eşzamanlı masaüstü kaydında evet. Geri alınamayan gönderimde (berat, bildirim) hayır: belirsiz kalır.
+    yeniden_denenebilir: bool = True
 
     def model_araci(self) -> Arac:
         sema = json.loads(json.dumps(self.sema))
@@ -111,18 +195,20 @@ def sureli(fn: Callable[[], Any], saniye: float) -> Any:
     t.start()
     t.join(saniye)
     if t.is_alive():
-        raise AracHatasi(f"araç {int(saniye)} sn içinde cevap vermedi (zaman aşımı)")
+        raise ZamanAsimi(f"araç {int(saniye)} sn içinde cevap vermedi (zaman aşımı)")
     if "hata" in kutu:
         raise kutu["hata"]
     return kutu.get("sonuc")
 
 
-def yazma_yurut(depo: D.Depo, tid: str, kalem: str, a: AracTanimi, girdi: dict, on_ek: str = "") -> dict:
+def yazma_yurut(depo: D.Depo, tid: str, kalem: str, a: AracTanimi, girdi: dict, on_ek: str = "",
+                yazmadan_once: Callable[[], None] | None = None) -> dict:
     """Niyet → mükerrer kontrolü → yürüt → geri oku. Her geçiş diske yazılır.
 
     Çökme anında açık kalan niyet, `uzlastir` ile programdan okunarak kapatılır; düğmeye
     körlemesine ikinci kez basılmaz. `on_ek` hedef firmayı anahtara katar: aynı belge numarası
-    iki ayrı firmada birbirine karışmaz.
+    iki ayrı firmada birbirine karışmaz. `yazmadan_once` düğmeye basılmadan hemen önce çağrılır:
+    kilit artık bu işçide değilse SahiplikKaybi fırlatır ve hiçbir şey yazılmaz.
     """
     assert a.anahtar and a.ara and a.geri_oku
     anahtar = f"{a.ad}:{on_ek}{a.anahtar(girdi)}"
@@ -144,14 +230,29 @@ def yazma_yurut(depo: D.Depo, tid: str, kalem: str, a: AracTanimi, girdi: dict, 
         if kanit is not None:
             _kapat(depo, anahtar, kalem, tid, kanit, "dogrulandi")
             return {"durum": "zaten_kayitli", "kanit": kanit}
+    if yazmadan_once:
+        yazmadan_once()
     depo.x("UPDATE side_effects SET state='yurutuluyor', updated_at=? WHERE key=?", D.simdi(), anahtar)
-    sonuc = sureli(lambda: a.yurut(girdi), a.zaman_asimi)
+    try:
+        sonuc = sureli(lambda: a.yurut(girdi), a.zaman_asimi)
+    except Suruyor as s:
+        depo.x("UPDATE side_effects SET state='suruyor', result=?, updated_at=? WHERE key=?",
+               _js({"islem": s.islem}), D.simdi(), anahtar)
+        raise
+    except (ZamanAsimi, SonucBelirsiz):
+        # Süresinde dönmeyen çağrı arka planda hâlâ yazıyor olabilir: bu kayıt yeniden yazılmaz.
+        depo.x("UPDATE side_effects SET state='belirsiz', updated_at=? WHERE key=?", D.simdi(), anahtar)
+        raise SonucBelirsiz(BELIRSIZ_MESAJ)
+    except AracHatasi:
+        # Araç açıkça "yapmadım" dedi (ret ya da yeniden denenebilir hata): niyet açık, yazma yok.
+        depo.x("UPDATE side_effects SET state='niyet', updated_at=? WHERE key=?", D.simdi(), anahtar)
+        raise
     depo.x("UPDATE side_effects SET state='yurutuldu', result=?, updated_at=? WHERE key=?",
            _js(sonuc), D.simdi(), anahtar)
     kanit = a.geri_oku(girdi, sonuc)
     if kanit is None:
         depo.x("UPDATE side_effects SET state='belirsiz', updated_at=? WHERE key=?", D.simdi(), anahtar)
-        raise AracHatasi(BELIRSIZ_MESAJ)
+        raise SonucBelirsiz(BELIRSIZ_MESAJ)
     _kapat(depo, anahtar, kalem, tid, kanit, "dogrulandi")
     return {"durum": "kaydedildi_ve_dogrulandi", "kanit": kanit}
 
@@ -179,10 +280,22 @@ def uzlastir_bir(depo: D.Depo, a: AracTanimi, anahtar: str, girdi: dict) -> dict
         if kanit is not None:
             _kapat(depo, anahtar, satir["item_id"], satir["task_id"], kanit, "dogrulandi")
             return {"durum": "uzlastirildi_kayit_var", "kanit": kanit}
-    if satir["state"] in ("yurutuldu", "belirsiz"):
-        # Program bir kez "kaydettim" demişti ama kayıt bulunamıyor: körlemesine ikinci kez yazılmaz.
+    if satir["state"] == "suruyor":
+        # Uzun işlem başlatılmıştı: yeniden başlatılmaz, yalnız yoklanır.
+        islem = (json.loads(satir["result"] or "{}") or {}).get("islem")
+        if a.izle and islem:
+            sonuc = a.izle(girdi, islem)  # bitmediyse Suruyor fırlatır, durum 'suruyor' kalır
+            kanit = a.geri_oku(girdi, sonuc)
+            if kanit is not None:
+                _kapat(depo, anahtar, satir["item_id"], satir["task_id"], kanit, "dogrulandi")
+                return {"durum": "kaydedildi_ve_dogrulandi", "kanit": kanit}
         depo.x("UPDATE side_effects SET state='belirsiz', updated_at=? WHERE key=?", D.simdi(), anahtar)
-        raise AracHatasi(BELIRSIZ_MESAJ)
+        raise SonucBelirsiz(BELIRSIZ_MESAJ)
+    if satir["state"] in ("yurutuldu", "belirsiz") or (satir["state"] == "yurutuluyor" and not a.yeniden_denenebilir):
+        # Program bir kez "kaydettim" demişti (ya da geri alınamayan bir gönderim yarıda kaldı) ama kayıt
+        # bulunamıyor: körlemesine ikinci kez yazılmaz.
+        depo.x("UPDATE side_effects SET state='belirsiz', updated_at=? WHERE key=?", D.simdi(), anahtar)
+        raise SonucBelirsiz(BELIRSIZ_MESAJ)
     depo.x("UPDATE side_effects SET state='niyet', updated_at=? WHERE key=?", D.simdi(), anahtar)
     return None
 
@@ -195,7 +308,7 @@ def acik_niyetleri_uzlastir(depo: D.Depo, kayit: AracKaydi) -> list[str]:
     açık bırakılır: yazma aracı bir sonraki çağrıda yine önce programı okur.
     """
     notlar = []
-    for s in depo.q("SELECT * FROM side_effects WHERE state IN ('niyet','yurutuluyor','yurutuldu','belirsiz')"):
+    for s in depo.q("SELECT * FROM side_effects WHERE state IN ('niyet','yurutuluyor','yurutuldu','belirsiz','suruyor')"):
         a = kayit.get(s["tool"])
         if not a:
             notlar.append(f"{s['key']}: araç artık yok, elle bakılmalı")
@@ -214,6 +327,9 @@ def acik_niyetleri_uzlastir(depo: D.Depo, kayit: AracKaydi) -> list[str]:
                     notlar.append(f"{s['key']}: hedef firma seçilemedi, açık bırakıldı")
                     continue
             r = uzlastir_bir(depo, a, s["key"], json.loads(s["input"]))
+        except Suruyor as h:
+            notlar.append(f"{s['key']}: işlem sürüyor ({h.ilerleme or h.gozlem or h.islem}), yoklanacak")
+            continue
         except AracHatasi as h:
             notlar.append(f"{s['key']}: kapatılamadı, elle bakılmalı ({str(h)[:80]})")
             continue

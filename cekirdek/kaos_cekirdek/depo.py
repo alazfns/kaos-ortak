@@ -6,6 +6,7 @@ gelen mesajlar, giden mesajlar ve kullanım burada tutulur. Döngü her turda ba
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
 import uuid
@@ -39,9 +40,9 @@ CREATE TABLE IF NOT EXISTS tasks(
   lock_owner TEXT, lock_until REAL,
   no_progress INTEGER DEFAULT 0, model_calls INTEGER DEFAULT 0,
   max_calls INTEGER, max_seconds REAL, wait_until REAL, last_note TEXT, summary TEXT, sig TEXT, kind TEXT,
-  recipe TEXT, target TEXT, last_progress_at REAL);
+  recipe TEXT, target TEXT, last_progress_at REAL, poll TEXT);
 CREATE TABLE IF NOT EXISTS app_locks(
-  resource TEXT PRIMARY KEY, task_id TEXT, owner TEXT, until REAL);
+  resource TEXT PRIMARY KEY, task_id TEXT, owner TEXT, until REAL, gen INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS task_messages(
   task_id TEXT, msg_id TEXT, at REAL, kind TEXT, text TEXT, attachments TEXT,
   PRIMARY KEY(task_id, msg_id));
@@ -59,18 +60,32 @@ CREATE TABLE IF NOT EXISTS questions(
   sent INTEGER DEFAULT 0, answer TEXT, answered_at REAL);
 CREATE TABLE IF NOT EXISTS decisions(
   id INTEGER PRIMARY KEY AUTOINCREMENT, taxpayer TEXT, condition TEXT, choice TEXT,
-  basis TEXT, task_id TEXT, at REAL);
+  basis TEXT, task_id TEXT, at REAL, scope TEXT DEFAULT 'mukellef', authority TEXT, replaced_at REAL);
 CREATE TABLE IF NOT EXISTS messages_in(
   msg_id TEXT PRIMARY KEY, sender TEXT, channel TEXT, at REAL, task_id TEXT, verdict TEXT);
 CREATE TABLE IF NOT EXISTS outbox(
   key TEXT PRIMARY KEY, task_id TEXT, to_addr TEXT, channel TEXT, kind TEXT, text TEXT,
-  state TEXT, created_at REAL, sent_at REAL, tries INTEGER DEFAULT 0);
+  state TEXT, created_at REAL, sent_at REAL, tries INTEGER DEFAULT 0, remote_id TEXT);
 CREATE TABLE IF NOT EXISTS usage(
   id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, step INTEGER, profile TEXT,
   provider TEXT, model TEXT, input INTEGER, cached INTEGER, output INTEGER, at REAL);
 CREATE INDEX IF NOT EXISTS ix_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 """
+
+
+# Şema sürümü. KURAL: şema yalnız EKLEYEREK değişir (yeni tablo, yeni sütun). Sütun silinmez, anlamı
+# değiştirilmez. Böylece eski sürüm kod yeni veritabanını açıp çalışabilir: geri dönüş veri kaybetmez.
+SURUM = 2
+# Eski veritabanlarına eklenecek sütunlar (CREATE TABLE IF NOT EXISTS var olan tabloya sütun eklemez).
+EK_SUTUNLAR = {
+    "tasks": [("sig", "TEXT"), ("kind", "TEXT"), ("recipe", "TEXT"), ("target", "TEXT"),
+              ("last_progress_at", "REAL"), ("poll", "TEXT")],
+    "steps": [("rules", "TEXT")],
+    "app_locks": [("gen", "INTEGER DEFAULT 0")],
+    "decisions": [("scope", "TEXT DEFAULT 'mukellef'"), ("authority", "TEXT"), ("replaced_at", "REAL")],
+    "outbox": [("remote_id", "TEXT")],
+}
 
 
 def simdi() -> float:
@@ -88,7 +103,28 @@ class Depo:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")
+        self._gecis()
+
+    def _gecis(self) -> None:
+        """Şemayı güncel sürüme getirir. Var olan veri yükseltilmeden önce yanına yedeği alınır."""
+        v = self.db.execute("PRAGMA user_version").fetchone()[0]
+        dolu = self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tasks'").fetchone()
+        if dolu and v < SURUM and self.yol != ":memory:":
+            yedek = f"{self.yol}.yedek-v{v}"
+            if not os.path.exists(yedek):
+                hedef = sqlite3.connect(yedek)
+                try:
+                    self.db.backup(hedef)
+                finally:
+                    hedef.close()
         self.db.executescript(SEMA)
+        for tablo, sutunlar in EK_SUTUNLAR.items():
+            var = {r["name"] for r in self.db.execute(f"PRAGMA table_info({tablo})")}
+            for ad, tip in sutunlar:
+                if ad not in var:
+                    self.db.execute(f"ALTER TABLE {tablo} ADD COLUMN {ad} {tip}")
+        if v < SURUM:
+            self.db.execute(f"PRAGMA user_version={SURUM}")
 
     def kapat(self) -> None:
         self.db.close()
