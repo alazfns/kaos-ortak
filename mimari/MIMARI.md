@@ -1,0 +1,424 @@
+# KAOS Dijital Personel: yeni mimari (taslak 1)
+
+9 Aralık 2026 · Alaz tarafı (Claude Code) yazdı · Durum: **taslak, hiçbir parçası kurulmadı ya da denenmedi.**
+Ediz'in devir rehberinin (8 Aralık, "Tam Devir Rehberi") hedeflerini ve eksiklerini temel alır. Rehberdeki ofis adları, sırlar ve müşteri bilgisi bu repoya bilerek alınmadı (repo herkese açık).
+
+Okuyucu: Alaz, Ediz ve ikisinin modeli (Claude, Codex). Belge tek kaynak olsun diye yazıldı; bir karar değişirse burada değişir.
+
+---
+
+## 0. Kısa özet
+
+- **Akış aynı kalıyor:** Yetkili kişi → WhatsApp ya da panel → ofis köprüsü → ofis çekirdeği (adaptör + model) → Luca / DENK-Luca ya da ETA (kaydı yapar, geri okuyup doğrular) → doğrulanmış sonuç yetkiliye.
+- **Değişen üç şey:**
+  1. **Model değiştirilebilir bir parça oluyor.** Döngüyü, iş kaydını, kuralları ve doğrulamayı biz tutuyoruz. Model yalnız "bu adımda ne yapayım?" sorusuna cevap veren bir çağrı. Codex oturumu, Claude oturumu ya da herhangi bir sağlayıcının kendi ajan aracı sistemin parçası değil.
+  2. **İş bitene kadar kendi başına çalışan döngü ("içeride" çalışma).** Model turu bitince iş yarıda kalmıyor. Görevin durumu ofisteki veritabanında; çökme, yeniden başlatma, model hatası olsa da iş kaldığı adımdan sürüyor. "Bitti" kararını model değil sistem veriyor.
+  3. **Tek çekirdek, tek merkez.** Her ofise aynı kod, ofis farkı yalnız ayarda. Tek panel (`panel.denkmuhasebe.com.tr`), anlık iletişim gate üzerinden.
+
+---
+
+## 1. İlkeler (bunlar tartışmaya açılmadan değişmez)
+
+| # | İlke | Neden |
+|---|---|---|
+| 1 | **Modelden bağımsızlık.** Çekirdek hiçbir sağlayıcıya özel özellik kullanmaz. Model, aynı sözleşmeyi konuşan bir sürücünün arkasındadır. | KAOS Codex oturumuna, bizim eski işler Claude/n8n'e bağlıydı; ikisinde de "ağzımız yandı". |
+| 2 | **Döngü bizim.** İş durumu, plan, adımlar, kanıtlar ve kararlar ofisin veritabanında tutulur, konuşma geçmişinde değil. | Rehber: "Konuşma iş kaydı değildir." Tur bitince iş kaybolmamalı. |
+| 3 | **Kodla zorlanabilen kural yönergeye yazılmaz, koda yazılır.** Tek kabul mesajı, tekilleştirme, iş dışı sessizlik, "bitti" ölçütü, yetkili listesi, yazma öncesi mükerrer kontrolü kodda. Modele yalnız muhakeme gerektiren kurallar gider. | Yönerge modelden modele farklı uygulanır; kod uygulanmaz diye bir şey yok. |
+| 4 | **Doğrulanmış sonuç.** Yazma işi, programdan geri okunmadan "yapıldı" sayılmaz. | Rehber kural 9 ve 11. |
+| 5 | **Az kademe.** Ofiste tek servis, merkezde tek panel. Yeni katman eklemek gerekçe ister. | 8 Aralık kararı: az kademe, tek merkez, standart sonuç. |
+| 6 | **Müşteri verisi ofiste kalır.** Merkeze iş özeti, sayaç ve durum gider; asıl belge gitmez. Modele giden veri ayrı karar konusudur (bölüm 11). | KVKK ve muhasebe ofisinin güveni. |
+| 7 | **Model serbest komut çalıştırmaz.** Model yalnız tanımlı araçları çağırır; her aracın yan etkisi, yetkisi ve doğrulaması kodda tanımlıdır. | Bugünkü "tam yetkili model oturumu" denetlenemiyor ve test edilemiyor. |
+
+---
+
+## 2. Genel resim
+
+```
+                        ┌──────────────────────────── MERKEZ (Cloudflare) ────────────────────────────┐
+                        │  Panel Worker (panel.denkmuhasebe.com.tr)          Gate (ofis başına 1 DO)   │
+                        │  - ofis, cihaz, yetkili listesi                    - anlık mesaj / komut      │
+                        │  - kural sürümleri, ürün sürümü (manifest)         - "dur", "iptal", "beklet" │
+                        │  - iş özetleri, sayaçlar, abonelik                 - çevrimiçi / son görülme  │
+                        │  - model geçidi (öneri, bölüm 4.4)                                            │
+                        └───────────────▲───────────────────────────────▲──────────────────────────────┘
+                                        │ seyrek eşitleme (HTTPS)        │ tek uzun bağlantı (WSS, ofisten dışarı)
+┌───────────────────────────────────────┼────────── OFİS BİLGİSAYARI (Windows) ─┼──────────────────────────┐
+│                                       │                                       │                          │
+│  WhatsApp köprüsü (Node, mevcut) ──►  ┌──────────────── OFİS ÇEKİRDEĞİ (tek servis) ─────────────────┐   │
+│                                       │                                                             │   │
+│                                       │  Kapı: yetki · tekilleştirme · kapsam · ek toplama          │   │
+│                                       │        │                                                    │   │
+│                                       │        ▼                                                    │   │
+│                                       │  İş deposu (SQLite): görevler · adımlar · kanıtlar ·        │   │
+│                                       │                      kararlar · outbox · sayaç              │   │
+│                                       │        │                       ▲                            │   │
+│                                       │        ▼                       │ checkpoint (her adım)      │   │
+│                                       │  Döngü işçisi ──► Model katmanı ──► (API, sağlayıcı fark etmez)│
+│                                       │        │                                                    │   │
+│                                       │        ▼                                                    │   │
+│                                       │  Araç katmanı: Luca (DENK-Luca) · ETA (SQL) · dosya/OCR ·   │   │
+│                                       │                emsal arama · mükellef kararları             │   │
+│                                       │        │                                                    │   │
+│                                       │        ▼                                                    │   │
+│                                       │  Bildirim outbox ──► WhatsApp köprüsü / Gate                │   │
+│                                       │  Gözetmen: sağlık, yeniden başlatma, durum ekranı           │   │
+│                                       └─────────────────────────────────────────────────────────────┘   │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Bugünkü yapıyla fark: Ofisteki "yerel adaptör + model oturumu" kutusu ikiye ayrılıyor. Döngü, iş deposu, kurallar ve araçlar çekirdekte. Model ise çekirdeğin çağırdığı bir hizmet.
+
+---
+
+## 3. Ofis çekirdeği: parçalar
+
+Ofiste **tek bir Windows servisi** çalışır (öneri: Python; bugünkü adaptör, `eta_engine.py` ve ETA araçları zaten Python). WhatsApp köprüsü (Node) ve DENK-Luca (C#) ayrı süreç olarak kalır; çekirdek onlarla yerel olarak konuşur.
+
+| Parça | Görevi | Bugünkü karşılığı |
+|---|---|---|
+| Kapı | Gelen her mesajı süzer: yetkili mi, daha önce işlendi mi, iş mi sohbet mi, hangi göreve ait | `direct_adapter.py` içinde dağınık |
+| İş deposu | Görevin tek doğru kaydı | `personel-is-takibi.json` + görev dosyaları (model yazıyor) |
+| Döngü işçisi | Görevi sahiplenir, adım adım yürütür, bitene ya da gerçekten beklemeye düşene kadar sürdürür | **Yok** (rehberin "en önemli eksik" dediği) |
+| Model katmanı | Modeli sağlayıcıdan bağımsız çağırır | Codex CLI oturumu |
+| Araç katmanı | Programlara güvenli, tanımlı erişim | Model oturumunun serbest erişimi + DENK-Luca + `eta_engine.py` |
+| Bildirim outbox | Durum geçişi başına tek mesaj, teslim takibi | `agent-outbox` (köprü) |
+| Gözetmen | Sağlık, yeniden başlatma, durum ekranı | Mevcut gözetmen |
+
+---
+
+## 4. Model katmanı (modelden bağımsızlık)
+
+### 4.1 Tek sözleşme
+Çekirdek modelle yalnız şu sözleşmeyle konuşur. Sağlayıcıya özel her şey sürücünün içinde kalır.
+
+```
+istek:
+  profil:      "muhakeme" | "okuma" | "siniflandirma"     (hangi model, merkez ayarından gelir)
+  sistem:      kurallar + görev özeti (düz metin)
+  mesajlar:    [{rol, içerik, ekler?}]
+  araçlar:     [{ad, açıklama, giriş_şeması (JSON Schema)}]
+  sınırlar:    {en_fazla_çıktı, zaman_aşımı_sn}
+
+cevap:
+  tür:         "metin" | "araç_çağrıları" | "hata"
+  metin?:      string
+  araç_çağrıları?: [{çağrı_id, ad, girdi}]
+  kullanım:    {giriş, önbellek, çıkış, model, sağlayıcı, istek_id}
+  hata?:       {sınıf: "geçici" | "kota" | "içerik" | "kalıcı", açıklama}
+```
+
+### 4.2 Sürücüler
+- **OpenAI uyumlu sürücü:** OpenAI, DeepSeek, OpenRouter, Gemini'nin OpenAI uyumlu ucu ve yerel model sunucuları (vLLM, Ollama) bu biçimi konuşur. Tek sürücü çoğunu kapsar.
+- **Anthropic sürücüsü:** Claude için ayrı.
+- Yeni sağlayıcı = yeni sürücü dosyası. Çekirdekte değişiklik yok.
+- Sürücü kabul testi: aynı 20 sabit çağrı (araç çağırma, uzun metin, görüntü okuma, hata) her sürücüde geçmeden sürücü kullanılmaz.
+
+### 4.3 Profiller ve yedek zinciri
+- **muhakeme:** plan, emsal değerlendirme, kayıt kararı. En güçlü model.
+- **okuma:** fatura, fiş, banka ekstresi görüntüsü/PDF okuma. Görüntü destekli model.
+- **siniflandirma:** "bu mesaj iş mi?", "bu cevap hangi soruya?" Ucuz, hızlı model.
+- Her profilin merkezde tanımlı **sabit bir modeli** ve bir **yedeği** var. Yedek yalnız "geçici" ve "kota" hatalarında devreye girer; yedeğe geçiş iş kaydına yazılır.
+- Model seçimi ofis başına değil, merkezde ve sürümlü (8 Aralık kararı: "seçilen model merkeze sabitlenir"). Model değişikliği = yeni sürüm, önce deneme seti (bölüm 13).
+
+### 4.4 Anahtar nerede durur? (öneri: merkezde "model geçidi")
+İki yol var:
+
+| | A) Model geçidi merkezde (öneri) | B) Anahtar ofiste |
+|---|---|---|
+| Nasıl | Ofis, modele merkezdeki küçük bir Worker üzerinden gider. Anahtar yalnız merkezde. | Her ofiste sağlayıcı anahtarı. |
+| Acil kesme | Merkezde tek düğme: ofis ya da tüm filo anında durur. | Her ofise ayrı ulaşmak gerekir. |
+| Sayaç / bütçe | Gerçek kullanım merkezde, kesin. İş türüne göre makbuz. | Ofis raporlar, eksik kalabilir. |
+| Anahtar sızıntısı | Ofis bilgisayarı ele geçse anahtar yok. | Her ofis bir sızıntı noktası. |
+| Bedeli | Bir ağ adımı daha (Cloudflare, gecikme küçük). Belge içeriği merkezden **geçer** (saklanmaz). | Bir kademe az. |
+
+Öneri A, çünkü acil kesme ve sayaç rehberin açık eksikleri. Karar Alaz ve Ediz'de (bölüm 16).
+
+### 4.5 Bu katmana girmeyenler
+- Sağlayıcının kendi "ajan" ürünleri (Codex CLI, Claude Code, Assistants vb.): kendi döngüsünü ve hafızasını tutuyor, bizim kaydımızın dışında kalıyor.
+- Sağlayıcıya özel hafıza, dosya deposu, sunucu tarafı araçları.
+- Modelin ofiste oturum açması. **Kurulumdan model girişi adımı tamamen kalkar.**
+
+---
+
+## 5. Kesintisiz döngü (çekirdeğin kalbi)
+
+### 5.1 Görev durumları
+Rehberin hedef durumları aynen alınır, ikisi eklenir:
+
+```
+received → accepted → running ⇄ waiting_information
+                         │   ⇄ waiting_external
+                         │   ⇄ paused_by_user
+                         ├──► verification_required ──► running
+                         ├──► stuck (yeni)            → yetkiliye tek mesaj, insan kararı bekler
+                         ├──► cancelled
+                         └──► completed  |  partially_completed (yeni: kalan iş yalnız 3/4. sınıfta)
+```
+
+Geçişleri yalnız çekirdek yapar. Model "bitti" dese de durum değişmez; çekirdek bölüm 5.4'teki ölçüte bakar.
+
+### 5.2 İş kaydı (SQLite tabloları, özet)
+
+| Tablo | İçerik |
+|---|---|
+| `tasks` | görev kimliği, ofis, mükellef, dönem, kapsam, kaynak mesaj, yetkili, durum, plan sürümü, kilit sahibi + kilit süresi, süre/maliyet tavanı |
+| `task_items` | görevdeki her belge/satır: asıl dosya, belge kimliği, **sınıf** (kural 11'in 6 sınıfı), dayanak, fiş no |
+| `steps` | her adım: sıra, model çağrısı özeti, araç çağrıları, sonuç, kullanım, süre |
+| `side_effects` | her yazma işlemi: niyet → çalıştırıldı → geri okundu (bölüm 5.5) |
+| `questions` | sorulan soru, ilgili belgeler, mesaj kimliği, cevap, karar |
+| `decisions` | mükellef karar hafızası: tarih, yetkili, koşul, hesap tercihi, dayanak |
+| `messages_in` | gelen mesaj kimlikleri (tekilleştirme) |
+| `outbox` | `task_id + transition_id` benzersiz, teslim seviyesi |
+| `usage` | model kullanım makbuzu (adım, profil, model, token) |
+
+Asıl belgeler diskte (`Calismalar/<görev>/asil/`), kayıtta yalnız yolu ve özeti.
+
+### 5.3 Bir döngü turu
+
+```
+1. SAHİPLEN   Yapılabilir görevi atomik kilitle (tek yürütücü; kilit süreli, işçi yaşarken yenilenir).
+2. KONTROL    Durum hâlâ running mi? İptal/beklet geldi mi? Süre/maliyet tavanı aşıldı mı?
+3. BAĞLAM     Görev kaydından taze bağlam kur: kapsam, açık belgeler ve sınıfları, son N adımın özeti,
+              ilgili mükellef kararları, ilgili kurallar. (Uzayıp giden sohbet yok; her tur kayıttan kurulur.)
+4. KARAR      Model katmanını çağır: "sıradaki adım ne?" → araç çağrısı ya da metin.
+5. YÜRÜT      Araçları çalıştır (bölüm 6). Yazma işiyse bölüm 5.5'in sırası.
+6. KAYDET     Adımı, sonucu, sınıf değişikliklerini, kullanımı tek işlemde (transaction) yaz = checkpoint.
+7. DEĞERLENDİR Çekirdek ölçüte bakar (5.4): devam / beklemeye al / bitir / takıldı.
+8. Devam ise 2'ye dön. Değilse kilidi bırak, gerekiyorsa outbox'a tek mesaj yaz.
+```
+
+Bağlamın her turda kayıttan kurulması iki şey kazandırır: görev saatlerce sürebilir (bağlam şişmez) ve görevin ortasında model değişebilir (yeni model aynı kayıttan devam eder).
+
+### 5.4 "Bitti" ölçütü (kodda)
+Rehberin kural 11'indeki altı sınıf, her `task_items` satırında bir alan olarak tutulur:
+
+1. araştırılacak · 2. uygulanacak/doğrulanacak · 3. dış bilgi/karar bekleyen · 4. yetkilinin üstlendiği · 5. tamamlanmış · 6. kaydı var, inceleme açık
+
+- 1. ya da 2. sınıfta satır varsa görev **bitemez**, döngü sürer.
+- Bir satır 5. sınıfa ancak `side_effects` tablosunda o satırın **geri okunmuş** kaydı varsa geçer.
+- Hepsi 5 ise `completed`. 1-2 boş, 3-4-6 dolu ise `partially_completed` ya da `waiting_information`; kalanlar sonuç mesajında listelenir.
+- Model bir satırı "tamamlandı" diye işaretlemek isterse çekirdek kanıtı arar; yoksa reddeder ve sebebi bir sonraki tura bağlam olarak verir.
+
+### 5.5 Yazma işlemleri: niyet → yürüt → geri oku
+Luca/ETA'ya fiş kaydı, cari açma, berat gönderme gibi **geri dönüşü zor** her işlem şu sırayla yapılır:
+
+1. **Niyet kaydı:** `side_effects`'e "şunu yazacağım" (mükellef, belge kimliği, tutar, benzersiz anahtar) yazılır.
+2. **Mükerrer kontrolü:** Programdan aynı belge/tutar/tarihle kayıt aranır. Varsa yazılmaz, mevcut kayıt bağlanır.
+3. **Yürüt:** Araç çalışır.
+4. **Geri oku:** Kayıt programdan okunur: fiş no, satırlar, tutar, denklik.
+5. **Kapat:** Niyet "doğrulandı" olur, belge 5. sınıfa geçer.
+
+Çökme, zaman aşımı ya da elektrik kesintisinde niyet açık kalmışsa, işçi yeniden başlayınca **önce 2. ve 4. adımı** yapar (program ne diyor?). Düğmeye körlemesine tekrar basılmaz. Rehberin "kaydetme yanıtı kaybolur → önce gerçek program kaydı uzlaştırılır" kabul senaryosu bununla karşılanır.
+
+### 5.6 Takılmayı ve boş dönmeyi önleme
+- **İlerleme sayacı:** Bir turda hiçbir `task_items` sınıfı değişmediyse ve yeni kanıt yoksa sayaç artar. 3 turda ilerleme yoksa görev `stuck` olur, yetkiliye tek kısa mesaj gider.
+- **Aynı çağrı tekrarı:** Aynı araç, aynı girdiyle aynı sonucu 2 kez verdiyse üçüncüsü engellenir (rehber: "aynı sonuçsuz sorguyu sebepsiz tekrarlama").
+- **Tavanlar:** görev başına en fazla süre, en fazla model çağrısı, en fazla maliyet (iş türüne göre merkez ayarı). Tavan dolunca `stuck`, sessiz kapanma yok.
+- **Kalp atışı:** Çalışan görev her adımda merkeze küçük bir durum sinyali yollar (gate üzerinden). Panel "şu görev, şu adımda, son hareket 40 sn önce" gösterir.
+
+### 5.7 Bekleme ve dönüş
+- `waiting_information`: soru `questions`'a yazılır, tek toplu mesaj gider. Cevap gelince kapı onu soruya bağlar (sınıflandırma profili + mesaj kimliği), görev `running`'e döner, **yalnız etkilenen satırlar** yeniden değerlendirilir.
+- `waiting_external`: GİB, banka, program kapalı gibi dış durumlar. Kontrol aralığı artan beklemeyle (1 dk, 5 dk, 30 dk, 2 sa).
+- `paused_by_user` / `cancelled`: komut WhatsApp'tan ya da panelden (gate) gelir. Döngü her adımın başında bakar. **Yazma ortasında kesilmez:** açık niyet kapanır, sonra durur. İptal yapılmış kaydı silmez (kural 16).
+
+### 5.8 Servis yeniden başlayınca
+1. Süresi dolmuş kilitleri bırak.
+2. Açık niyetleri uzlaştır (5.5).
+3. `running` görevleri kaldığı adımdan sürdür. `waiting_*` görevler beklemede kalır.
+4. Outbox'ta gönderilmemiş mesajları gönder (tekilleştirme sayesinde çift mesaj olmaz).
+
+---
+
+## 6. Araç katmanı
+
+### 6.1 Araç sözleşmesi
+Her araç kodda şöyle tanımlanır:
+
+```
+ad:            "luca.fis_kaydet"
+açıklama:      modelin göreceği kısa metin
+giriş_şeması:  JSON Schema
+yan_etki:      "okuma" | "yazma" | "dış_gönderim"
+mükerrer_anahtarı: girdiden üretilen benzersiz anahtar (yazma için zorunlu)
+geri_oku:      yazmadan sonra çalışacak doğrulama aracı (yazma için zorunlu)
+zaman_aşımı:   saniye
+izin:          hangi ofis ayarında açık
+```
+
+### 6.2 İlk araç ailesi
+| Aile | Araçlar (örnek) | Kaynak |
+|---|---|---|
+| `luca.*` | firma seç, hesap planı oku, fiş ara, fiş kaydet, cari ara/aç, berat adımları | DENK-Luca'yı sarar; DENK-Luca'ya dokunulmaz |
+| `eta.*` | firma seç, fiş sorgula (SQL), kayıt, modül aç/kapat | `eta_engine.py` + SQL |
+| `belge.*` | PDF/XML/ZIP aç, görüntüden oku (okuma profili), satırlara ayır | yeni |
+| `emsal.*` | aynı mükellefin benzer fişlerini bul, hesap kartı geçmişi | Luca/ETA okuma araçları üstünde |
+| `karar.*` | mükellef kararını oku/yaz | iş deposu |
+| `iletisim.*` | yetkiliye soru sor (outbox'a yazar, doğrudan göndermez) | iş deposu |
+
+Model kabuk komutu, serbest SQL yazma, dosya silme gibi genel yetkiler **almaz**. Gerekiyorsa dar bir araç yazılır, testten geçer, sürümle dağıtılır (rehber: "ofisin yazdığı kod inceleme-test-pilot sonrasında merkeze alınır").
+
+---
+
+## 7. Kanallar ve kapı
+
+- **WhatsApp:** Mevcut köprü korunur (oturum, QR, mesaj kimlikleri). Köprü yalnız mesajı diske ve çekirdeğe iletir; karar vermez.
+- **Panel:** Gate üzerinden (yazıldı, 8 Aralık'ta canlı testte 17/17; henüz adaptöre bağlı değil). Eski 3 sn yoklama yolu kalkar.
+- **Kapı sırası:**
+  1. **Yetki:** Gönderen yetkili listede mi? **Liste boşsa kimse kabul edilmez** (kapalı varsayılan, kodda zorunlu). Liste kurulumda yazılır, merkezden eşitlenir.
+  2. **Tekilleştirme:** Mesaj kimliği daha önce işlendiyse dur.
+  3. **Kapsam:** İş mi? (sınıflandırma profili). Değilse sessiz kal, kayda "kapsam dışı" yaz.
+  4. **Bağlama:** Açık bir soruya cevap mı, mevcut göreve ek mi, yeni görev mi?
+  5. **Ek toplama:** Aynı kişiden kısa sürede gelen çoklu fotoğraf/belge tek görevde toplanır (pencere süresi ayarlı, ör. 60 sn). Ek başına mesaj yok.
+  6. **Kabul:** Yeni görevde tek kısa kabul mesajı outbox'a ("sıraya aldım" ya da "başladım").
+
+---
+
+## 8. Bildirim
+
+- Durum geçişi başına **en fazla bir mesaj**; `task_id + transition_id` benzersiz.
+- Mesaj türleri: kabul, tek toplu soru, sonuç (tam/kısmi), takıldı, iptal/bekletme onayı. Ara ilerleme mesajı yok (panelde görünür).
+- Teslim seviyeleri ayrı tutulur: kuyruğa yazıldı · sunucu kabul etti · cihaza ulaştı · okundu.
+- Dil ve ton rehberin kural 3'ü (2-4 kısa cümle, "K.A.O.S. Dijital Personel" adı, model adı geçmez).
+- Mesaj metnini model yazabilir, ama **ne zaman ve kaç mesaj** gideceğine çekirdek karar verir.
+
+---
+
+## 9. Kurallar ve hafıza
+
+- **Kural katmanları** (rehberdeki zincir korunur): ortak standart (şu an 1.2) → ofis ek talimatı → mükellef kararları. Hepsi merkezde sürümlü ve hash'li; ofis aldığı sürümü geri bildirir.
+- **Modelden bağımsız yazım:** Kurallar düz Türkçe metin; belli bir modelin biçimine (ör. `AGENTS.md` özel davranışı) dayanmaz. Bölüm 1, ilke 3'e göre kodla zorlanan kurallar metinden çıkarılır ya da "sistem bunu zaten uygular" diye kısaltılır; modelin bağlamı küçülür.
+- **Her turda yalnız ilgili parça:** Bütün kural metni her adımda gönderilmez. Görev türüne göre (fatura, banka, berat, Luca, ETA) ilgili bölümler seçilir.
+- **Mükellef karar hafızası:** `decisions` tablosu, yapılandırılmış (koşul, hesap, dayanak). Bağlam kurulurken ilgili mükellefin kararları eklenir; aynı soru bir daha sorulmaz.
+- Mükellef kararı ortak kurala dönüşmez (rehber).
+
+---
+
+## 10. Merkez (panel)
+
+Taban olarak `panel.denkmuhasebe.com.tr` (rehberde "Yeni ofis paneli", saol kaynağı) önerilir; Ediz "en son burada toplarız" dedi. Eski panel ile şema farkı (aynı numaralı migration'lar farklı tablolar) taşımadan önce haritalanır.
+
+Merkezin tuttukları:
+- Ofis, cihaz eşlemesi, yetkili listesi, abonelik ve yerel yetki süresi.
+- Kural sürümleri, ürün sürüm manifesti (kod hash'i, şema sürümü, kural sürümü, model ayarı).
+- Görev **özetleri** (durum, adım sayısı, son hareket, sınıf sayıları), belge içeriği değil.
+- Kullanım makbuzları (model katmanından, kesin). Fiyat bilgisi yoksa token sayısı para diye gösterilmez.
+- Gözlem havuzu: Luca/ETA'daki tekrar eden sorunlar (kaynak, adım, sorun, sonuç, öneri). Müşteri belgesi değil, yalnız teknik gözlem; yeni araç ihtiyacını buradan görürüz.
+- Model geçidi (bölüm 4.4 kararına bağlı).
+
+Panel yükü: Panel durum bilgisini gate'ten olay olarak alır; "birkaç saniyede bir bütün ofisler + son işler" tarzı toplu sorgu kalkar; yalnız değişen veri okunur.
+
+**Acil kanal:** Panelden "dur" → gate → çekirdek, saniyeler içinde. Gate ya da internet yoksa yedek: yetkili WhatsApp'tan "dur". Model geçidi seçilirse üçüncü yol: merkez model çağrılarını keser, döngü bir sonraki adımda `stuck`'a düşer.
+
+**Panel kesilirse:** Geçerli yerel yetki süresince (bugünkü varsayılan 24 saat, cihaza bağlı) ofiste iş sürer, olaylar sonra tekilleştirilerek gönderilir. Model geçidi merkezdeyse model çağrısı da kesilir; bu A seçeneğinin bilinen bedeli (bölüm 16).
+
+---
+
+## 11. Veri ve gizlilik
+
+- Asıl belgeler, mükellef kararları ve iş kaydı ofiste kalır.
+- Merkeze: özet, sayaç, durum, kural ve sürüm.
+- **Modele giden veri:** Belge görüntüsü ve içeriği model sağlayıcısına gider (API yolu seçildiği için kaçınılmaz). Yapılması gerekenler: sağlayıcının veri saklama ve eğitimde kullanma koşullarının **birincil kaynaktan** kontrolü, ofisle yapılacak sözleşmede açık madde, mümkünse sıfır saklama seçeneği olan uç. Bu belgede hiçbir sağlayıcı için koşul iddia edilmiyor; kontrol edilmedi.
+- Sırlar (Luca/ETA giriş bilgisi, cihaz anahtarı) Windows'un korumalı deposunda (DPAPI), hiçbir zaman kayıtta, mesajda, modele giden bağlamda değil.
+
+---
+
+## 12. Kurulum, güncelleme, geri alma
+
+- **Tek paket, her ofise aynı.** Ofis farkı `ofis-ayari.json`'da: ofis kimliği, program (Luca/ETA), çalışma yolları, yetkili listesi, açık araçlar.
+- **Kurulum adımları:** ön kontrol (Windows, Python, Node, Luca/ETA, SQL erişimi) → panelde tek kullanımlık eşleme kodu → ayar yazılır (**yetkili listesi dahil**) → WhatsApp bağlıysa korunur → kurallar indirilir, hash geri okunur → salt okuma testi ("bilgisayar adını bildir", "firma listesini oku") → servis etkin.
+- **Model girişi adımı yok** (API yolu).
+- **Güncelleme:** yeni sürüm ayrı klasöre → manifest/hash doğrulama → çalışan görev varsa adım sınırında bekle → geçiş → yeni süreç sürüm/yol doğrulaması. İş deposu ve WhatsApp oturumu dokunulmaz. Bozulursa kod geri döner, veri geri dönmez.
+- **Yayın sırası:** pilot ofis → gerçek kabul → küçük grup → filo (rehberdeki sıra).
+
+---
+
+## 13. Deneme seti ve kabul testleri
+
+### 13.1 Model deneme seti (8 Aralık kararının ilk adımı)
+- Gerçek işlerden **10-15 görev**, anonimleştirilmiş: fatura (tekli, çok satırlı, tevkifatlı), market fişi (karışık kalem), banka ekstresi, telekom faturası (devir/yuvarlama), cari yok durumu, emsal dışı yorum gerektiren belge, iş dışı mesaj, aynı mesajın iki kez gelmesi.
+- Her görev için **beklenen doğru sonuç** önceden yazılır (hangi hesap, hangi tutar, soru sorulmalı mı).
+- Eski paneldeki hatalı işlerin kayıtları (Ediz'den bekleniyor) sete hata türlerine göre eklenir.
+- Aynı set 2-3 modelde, **gerçek Luca/ETA'ya yazmadan** (araçlar "kuru çalışma" kipinde) koşulur. Ölçülen: doğru karar oranı, gereksiz soru, eksik soru, uydurma, maliyet, süre.
+- Kayıt: set, beklenen sonuçlar ve sonuç tablosu bu repoda (anonim).
+
+### 13.2 Döngü kabul testleri (modelsiz, sahte araçlarla)
+Rehberin kabul tablosu doğrudan test olur:
+
+| Senaryo | Beklenen |
+|---|---|
+| Aynı mesaj iki kez | Tek görev, tek kayıt, tek bildirim |
+| 15 fotoğraf tek iş | Tek görev, asıllar korunur, ek başına mesaj yok |
+| Tur biter, iş eksik | İşçi ilk eksik adımdan sürer |
+| Servis yazma ortasında öldürülür | Yeniden başlayınca önce program okunur, çift kayıt yok |
+| Beklet / iptal | Döngü sonraki adım başında durur, tek kısa mesaj, yeniden işlenmez |
+| Model "bitti" der, satır doğrulanmamış | Çekirdek reddeder, döngü sürer |
+| 3 tur ilerleme yok | `stuck`, tek mesaj |
+| Panel kesilir | Yerel yetkiyle sürer, olaylar sonra tekilleşir |
+| Model sağlayıcı 429/503 | Yedek modele geçer, kayda yazar |
+| Görev ortasında model değişir | Yeni model aynı kayıttan devam eder |
+| Yetkili listesi boş | Hiçbir mesaj kabul edilmez |
+| İş dışı mesaj | Sessizlik |
+| WhatsApp düşer | Oturum korunarak onarım; outbox bekler, bağlanınca tek sefer gönderir |
+| Kural değişir | Ortak sürüm ve mükellef kararı karışmaz; çalışan görev adım sınırında yeni sürüme geçer |
+| Firma değişir | Araç eski modülde yazmaz, hedef firma her yazmadan önce doğrulanır |
+| Ters bakiye / dengesizlik | Satır 3. ya da 6. sınıfa düşer, görünür raporlanır, sıradaki firma sürer |
+| Sürüm bozuk | Kod geri döner, iş deposu ve yarım görevler kaybolmaz |
+| Emsalsiz esaslı yorumla yazma denemesi | Çekirdek yazmayı durdurur, onay sorusuna yönlendirir |
+
+---
+
+## 14. Bugünkü sistemden geçiş
+
+| Parça | Ne olur |
+|---|---|
+| WhatsApp köprüsü (Node) | **Kalır.** Yetki denetimi çekirdekteki kapıya bağlanır (bölüm 7). |
+| DENK-Luca (C#) | **Kalır.** Çekirdek onu araç olarak sarar. |
+| `eta_engine.py`, ETA araçları | **Kalır**, araç sözleşmesine sarılır. |
+| Ortak standart 1.2 | **Kalır**, kodla zorlanan kısımları ayrılır (bölüm 9). |
+| `direct_adapter.py` | Kapı, tekilleştirme, panel eşitleme parçaları çekirdeğe taşınır; model oturumu kısmı **kalkar**. |
+| Codex / model oturumu | **Kalkar.** Yerine model katmanı. |
+| `personel-is-takibi.json` | SQLite iş deposuna taşınır (tek seferlik aktarım betiği). |
+| İki panel | `panel.denkmuhasebe.com.tr` taban; eski panelden ofisler sırayla taşınır, aynı iş iki panelden başlatılmaz. |
+| Gate | Panele ve çekirdeğe bağlanır. |
+
+Canlı ofisler, yeni çekirdek pilotta kabul testlerini geçene kadar bugünkü sistemle çalışmaya devam eder.
+
+---
+
+## 15. Aşamalar
+
+| Aşama | İş | Bitti sayılması için |
+|---|---|---|
+| A0 | Deneme seti (10-15 görev + beklenen sonuçlar) | Set ve beklenen sonuçlar repoda, Ediz onayladı |
+| A1 | Çekirdek iskeleti: iş deposu, döngü, kapı, outbox; **sahte model ve sahte araçlarla** | Bölüm 13.2'deki testlerin hepsi geçer |
+| A2 | Model katmanı + 2-3 sürücü, deneme setinin kuru koşusu | Sonuç tablosu; model seçimi kararı |
+| A3 | Gerçek araçlar, **salt okuma**: Luca/ETA'dan firma, hesap planı, fiş okuma | Pilot ofiste salt okuma görevleri doğru |
+| A4 | Yazma: niyet → yürüt → geri oku, tek pilot ofis, gerçek iş | Gerçek yetkili işte doğrulanmış kayıt + tek kabul + tek sonuç |
+| A5 | Merkez: gate bağlantısı, acil dur, sayaç, sürüm dağıtımı | Panelden dur komutu canlı ofiste saniyeler içinde uygulanır |
+| A6 | Filo geçişi, ofis ofis | Her ofiste kabul testi |
+
+A1 hiçbir canlı sisteme dokunmaz; ilk günden yazılabilir.
+
+---
+
+## 16. Açık kararlar
+
+| # | Karar | Öneri | Kimde |
+|---|---|---|---|
+| K1 | Model anahtarı merkezde (geçit) mi, ofiste mi? | Merkezde (bölüm 4.4) | Alaz + Ediz |
+| K2 | Model geçidi merkezdeyse panel/internet kesintisinde model çağrısı da durur. Kabul mü? | Kabul; yerel iş zaten modelsiz yürümüyor, kesinti `waiting_external` olur | Alaz + Ediz |
+| K3 | Hangi sağlayıcılar denenecek (2-3)? | Deneme seti hazır olunca seçilir | Alaz + Ediz |
+| K4 | Belge içeriğinin model sağlayıcısına gitmesi: ofislere nasıl anlatılacak, sözleşmede ne yazacak? | Sağlayıcı koşulları birincil kaynaktan okunduktan sonra | Ediz (ofislerle o konuşuyor) |
+| K5 | Çekirdek dili | Python (mevcut kodun çoğu Python) | Ediz + Alaz |
+| K6 | Ofiste servis biçimi: Windows hizmeti mi, oturum açılınca başlayan görev mi? | Luca/ETA masaüstü oturumu gerektiriyorsa kullanıcı oturumunda çalışmak zorunda; mevcut kuruluma bakılıp karar | Ediz |
+| K7 | İş bölümü | Öneri: Alaz tarafı çekirdek (A1) + model katmanı (A2); Ediz tarafı araçlar (Luca/ETA, A3-A4) ve panel (A5), çünkü o kodu o biliyor | Alaz + Ediz |
+
+---
+
+## 17. Riskler
+
+- **Muhakeme kalitesi modele bağlı.** Mimari döngüyü ve doğrulamayı garanti eder, doğru hesap seçimini garanti etmez. Bu yüzden deneme seti ve "yorum/öneri → onay" kuralı (kural 7) kodda zorlanır: emsalsiz esaslı yorumla yazma aracı çağrılırsa çekirdek önce onay sorusuna yönlendirir.
+- **DENK-Luca'nın masaüstü arayüze bağlılığı.** Ekran ve oturum değişince araç kırılabilir; araç sağlık testi gözetmende düzenli koşar.
+- **Model maliyeti.** Uzun görevlerde çağrı sayısı artar. Görev başına tavan ve iş türüne göre makbuz baştan var.
+- **İki panelden geçiş.** Aynı ofis iki yerde kayıtlıysa çift iş riski; geçişte ofis başına tek yürütücü kuralı.
+- **Bu belge kâğıt üstünde.** Hiçbir parçası denenmedi. A1'in testleri geçmeden "çalışıyor" denmez.
