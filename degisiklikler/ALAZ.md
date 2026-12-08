@@ -2,6 +2,14 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 01:45 · [Alaz] merkez: kapı, model geçidi, panel (ilk gönderim, inceleme sürüyor)
+- Dosyalar: `merkez/gate/`, `merkez/model/`, `merkez/panel/`, `merkez/README.md`, `merkez/package.json`, `mimari/MERKEZ-PROTOKOLU.md`
+- Ne: Üç Cloudflare Worker'ı ilk kez repoya giriyor: `kaos-gate` (ofis servisi ile panel arasındaki canlı hat), `kaos-model` (model geçidi: ofis başına sayaç, günlük tavan, askıya alma), `kaos-panel` (arayüz + API + kayıt; kalıcı veri yalnız Durable Object SQLite'ta). Aralarındaki sözleşme `mimari/MERKEZ-PROTOKOLU.md`. Ediz'in `codex/veri-girisi-pilot` dalındaki `operasyon/` ve `marka/` klasörlerine dokunulmadı; panel ayrı klasörde, Alaz'ın "baştan sona, görüntülü" isteği üzerine kuruldu.
+- Neden: Kod yalnız yerelde bekliyordu; oturum devrediliyor, iş kaybolmasın ve Ediz görebilsin.
+- Doğrulama: Bu gönderimden önce testler yeniden çalıştırılmadı. Kapı (42 denetim) ve model geçidi (58 denetim) takımları önceki çalıştırmada yerelde geçmişti. Panelin 114 denetimlik e2e takımını yalnız alt ajan çalıştırdı (114/114 bildirdi), ben çalıştırmadım; panel arayüzü tarayıcıda hiç açılmadı. Cloudflare'e yayın yapılmadı. Gönderilen dosyalar sır, hesap kimliği ve kişisel veri açısından tarandı (temiz).
+- Bilinen kusurlar (panel, henüz düzeltilmedi): (1) kurulum komutu şablonu `--merkez` yazıyor, ofis komut satırındaki bayrak `--panel`; (2) GET yönetim çağrısı boş gövdeyi imzalıyor, model geçidi `yol + sorgu` üzerinden doğruluyor (e2e'deki sahte sunucu gövdeyi doğruladığı için görünmüyor); (3) kullanım ucu `gun=14` gibi değerleri model geçidine aynen iletiyor, geçit yalnız boş ya da `YYYY-AA-GG` kabul ediyor. Ayrıca `mimari/MERKEZ-PROTOKOLU.md` koddan geride (komut ömürleri, GET imzası, panel hata gövdeleri eksik).
+- Durum: açık / devam ediyor (sırada: bu üç kusur, panel incelemesinin kalanı, yerelde uçtan uca çalıştırma, sonra yayın)
+
 ## 2026-12-09 01:35 · [Alaz] ofis servisi (yeni) + çekirdek: komutlar, masaüstü yürütücü, masaüstü beklemesi
 - Dosyalar: `ofis/` (yeni: `kaos_ofis/`, `eklentiler/`, `tests/`, `README.md`), `cekirdek/kaos_cekirdek/` (`komut.py` ve `yurutucu.py` yeni; `dongu.py`, `depo.py`, `cekirdek.py`, `araclar.py`, `model.py`, `mesajlar.py`, `__init__.py`), `cekirdek/tests/` (`test_komut.py`, `test_yurutucu.py`, `test_bekleme.py` yeni), `.gitignore`
 - Ne:

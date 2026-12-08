@@ -1,0 +1,60 @@
+// Panel → kapı / model geçidi yönetim çağrısı (MERKEZ-PROTOKOLU bölüm 2, "Yönetim imzası").
+// Yol önceliği: service binding (GATE / MODEL) → *_YONETIM_URL değişkeni → yok (çağrı "iletilemedi" kalır).
+
+import {type Env, hmacHex, sha256hex, simdi} from './ortak';
+
+export type Hedef = 'kapi' | 'model';
+export type YonetimSonucu = {ok: true; veri: unknown} | {ok: false; hata: string};
+
+export const YONETIM_YOLU: Record<Hedef, string> = {
+  kapi: '/v1/admin/office',
+  model: '/v1/yonetim/ofis',
+};
+
+/** `zaman + "." + H(sır, "admin:" + zaman + "." + sha256hex(gövde))` */
+export async function yonetimImzasi(sir: string, govde: string, zaman = simdi()): Promise<string> {
+  return `${zaman}.${await hmacHex(sir, `admin:${zaman}.${await sha256hex(govde)}`)}`;
+}
+
+export function yonetimYapilandirildi(env: Env, hedef: Hedef): boolean {
+  const sir = hedef === 'kapi' ? env.GATE_SECRET : env.MODEL_SECRET;
+  const yol = hedef === 'kapi' ? env.GATE ?? env.GATE_YONETIM_URL : env.MODEL ?? env.MODEL_YONETIM_URL;
+  return !!sir && !!yol;
+}
+
+export async function yonetimCagir(
+  env: Env,
+  hedef: Hedef,
+  yontem: 'GET' | 'POST',
+  yol: string,
+  govde = '',
+): Promise<YonetimSonucu> {
+  const sir = hedef === 'kapi' ? env.GATE_SECRET : env.MODEL_SECRET;
+  if (!sir) return {ok: false, hata: 'sır tanımlı değil'};
+  const baglanti = hedef === 'kapi' ? env.GATE : env.MODEL;
+  const taban = hedef === 'kapi' ? env.GATE_YONETIM_URL : env.MODEL_YONETIM_URL;
+  if (!baglanti && !taban) return {ok: false, hata: 'adres yapılandırılmadı'};
+  const init: RequestInit = {
+    method: yontem,
+    headers: {'Content-Type': 'application/json', 'X-KAOS-Yonetim': await yonetimImzasi(sir, govde)},
+    body: yontem === 'POST' ? govde : undefined,
+    signal: AbortSignal.timeout(5000),
+  };
+  try {
+    const r = baglanti
+      ? await baglanti.fetch(new Request(`https://yonetim.ic${yol}`, init))
+      : await fetch(`${taban!.replace(/\/+$/, '')}${yol}`, init);
+    const t = await r.text();
+    if (!r.ok) return {ok: false, hata: `HTTP ${r.status}`};
+    let veri: unknown = null;
+    try {
+      veri = t ? JSON.parse(t) : null;
+    } catch {
+      veri = null;
+    }
+    return {ok: true, veri};
+  } catch (e) {
+    const ad = e instanceof Error ? e.name : '';
+    return {ok: false, hata: ad === 'TimeoutError' || ad === 'AbortError' ? 'zaman aşımı' : 'bağlantı kurulamadı'};
+  }
+}

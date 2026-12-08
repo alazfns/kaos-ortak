@@ -1,0 +1,827 @@
+// OfisKayit: ofis başına bir Durable Object. Cihaz, durum, görevler, adımlar, olaylar, mesajlar, komutlar,
+// kullanım sayaçları ve kapı/model geçidine yönetim bildirimleri. Ofisler arası yalıtım yapıdan gelir:
+// her ofisin verisi yalnız kendi nesnesinin SQLite deposundadır.
+
+import {DurableObject} from 'cloudflare:workers';
+import {
+  type Env,
+  type Json,
+  type JsonNesne,
+  UUID_RE,
+  dec,
+  hmacHex,
+  imlecOku,
+  imlecYaz,
+  istanbulGun,
+  metin,
+  sabitEsit,
+  sayi,
+  sha256hex,
+  simdi,
+  unixSn,
+  type Uzak,
+} from './ortak';
+import type {Dizin} from './dizin';
+import {type Hedef, YONETIM_YOLU, yonetimCagir, yonetimYapilandirildi} from './yonetim';
+
+const SEMA = `
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS gorevler (id TEXT PRIMARY KEY, durum TEXT, kanal TEXT, tur TEXT, olusturma INTEGER,
+  guncelleme INTEGER NOT NULL DEFAULT 0, model_cagri INTEGER NOT NULL DEFAULT 0, arac_cagri INTEGER NOT NULL DEFAULT 0,
+  kalem TEXT, notu TEXT, giris INTEGER NOT NULL DEFAULT 0, onbellek INTEGER NOT NULL DEFAULT 0, cikis INTEGER NOT NULL DEFAULT 0,
+  kullanim_cagri INTEGER NOT NULL DEFAULT 0, bilinmeyen INTEGER NOT NULL DEFAULT 0, son_adim INTEGER);
+CREATE INDEX IF NOT EXISTS gorevler_g ON gorevler(guncelleme DESC, id);
+CREATE TABLE IF NOT EXISTS adimlar (gorev TEXT NOT NULL, n INTEGER NOT NULL, zaman INTEGER, kaynak TEXT, araclar TEXT, PRIMARY KEY (gorev, n));
+CREATE TABLE IF NOT EXISTS olaylar (sira INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, tur TEXT, gorev TEXT, zaman INTEGER, alindi INTEGER);
+CREATE TABLE IF NOT EXISTS mesajlar (sira INTEGER PRIMARY KEY AUTOINCREMENT, anahtar TEXT UNIQUE NOT NULL, yon TEXT NOT NULL, tur TEXT,
+  gorev TEXT, metin TEXT NOT NULL, zaman INTEGER NOT NULL, alindi INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS komutlar (id TEXT PRIMARY KEY, ad TEXT NOT NULL, gorev TEXT, durum TEXT NOT NULL, kaynak TEXT NOT NULL,
+  olusturma INTEGER NOT NULL, iletim TEXT, iletim_zaman INTEGER, sonuc TEXT, sonuc_zaman INTEGER);
+CREATE INDEX IF NOT EXISTS komutlar_o ON komutlar(olusturma);
+CREATE TABLE IF NOT EXISTS kullanim (gun TEXT NOT NULL, model TEXT NOT NULL, profil TEXT NOT NULL, saglayici TEXT,
+  cagri INTEGER NOT NULL DEFAULT 0, giris INTEGER NOT NULL DEFAULT 0, onbellek INTEGER NOT NULL DEFAULT 0,
+  cikis INTEGER NOT NULL DEFAULT 0, bilinmeyen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (gun, model, profil));
+CREATE TABLE IF NOT EXISTS islemler (sira INTEGER PRIMARY KEY AUTOINCREMENT, tur TEXT NOT NULL, zaman INTEGER NOT NULL, surum INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS senkron (hedef TEXT PRIMARY KEY, surum INTEGER NOT NULL DEFAULT 0, iletilen INTEGER NOT NULL DEFAULT 0,
+  deneme INTEGER NOT NULL DEFAULT 0, son_hata TEXT, son_deneme INTEGER, sonraki INTEGER);
+`;
+
+/** Saklama sınırları (README'de yazılı). Eşik aşılınca sınıra kadar budanır; her yazmada budanmaz. */
+export const SAKLAMA = {gorev: 500, adim: 300, olay: 2000, mesaj: 500, komut: 300, islem: 100, kullanimGun: 120};
+const BUDAMA_PAYI = 1.1;
+
+export const GOREV_DURUMLARI = [
+  'received', 'accepted', 'running', 'waiting_information', 'waiting_external', 'paused_by_user',
+  'verification_required', 'stuck', 'cancelled', 'completed', 'partially_completed',
+] as const;
+export const BITMIS = ['cancelled', 'completed', 'partially_completed'];
+const ETKIN = GOREV_DURUMLARI.filter(d => !BITMIS.includes(d));
+
+export const KOMUTLAR = ['ofis_durdur', 'ofis_devam', 'gorev_duraklat', 'gorev_devam', 'gorev_iptal', 'tani'] as const;
+const KOMUT_OMRU_SN = 24 * 3600;
+const IMZA_PENCERE_SN = 300;
+const CEVRIMICI_SN = 11 * 60; // iki kalp atışı kaçarsa çevrimdışı
+const GERI_CEKILME_SN = [60, 300, 900, 3600, 6 * 3600];
+
+const KIMLIK_RE = /^[A-Za-z0-9._:-]{1,100}$/;
+const GOREV_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+
+const DURUM_DEGERLERI: Record<string, readonly string[]> = {
+  kapi: ['bagli', 'kopuk'],
+  whatsapp: ['hazir', 'qr', 'kapali', 'yok'],
+  model: ['hazir', 'hata', 'bilinmiyor'],
+  masaustu: ['var', 'yok'],
+  personel: ['calisiyor', 'durduruldu'],
+};
+const MUHASEBE_DURUMLARI = ['hazir', 'oturum_yok', 'bilinmiyor'];
+const ARAC_HALLERI = ['completed', 'in_progress', 'retryable_error', 'blocked', 'outcome_unknown'];
+const KAYNAKLAR = ['model', 'recete', 'yoklama'];
+
+export type CihazBilgisi = {ad: string | null; isletim: string | null; surum: string | null};
+export type EsleCevabi = {
+  ofis: string; ad: string; nesil: number;
+  gate: {url: string | null; anahtar: string | null};
+  model: {url: string | null; belirtec: string | null};
+  panel: {url: string; anahtar: string};
+};
+export type CihazCevabi = {durum: number; govde: JsonNesne | null; basliklar?: Record<string, string>};
+
+type GorevSatiri = {
+  id: string; durum: string | null; kanal: string | null; tur: string | null; olusturma: number | null; guncelleme: number;
+  model_cagri: number; arac_cagri: number; kalem: string | null; notu: string | null; giris: number; onbellek: number;
+  cikis: number; kullanim_cagri: number; bilinmeyen: number; son_adim: number | null;
+};
+type KomutSatiri = {
+  id: string; ad: string; gorev: string | null; durum: string; kaynak: string; olusturma: number; iletim: string | null;
+  iletim_zaman: number | null; sonuc: string | null; sonuc_zaman: number | null;
+};
+type SenkronSatiri = {hedef: string; surum: number; iletilen: number; deneme: number; son_hata: string | null; son_deneme: number | null; sonraki: number | null};
+
+function kisalt(v: unknown, n: number): string | null {
+  return typeof v === 'string' && v.length ? v.slice(0, n) : null;
+}
+
+/** Tanı özeti: yalnız sayı, evet/hayır ve kısa sözcük; iç içe en çok bir düzey. */
+function taniTemizle(v: unknown, derinlik = 0): Json {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'boolean' || v === null) return v;
+  if (typeof v === 'string') return v.slice(0, 40);
+  if (derinlik < 2 && v && typeof v === 'object' && !Array.isArray(v)) {
+    const o: JsonNesne = {};
+    for (const [k, x] of Object.entries(v).slice(0, 60)) if (/^[\w.-]{1,40}$/.test(k)) o[k] = taniTemizle(x, derinlik + 1);
+    return o;
+  }
+  return null;
+}
+
+export class OfisKayit extends DurableObject<Env> {
+  private sql: SqlStorage;
+  private kurulu: boolean | undefined;
+  private m: Map<string, Json> | undefined;
+  private senkronSuruyor: Promise<void> | null = null;
+  private sonOzet = '';
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+  }
+
+  // ---------- temel ----------
+
+  /** Ofis kurulmamışsa şema da yaratılmaz: rastgele kimlikle gelen istek depo açtırmaz. */
+  private hazir(): boolean {
+    if (this.kurulu === undefined) {
+      this.kurulu = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length > 0;
+      if (this.kurulu) this.sql.exec(SEMA); // yeni sürümde eklenen tablolar için
+    }
+    return this.kurulu;
+  }
+
+  private meta(): Map<string, Json> {
+    if (!this.m) {
+      this.m = new Map();
+      for (const r of this.sql.exec<{k: string; v: string}>('SELECT k, v FROM meta')) this.m.set(r.k, JSON.parse(r.v) as Json);
+    }
+    return this.m;
+  }
+
+  private al<T extends Json>(k: string, varsayilan: T): T {
+    const v = this.meta().get(k);
+    return (v === undefined ? varsayilan : v) as T;
+  }
+
+  private koy(k: string, v: Json) {
+    this.meta().set(k, v);
+    this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, JSON.stringify(v));
+  }
+
+  private get id(): string {
+    return this.al('id', '');
+  }
+
+  async kur(id: string, ad: string, program: string, olusturma: number): Promise<void> {
+    this.sql.exec(SEMA);
+    this.kurulu = true;
+    this.m = undefined;
+    if (this.al('id', '')) return;
+    this.koy('id', id);
+    this.koy('ad', ad);
+    this.koy('program', program);
+    this.koy('olusturma', olusturma);
+    this.koy('nesil', 0);
+    this.koy('nesil_min', 1);
+    this.koy('askida', false);
+    this.koy('surum_sayac', 0);
+    for (const h of ['kapi', 'model']) this.sql.exec('INSERT OR IGNORE INTO senkron (hedef) VALUES (?)', h);
+    await this.ozetGonder();
+  }
+
+  // ---------- eşleştirme ve kimlik ----------
+
+  /** Yeni cihaz nesli açar ve cihaza verilecek anahtarları döndürür. Önceki nesil bununla geçersiz olur. */
+  async esle(cihaz: CihazBilgisi, panelUrl: string): Promise<EsleCevabi | null> {
+    if (!this.hazir() || !this.id) return null;
+    const nesil = Math.max(this.al('nesil', 0) + 1, this.al('nesil_min', 1));
+    this.koy('nesil', nesil);
+    this.koy('nesil_min', nesil);
+    this.koy('cihaz', {...cihaz, eslesme: simdi(), nesil, iptal: null});
+    this.koy('son_kalp', null);
+    this.koy('durum', null);
+    this.islemEkle('esleme');
+    this.ctx.waitUntil(this.senkronDene(true));
+    await this.ozetGonder();
+    const ofis = this.id;
+    const e = this.env;
+    return {
+      ofis,
+      ad: this.al('ad', ''),
+      nesil,
+      gate: {
+        url: e.GATE_URL || null,
+        anahtar: e.GATE_SECRET ? await hmacHex(e.GATE_SECRET, `office:${ofis}:${nesil}`) : null,
+      },
+      model: {
+        url: e.MODEL_URL || null,
+        belirtec: e.MODEL_SECRET ? `${ofis}.${nesil}.${await hmacHex(e.MODEL_SECRET, `model:${ofis}:${nesil}`)}` : null,
+      },
+      panel: {url: panelUrl, anahtar: await hmacHex(e.PANEL_SECRET!, `cihaz:${ofis}:${nesil}`)},
+    };
+  }
+
+  /** İmzalı cihaz isteği: zaman, imza, nesil denetimi; sonra uca göre işleme. */
+  async cihazIstegi(yontem: string, yol: string, nesilB: string, zamanB: string, imzaB: string, govde: ArrayBuffer): Promise<CihazCevabi> {
+    const red = (durum: number, kod: string, ek?: JsonNesne): CihazCevabi => ({durum, govde: {hata: kod, ...ek}});
+    if (!this.hazir() || !this.id) return red(401, 'kimlik');
+    const nesil = Number(nesilB);
+    const zaman = Number(zamanB);
+    const imza = imzaB.toLowerCase();
+    if (!/^\d{1,9}$/.test(nesilB) || nesil < 1 || !/^\d{1,12}$/.test(zamanB) || !/^[0-9a-f]{64}$/.test(imza)) return red(401, 'kimlik');
+    const t = simdi();
+    if (Math.abs(t - zaman) > IMZA_PENCERE_SN) return red(401, 'zaman', {zaman: t});
+    const anahtar = await hmacHex(this.env.PANEL_SECRET!, `cihaz:${this.id}:${nesil}`);
+    const beklenen = await hmacHex(anahtar, `${yontem}\n${yol}\n${zamanB}\n${await sha256hex(govde)}`);
+    if (!sabitEsit(imza, beklenen)) return red(401, 'kimlik');
+    if (nesil > this.al('nesil', 0)) return red(401, 'kimlik');
+    if (nesil < this.al('nesil_min', 1)) return red(403, 'iptal');
+    let b: unknown;
+    try {
+      b = JSON.parse(dec.decode(govde));
+    } catch {
+      return red(400, 'istek', {neden: 'json'});
+    }
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return red(400, 'istek', {neden: 'json'});
+    const g = b as Record<string, unknown>;
+    if (yol === '/api/cihaz/kalp') return this.kalp(g);
+    if (yol === '/api/cihaz/olaylar') return this.olaylar(g);
+    if (yol === '/api/cihaz/mesajlar') return this.mesajYaz(g);
+    return {durum: 404, govde: null};
+  }
+
+  // ---------- cihaz uçları ----------
+
+  private async kalp(b: Record<string, unknown>): Promise<CihazCevabi> {
+    const t = simdi();
+    const d = b.durum && typeof b.durum === 'object' ? (b.durum as Record<string, unknown>) : {};
+    const durum: JsonNesne = {};
+    for (const [k, izinli] of Object.entries(DURUM_DEGERLERI)) {
+      if (typeof d[k] === 'string') durum[k] = izinli.includes(d[k] as string) ? (d[k] as string) : 'bilinmiyor';
+    }
+    if (d.muhasebe && typeof d.muhasebe === 'object') {
+      const mu = d.muhasebe as Record<string, unknown>;
+      durum.muhasebe = {
+        program: kisalt(mu.program, 20),
+        durum: typeof mu.durum === 'string' && MUHASEBE_DURUMLARI.includes(mu.durum) ? mu.durum : 'bilinmiyor',
+      };
+    }
+    const sh = unixSn(d.son_hareket);
+    if (sh) durum.son_hareket = sh;
+    const sayilar: JsonNesne = {};
+    if (b.sayilar && typeof b.sayilar === 'object') {
+      for (const [k, v] of Object.entries(b.sayilar).slice(0, 40)) {
+        const n = sayi(v);
+        if (n !== null && /^[\w.-]{1,40}$/.test(k)) sayilar[k] = n;
+      }
+    }
+    // Alan hiç gönderilmediyse önceki bilgi korunur (gönderildiyse bütünüyle yenisi geçer).
+    if (b.durum !== undefined) this.koy('durum', durum);
+    if (b.sayilar !== undefined) this.koy('sayilar', sayilar);
+    this.koy('son_kalp', t);
+    const surum = kisalt(b.surum, 40);
+    if (surum) this.koy('yazilim', surum);
+    this.komutlariEskit();
+    const bekleyen = this.sql
+      .exec<{id: string; ad: string; gorev: string | null}>(
+        "SELECT id, ad, gorev FROM komutlar WHERE durum IN ('bekliyor', 'iletildi') ORDER BY olusturma LIMIT 50",
+      )
+      .toArray();
+    for (const k of bekleyen) {
+      this.sql.exec(
+        "UPDATE komutlar SET durum = 'iletildi', iletim = COALESCE(iletim, 'kalp'), iletim_zaman = COALESCE(iletim_zaman, ?) WHERE id = ?",
+        t,
+        k.id,
+      );
+    }
+    await this.ozetGonder();
+    if (this.bekleyenSenkronVar()) this.ctx.waitUntil(this.senkronDene(false));
+    return {
+      durum: 200,
+      govde: {
+        zaman: t,
+        ofis_durumu: this.al('askida', false) ? 'askida' : 'etkin',
+        komutlar: bekleyen.map(k => ({id: k.id, ad: k.ad, gorev: k.gorev})),
+      },
+    };
+  }
+
+  private async olaylar(b: Record<string, unknown>): Promise<CihazCevabi> {
+    if (!Array.isArray(b.olaylar) || b.olaylar.length > 100) return {durum: 400, govde: {hata: 'istek', neden: 'en çok 100 olay'}};
+    const alinan: string[] = [];
+    const reddedilen: JsonNesne[] = [];
+    const etkinOnce = this.etkinIs();
+    const t = simdi();
+    this.ctx.storage.transactionSync(() => {
+      for (const ham of b.olaylar as unknown[]) {
+        const o = ham && typeof ham === 'object' ? (ham as Record<string, unknown>) : {};
+        const id = typeof o.id === 'string' && KIMLIK_RE.test(o.id) ? o.id : null;
+        if (!id) {
+          reddedilen.push({id: typeof o.id === 'string' ? o.id.slice(0, 100) : null, neden: 'kimlik'});
+          continue;
+        }
+        if (this.sql.exec('SELECT 1 FROM olaylar WHERE id = ?', id).toArray().length) {
+          alinan.push(id); // ikinci kez gelen olay yazılmaz, sayaç artmaz
+          continue;
+        }
+        const tur = typeof o.tur === 'string' ? o.tur.slice(0, 30) : '';
+        const gorev = typeof o.gorev === 'string' && GOREV_RE.test(o.gorev) ? o.gorev : null;
+        const zaman = unixSn(o.zaman) ?? t;
+        const veri = o.veri && typeof o.veri === 'object' && !Array.isArray(o.veri) ? (o.veri as Record<string, unknown>) : {};
+        const neden = this.olayIsle(tur, gorev, zaman, veri);
+        if (neden) {
+          reddedilen.push({id, neden});
+          continue;
+        }
+        this.sql.exec('INSERT INTO olaylar (id, tur, gorev, zaman, alindi) VALUES (?, ?, ?, ?, ?)', id, tur, gorev, zaman, t);
+        alinan.push(id);
+      }
+    });
+    this.buda();
+    if (this.etkinIs() !== etkinOnce) await this.ozetGonder();
+    return {durum: 200, govde: {alinan, reddedilen}};
+  }
+
+  /** Tek olayı işler. Hata nedeni döndürürse olay kaydedilmez (ofis düzeltip yeniden gönderebilir). */
+  private olayIsle(tur: string, gorev: string | null, zaman: number, v: Record<string, unknown>): string | null {
+    switch (tur) {
+      case 'gorev': {
+        if (!gorev) return 'gorev';
+        const g = this.gorevBul(gorev);
+        const guncelleme = unixSn(v.guncelleme) ?? zaman;
+        if (g && g.guncelleme > guncelleme) return null; // sıra dışı gelen eski özet: yok sayılır
+        const kalem: JsonNesne = {};
+        if (v.kalem && typeof v.kalem === 'object') {
+          for (const s of ['1', '2', '3', '4', '5', '6']) {
+            const n = sayi((v.kalem as Record<string, unknown>)[s]);
+            if (n !== null) kalem[s] = n;
+          }
+        }
+        const durum = typeof v.durum === 'string' ? v.durum.slice(0, 40) : g?.durum ?? null;
+        const yeni = [
+          durum,
+          kisalt(v.kanal, 30) ?? g?.kanal ?? null,
+          kisalt(v.tur, 40) ?? g?.tur ?? null,
+          unixSn(v.olusturma) ?? g?.olusturma ?? zaman,
+          guncelleme,
+          sayi(v.model_cagri) ?? g?.model_cagri ?? 0,
+          sayi(v.arac_cagri) ?? g?.arac_cagri ?? 0,
+          Object.keys(kalem).length ? JSON.stringify(kalem) : g?.kalem ?? null,
+          typeof v.not === 'string' ? v.not.slice(0, 500) : g?.notu ?? null,
+        ] as const;
+        if (g) {
+          this.sql.exec(
+            'UPDATE gorevler SET durum=?, kanal=?, tur=?, olusturma=?, guncelleme=?, model_cagri=?, arac_cagri=?, kalem=?, notu=? WHERE id=?',
+            ...yeni,
+            gorev,
+          );
+        } else {
+          this.sql.exec(
+            'INSERT INTO gorevler (durum, kanal, tur, olusturma, guncelleme, model_cagri, arac_cagri, kalem, notu, id) VALUES (?,?,?,?,?,?,?,?,?,?)',
+            ...yeni,
+            gorev,
+          );
+        }
+        return null;
+      }
+      case 'adim': {
+        if (!gorev) return 'gorev';
+        const n = sayi(v.n);
+        if (n === null) return 'adim_no';
+        const araclar = Array.isArray(v.araclar)
+          ? v.araclar.slice(0, 50).map(a => {
+              const x = a && typeof a === 'object' ? (a as Record<string, unknown>) : {};
+              const hal = typeof x.hal === 'string' && ARAC_HALLERI.includes(x.hal) ? x.hal : 'bilinmiyor';
+              return {ad: kisalt(x.ad, 80) ?? '?', hal};
+            })
+          : [];
+        const kaynak = typeof v.kaynak === 'string' && KAYNAKLAR.includes(v.kaynak) ? v.kaynak : 'bilinmiyor';
+        this.gorevKocani(gorev, zaman);
+        this.sql.exec(
+          'INSERT OR IGNORE INTO adimlar (gorev, n, zaman, kaynak, araclar) VALUES (?, ?, ?, ?, ?)',
+          gorev,
+          n,
+          unixSn(v.zaman) ?? zaman,
+          kaynak,
+          JSON.stringify(araclar),
+        );
+        this.sql.exec('UPDATE gorevler SET son_adim = MAX(COALESCE(son_adim, -1), ?) WHERE id = ?', n, gorev);
+        return null;
+      }
+      case 'kullanim': {
+        const giris = sayi(v.giris);
+        const cikis = sayi(v.cikis);
+        const onbellek = sayi(v.onbellek) ?? 0;
+        // Bilinmeyen kullanım sıfır yazılmaz: "bilinmeyen" sayılır.
+        const bilinmiyor = giris === null || cikis === null ? 1 : 0;
+        const gi = giris ?? 0;
+        const ci = cikis ?? 0;
+        if (gorev) {
+          this.gorevKocani(gorev, zaman);
+          this.sql.exec(
+            'UPDATE gorevler SET giris = giris + ?, cikis = cikis + ?, onbellek = onbellek + ?, kullanim_cagri = kullanim_cagri + 1, bilinmeyen = bilinmeyen + ? WHERE id = ?',
+            gi, ci, onbellek, bilinmiyor, gorev,
+          );
+        }
+        this.sql.exec(
+          `INSERT INTO kullanim (gun, model, profil, saglayici, cagri, giris, onbellek, cikis, bilinmeyen) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
+           ON CONFLICT(gun, model, profil) DO UPDATE SET cagri = cagri + 1, giris = giris + excluded.giris,
+             onbellek = onbellek + excluded.onbellek, cikis = cikis + excluded.cikis, bilinmeyen = bilinmeyen + excluded.bilinmeyen,
+             saglayici = COALESCE(excluded.saglayici, saglayici)`,
+          istanbulGun(zaman),
+          kisalt(v.model, 80) ?? 'bilinmiyor',
+          kisalt(v.profil, 40) ?? '',
+          kisalt(v.saglayici, 40),
+          gi, onbellek, ci, bilinmiyor,
+        );
+        return null;
+      }
+      case 'komut': {
+        const kid = typeof v.id === 'string' ? v.id.toLowerCase() : '';
+        if (!UUID_RE.test(kid)) return 'komut_id';
+        const durum = v.ok === true ? 'uygulandi' : 'reddedildi';
+        const sonuc = typeof v.sonuc === 'string' ? v.sonuc.slice(0, 300) : null;
+        const k = this.sql.exec<{durum: string}>('SELECT durum FROM komutlar WHERE id = ?', kid).toArray()[0];
+        if (!k) {
+          const ad = typeof v.ad === 'string' && (KOMUTLAR as readonly string[]).includes(v.ad) ? v.ad : 'bilinmiyor';
+          this.sql.exec(
+            "INSERT INTO komutlar (id, ad, gorev, durum, kaynak, olusturma, sonuc, sonuc_zaman) VALUES (?, ?, ?, ?, 'ofis', ?, ?, ?)",
+            kid, ad, gorev, durum, zaman, sonuc, zaman,
+          );
+        } else if (k.durum !== 'uygulandi' && k.durum !== 'reddedildi') {
+          this.sql.exec('UPDATE komutlar SET durum = ?, sonuc = ?, sonuc_zaman = ? WHERE id = ?', durum, sonuc, zaman, kid);
+        }
+        return null;
+      }
+      case 'tani': {
+        this.koy('tani', taniTemizle(v.ozet ?? {}));
+        this.koy('tani_zaman', zaman);
+        return null;
+      }
+      default:
+        // Bilinmeyen tür: kaydedilir (ofis yeniden göndermesin) ama işlenmez. Yeni sürüm ofis eski panelle çalışabilsin.
+        return null;
+    }
+  }
+
+  /** Adım ya da kullanım, görev özetinden önce gelirse görev satırı boş durumla açılır. */
+  private gorevKocani(gorev: string, zaman: number) {
+    this.sql.exec('INSERT OR IGNORE INTO gorevler (id, guncelleme) VALUES (?, ?)', gorev, zaman);
+  }
+
+  private async mesajYaz(b: Record<string, unknown>): Promise<CihazCevabi> {
+    const anahtar = typeof b.anahtar === 'string' && KIMLIK_RE.test(b.anahtar) ? b.anahtar : null;
+    const yon = b.yon === 'gelen' || b.yon === 'giden' ? b.yon : null;
+    const m = typeof b.metin === 'string' && b.metin.length > 0 ? b.metin.slice(0, 16000) : null;
+    if (!anahtar || !yon || !m) return {durum: 400, govde: {hata: 'istek'}};
+    const gorev = typeof b.gorev === 'string' && GOREV_RE.test(b.gorev) ? b.gorev : null;
+    const t = simdi();
+    const once = this.sql.exec('SELECT 1 FROM mesajlar WHERE anahtar = ?', anahtar).toArray().length > 0;
+    if (!once) {
+      this.sql.exec(
+        'INSERT INTO mesajlar (anahtar, yon, tur, gorev, metin, zaman, alindi) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        anahtar, yon, kisalt(b.tur, 30), gorev, m, unixSn(b.zaman) ?? t, t,
+      );
+      this.buda();
+    }
+    return {durum: 200, govde: {tamam: true, yeni: !once}};
+  }
+
+  // ---------- sahip uçları ----------
+
+  async detay(): Promise<JsonNesne | null> {
+    if (!this.hazir() || !this.id) return null;
+    this.komutlariEskit();
+    // "Sonraki fırsat": iletilemeyen yönetim bildirimi varsa bu istekte yeniden denenir (en çok ~5 sn bekler).
+    if (this.bekleyenSenkronVar(5)) await this.senkronDene(true);
+    const durumSayilari: JsonNesne = {};
+    for (const r of this.sql.exec<{durum: string | null; n: number}>('SELECT durum, COUNT(*) AS n FROM gorevler GROUP BY durum')) {
+      durumSayilari[r.durum ?? 'bilinmiyor'] = r.n;
+    }
+    return {
+      zaman: simdi(),
+      cevrimici_sn: CEVRIMICI_SN,
+      ofis: {
+        id: this.id,
+        ad: this.al('ad', ''),
+        program: this.al('program', ''),
+        olusturma: this.al('olusturma', 0),
+        askida: this.al('askida', false),
+      },
+      cihaz: this.al('cihaz', null),
+      yazilim: this.al('yazilim', null),
+      nesil: this.al('nesil', 0),
+      nesil_min: this.al('nesil_min', 1),
+      son_kalp: this.al('son_kalp', null),
+      durum: this.al('durum', null),
+      sayilar: this.al('sayilar', null),
+      tani: this.al('tani', null),
+      tani_zaman: this.al('tani_zaman', null),
+      etkin_is: this.etkinIs(),
+      durum_sayilari: durumSayilari,
+      komutlar: this.sql
+        .exec<KomutSatiri>('SELECT * FROM komutlar ORDER BY olusturma DESC LIMIT 20')
+        .toArray()
+        .map(k => this.komutJson(k)),
+      islemler: this.islemListesi(),
+      yonetim: {kapi: yonetimYapilandirildi(this.env, 'kapi'), model: yonetimYapilandirildi(this.env, 'model')},
+    };
+  }
+
+  async gorevler(durum: string | null, once: string | null, adet: number): Promise<JsonNesne | null> {
+    if (!this.hazir() || !this.id) return null;
+    const kosul: string[] = [];
+    const arg: (string | number)[] = [];
+    if (durum) {
+      const liste = durum === 'etkin' ? ETKIN : durum === 'biten' ? BITMIS : durum.split(',').slice(0, 12);
+      kosul.push(`durum IN (${liste.map(() => '?').join(',')})`);
+      arg.push(...liste);
+    }
+    const im = imlecOku(once);
+    if (im && im.length === 2 && typeof im[0] === 'number' && typeof im[1] === 'string') {
+      kosul.push('(guncelleme < ? OR (guncelleme = ? AND id > ?))');
+      arg.push(im[0], im[0], im[1]);
+    }
+    const satirlar = this.sql
+      .exec<GorevSatiri>(
+        `SELECT * FROM gorevler ${kosul.length ? 'WHERE ' + kosul.join(' AND ') : ''} ORDER BY guncelleme DESC, id ASC LIMIT ?`,
+        ...arg,
+        adet + 1,
+      )
+      .toArray();
+    const sayfa = satirlar.slice(0, adet);
+    const son = sayfa[sayfa.length - 1];
+    return {
+      gorevler: sayfa.map(g => this.gorevJson(g)),
+      sonraki: satirlar.length > adet && son ? imlecYaz([son.guncelleme, son.id]) : null,
+    };
+  }
+
+  async gorev(gid: string, once: number | null): Promise<JsonNesne | null> {
+    if (!this.hazir() || !this.id) return null;
+    const g = this.gorevBul(gid);
+    if (!g) return null;
+    const satirlar = this.sql
+      .exec<{n: number; zaman: number | null; kaynak: string | null; araclar: string | null}>(
+        'SELECT n, zaman, kaynak, araclar FROM adimlar WHERE gorev = ? AND n < ? ORDER BY n DESC LIMIT 101',
+        gid,
+        once ?? Number.MAX_SAFE_INTEGER,
+      )
+      .toArray();
+    const sayfa = satirlar.slice(0, 100).reverse();
+    return {
+      gorev: this.gorevJson(g),
+      adimlar: sayfa.map(a => ({n: a.n, zaman: a.zaman, kaynak: a.kaynak, araclar: JSON.parse(a.araclar ?? '[]') as Json})),
+      daha_eski: satirlar.length > 100 && sayfa[0] ? sayfa[0].n : null,
+    };
+  }
+
+  async mesajlar(once: number | null, adet: number): Promise<JsonNesne | null> {
+    if (!this.hazir() || !this.id) return null;
+    const satirlar = this.sql
+      .exec<{sira: number; anahtar: string; yon: string; tur: string | null; gorev: string | null; metin: string; zaman: number}>(
+        'SELECT sira, anahtar, yon, tur, gorev, metin, zaman FROM mesajlar WHERE sira < ? ORDER BY sira DESC LIMIT ?',
+        once ?? Number.MAX_SAFE_INTEGER,
+        adet + 1,
+      )
+      .toArray();
+    const sayfa = satirlar.slice(0, adet).reverse();
+    return {mesajlar: sayfa, sonraki: satirlar.length > adet && sayfa[0] ? String(sayfa[0].sira) : null};
+  }
+
+  async kullanim(gun: string | null): Promise<JsonNesne | null> {
+    if (!this.hazir() || !this.id) return null;
+    const t = simdi();
+    let bas: string;
+    let bit: string;
+    if (gun && /^\d{4}-\d{2}-\d{2}$/.test(gun)) {
+      bas = bit = gun;
+    } else {
+      const n = Math.min(90, Math.max(1, Number(gun) || 14));
+      bas = istanbulGun(t - (n - 1) * 86400);
+      bit = istanbulGun(t);
+    }
+    const satirlar = this.sql
+      .exec<{gun: string; model: string; profil: string; saglayici: string | null; cagri: number; giris: number; onbellek: number; cikis: number; bilinmeyen: number}>(
+        'SELECT * FROM kullanim WHERE gun >= ? AND gun <= ? ORDER BY gun DESC, model, profil',
+        bas,
+        bit,
+      )
+      .toArray();
+    let gecit: Json = null;
+    if (yonetimYapilandirildi(this.env, 'model')) {
+      const q = new URLSearchParams({ofis: this.id, gun: gun ?? ''}).toString();
+      const r = await yonetimCagir(this.env, 'model', 'GET', `/v1/yonetim/kullanim?${q}`);
+      gecit = r.ok ? {veri: (r.veri ?? null) as Json} : {hata: r.hata};
+    }
+    return {bas, bit, kaynak: 'ofis_olaylari', satirlar, gecit};
+  }
+
+  async komutEkle(id: string, ad: string, gorev: string | null): Promise<{durum: number; govde: JsonNesne | null}> {
+    if (!this.hazir() || !this.id) return {durum: 404, govde: null};
+    const var_ = this.sql.exec<KomutSatiri>('SELECT * FROM komutlar WHERE id = ?', id).toArray()[0];
+    if (var_) {
+      // Aynı kimlik ikinci kez: yeni kayıt açılmaz. Başka içerikle gelirse çakışma.
+      if (var_.ad !== ad || (var_.gorev ?? null) !== gorev) return {durum: 409, govde: {hata: 'komut_cakisma'}};
+      return {durum: 200, govde: {komut: this.komutJson(var_)}};
+    }
+    const t = simdi();
+    this.sql.exec(
+      "INSERT INTO komutlar (id, ad, gorev, durum, kaynak, olusturma) VALUES (?, ?, ?, 'bekliyor', 'panel', ?)",
+      id, ad, gorev, t,
+    );
+    this.buda();
+    const k = this.sql.exec<KomutSatiri>('SELECT * FROM komutlar WHERE id = ?', id).one();
+    return {durum: 201, govde: {komut: this.komutJson(k)}};
+  }
+
+  async cihazIptal(): Promise<JsonNesne | null> {
+    if (!this.hazir() || !this.id) return null;
+    const yeniMin = this.al('nesil', 0) + 1;
+    this.koy('nesil_min', yeniMin);
+    const c = this.al<Json>('cihaz', null);
+    if (c && typeof c === 'object' && !Array.isArray(c)) this.koy('cihaz', {...c, iptal: simdi()});
+    this.islemEkle('cihaz_iptal');
+    await this.senkronDene(true);
+    await this.ozetGonder();
+    return {nesil_min: yeniMin, islemler: this.islemListesi()};
+  }
+
+  async aski(askida: boolean): Promise<JsonNesne | null> {
+    if (!this.hazir() || !this.id) return null;
+    this.koy('askida', askida);
+    this.islemEkle(askida ? 'askiya_alma' : 'askidan_cikarma');
+    await this.senkronDene(true);
+    await this.ozetGonder();
+    return {askida, islemler: this.islemListesi()};
+  }
+
+  // ---------- yönetim bildirimi (kapı + model geçidi) ----------
+
+  private islemEkle(tur: string) {
+    const surum = this.al('surum_sayac', 0) + 1;
+    this.koy('surum_sayac', surum);
+    const t = simdi();
+    this.sql.exec('INSERT INTO islemler (tur, zaman, surum) VALUES (?, ?, ?)', tur, t, surum);
+    this.sql.exec('UPDATE senkron SET surum = ?, deneme = 0, son_hata = NULL, sonraki = ?', surum, t);
+  }
+
+  private bekleyenSenkronVar(enAzAraSn = 0): boolean {
+    const t = simdi();
+    return this.sql
+      .exec<SenkronSatiri>('SELECT * FROM senkron WHERE iletilen < surum')
+      .toArray()
+      .some(s => (enAzAraSn > 0 ? t - (s.son_deneme ?? 0) >= enAzAraSn : (s.sonraki ?? 0) <= t));
+  }
+
+  /** Bildirim tam durumdur (idempotent): yeniden denemede o anki nesil ve askı durumu gider. */
+  private async senkronDene(zorla: boolean): Promise<void> {
+    // Süren tur eski durumu gönderiyor olabilir: o bitince yeni tur açılır (yeni işlem atlanmasın).
+    while (this.senkronSuruyor) await this.senkronSuruyor;
+    this.senkronSuruyor = this.senkronTuru(zorla);
+    try {
+      await this.senkronSuruyor;
+    } finally {
+      this.senkronSuruyor = null;
+    }
+  }
+
+  private async senkronTuru(zorla: boolean): Promise<void> {
+    const t = simdi();
+    for (const s of this.sql.exec<SenkronSatiri>('SELECT * FROM senkron WHERE iletilen < surum').toArray()) {
+      if (!zorla && (s.sonraki ?? 0) > t) continue;
+      const hedef = s.hedef as Hedef;
+      const govde = JSON.stringify(
+        hedef === 'kapi'
+          ? {office: this.id, gen_min: this.al('nesil_min', 1), closed: this.al('askida', false)}
+          : {ofis: this.id, nesil_min: this.al('nesil_min', 1), askida: this.al('askida', false)},
+      );
+      const r = await yonetimCagir(this.env, hedef, 'POST', YONETIM_YOLU[hedef], govde);
+      const t2 = simdi();
+      if (r.ok) {
+        this.sql.exec(
+          'UPDATE senkron SET iletilen = MAX(iletilen, ?), deneme = 0, son_hata = NULL, son_deneme = ?, sonraki = NULL WHERE hedef = ?',
+          s.surum, t2, hedef,
+        );
+      } else {
+        const deneme = s.deneme + 1;
+        const bekle = GERI_CEKILME_SN[Math.min(deneme - 1, GERI_CEKILME_SN.length - 1)];
+        this.sql.exec(
+          'UPDATE senkron SET deneme = ?, son_hata = ?, son_deneme = ?, sonraki = ? WHERE hedef = ?',
+          deneme, r.hata, t2, t2 + bekle, hedef,
+        );
+      }
+    }
+    await this.alarmKur();
+  }
+
+  private async alarmKur() {
+    const r = this.sql.exec<{s: number | null}>('SELECT MIN(sonraki) AS s FROM senkron WHERE iletilen < surum').one();
+    if (r.s) await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, r.s * 1000));
+  }
+
+  async alarm(): Promise<void> {
+    if (!this.hazir()) return;
+    await this.senkronDene(false);
+  }
+
+  private islemListesi(): Json[] {
+    const sk = new Map(this.sql.exec<SenkronSatiri>('SELECT * FROM senkron').toArray().map(s => [s.hedef, s]));
+    const hal = (h: Hedef, surum: number): JsonNesne => {
+      const s = sk.get(h);
+      if (!s) return {durum: 'bekliyor'};
+      if (s.iletilen >= surum) return {durum: 'iletildi'};
+      if (s.deneme > 0) return {durum: 'iletilemedi', hata: s.son_hata, sonraki: s.sonraki, deneme: s.deneme};
+      return {durum: 'bekliyor'};
+    };
+    return this.sql
+      .exec<{sira: number; tur: string; zaman: number; surum: number}>('SELECT * FROM islemler ORDER BY sira DESC LIMIT 10')
+      .toArray()
+      .map(i => ({tur: i.tur, zaman: i.zaman, kapi: hal('kapi', i.surum), model: hal('model', i.surum)}));
+  }
+
+  // ---------- yardımcılar ----------
+
+  private gorevBul(id: string): GorevSatiri | undefined {
+    return this.sql.exec<GorevSatiri>('SELECT * FROM gorevler WHERE id = ?', id).toArray()[0];
+  }
+
+  private gorevJson(g: GorevSatiri): JsonNesne {
+    return {
+      id: g.id,
+      durum: g.durum,
+      kanal: g.kanal,
+      tur: g.tur,
+      olusturma: g.olusturma,
+      guncelleme: g.guncelleme,
+      model_cagri: g.model_cagri,
+      arac_cagri: g.arac_cagri,
+      kalem: g.kalem ? (JSON.parse(g.kalem) as Json) : null,
+      not: g.notu,
+      belirtec: {giris: g.giris, onbellek: g.onbellek, cikis: g.cikis, cagri: g.kullanim_cagri, bilinmeyen: g.bilinmeyen},
+      son_adim: g.son_adim,
+    };
+  }
+
+  private komutJson(k: KomutSatiri): JsonNesne {
+    return {...k};
+  }
+
+  private etkinIs(): number {
+    return this.sql
+      .exec<{n: number}>(`SELECT COUNT(*) AS n FROM gorevler WHERE durum IN (${ETKIN.map(() => '?').join(',')})`, ...ETKIN)
+      .one().n;
+  }
+
+  /** 24 saatte ofise ulaşmayan komut "süresi doldu" olur; arayüz bunu "iletilemedi" diye gösterir. */
+  private komutlariEskit() {
+    this.sql.exec(
+      "UPDATE komutlar SET durum = 'suresi_doldu' WHERE durum IN ('bekliyor', 'iletildi') AND olusturma < ?",
+      simdi() - KOMUT_OMRU_SN,
+    );
+  }
+
+  private say(tablo: string): number {
+    return this.sql.exec<{n: number}>(`SELECT COUNT(*) AS n FROM ${tablo}`).one().n;
+  }
+
+  /** Saklama sınırları. Eşik (sınır × 1.1) aşılınca sınıra kadar silinir. */
+  private buda() {
+    const p = (n: number) => Math.floor(n * BUDAMA_PAYI);
+    if (this.say('gorevler') > p(SAKLAMA.gorev)) {
+      this.sql.exec(
+        `DELETE FROM adimlar WHERE gorev IN (SELECT id FROM gorevler ORDER BY guncelleme DESC, id ASC LIMIT -1 OFFSET ?)`,
+        SAKLAMA.gorev,
+      );
+      this.sql.exec(
+        `DELETE FROM gorevler WHERE id IN (SELECT id FROM gorevler ORDER BY guncelleme DESC, id ASC LIMIT -1 OFFSET ?)`,
+        SAKLAMA.gorev,
+      );
+    }
+    for (const r of this.sql.exec<{gorev: string}>('SELECT gorev FROM adimlar GROUP BY gorev HAVING COUNT(*) > ?', p(SAKLAMA.adim)).toArray()) {
+      this.sql.exec(
+        'DELETE FROM adimlar WHERE gorev = ? AND n NOT IN (SELECT n FROM adimlar WHERE gorev = ? ORDER BY n DESC LIMIT ?)',
+        r.gorev, r.gorev, SAKLAMA.adim,
+      );
+    }
+    for (const [tablo, sinir] of [['olaylar', SAKLAMA.olay], ['mesajlar', SAKLAMA.mesaj], ['islemler', SAKLAMA.islem]] as const) {
+      if (this.say(tablo) > p(sinir)) {
+        this.sql.exec(`DELETE FROM ${tablo} WHERE sira <= (SELECT sira FROM ${tablo} ORDER BY sira DESC LIMIT 1 OFFSET ?)`, sinir);
+      }
+    }
+    if (this.say('komutlar') > p(SAKLAMA.komut)) {
+      this.sql.exec(
+        'DELETE FROM komutlar WHERE id IN (SELECT id FROM komutlar ORDER BY olusturma DESC LIMIT -1 OFFSET ?)',
+        SAKLAMA.komut,
+      );
+    }
+    this.sql.exec('DELETE FROM kullanim WHERE gun < ?', istanbulGun(simdi() - SAKLAMA.kullanimGun * 86400));
+  }
+
+  /** Ofis listesindeki özet Dizin'de durur; değişince yazılır. */
+  private async ozetGonder() {
+    const ozet: JsonNesne = {
+      son_kalp: this.al('son_kalp', null),
+      durum: this.al('durum', null),
+      etkin_is: this.etkinIs(),
+      askida: this.al('askida', false),
+      nesil: this.al('nesil', 0),
+      nesil_min: this.al('nesil_min', 1),
+    };
+    const s = JSON.stringify(ozet);
+    if (s === this.sonOzet) return;
+    try {
+      await (this.env.DIZIN.get(this.env.DIZIN.idFromName('dizin')) as unknown as Uzak<Dizin>).ozetYaz(this.id, ozet);
+      this.sonOzet = s;
+    } catch (e) {
+      console.error('özet yazılamadı', e instanceof Error ? e.message : '');
+    }
+  }
+}

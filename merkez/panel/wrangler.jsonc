@@ -1,0 +1,42 @@
+{
+  // kaos-panel: KAOS Dijital Personel merkez paneli (arayüz + API + kayıt).
+  // Sözleşme: kaos-ortak/mimari/MERKEZ-PROTOKOLU.md bölüm 5. Kalıcı veri yalnız Durable Object SQLite deposunda.
+  //
+  // Sırlar (wrangler secret put ...; repoya girmez):
+  //   PANEL_SECRET  (en az 32 karakter)   GATE_SECRET (kaos-gate ile aynı)
+  //   MODEL_SECRET  (kaos-model ile aynı) KURULUM_KODU (ilk sahip açılınca işlevsiz kalır)
+  "name": "kaos-panel",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // Statik dosyalar Worker'ı uyandırmaz. Worker yalnız API'yi ve CSP'si ortama göre kurulan HTML kabuğunu karşılar.
+    "run_worker_first": ["/api/*", "/", "/index.html"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "DIZIN", "class_name": "Dizin" },
+      { "name": "OFIS", "class_name": "OfisKayit" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Dizin", "OfisKayit"] }],
+  "vars": {
+    // Panelin kendi adresi (Origin denetimi, çerez Secure kararı, kurulum komutu). Boşsa isteğin adresi kullanılır.
+    "PANEL_URL": "",
+    // Ofis servisine eşleştirmede verilen adresler.
+    "GATE_URL": "",
+    "MODEL_URL": "",
+    // Service binding yoksa yönetim çağrısı bu adreslere gider (taban adres; yol eklenir).
+    "GATE_YONETIM_URL": "",
+    "MODEL_YONETIM_URL": "",
+    // Workers WebCrypto 100000 turun üstünü desteklemez.
+    "PBKDF2_TUR": "100000"
+  },
+  // Yayında açılacak: kapı ve model geçidine yönetim çağrısı service binding ile (adres değişkeninden önce gelir).
+  // "services": [
+  //   { "binding": "GATE", "service": "kaos-gate" },
+  //   { "binding": "MODEL", "service": "kaos-model" }
+  // ],
+  "observability": { "enabled": false }
+}

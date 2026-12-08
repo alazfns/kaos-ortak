@@ -1,0 +1,503 @@
+// kaos-panel uçtan uca testi. Yalnız Node 22 yerleşikleri (fetch, crypto, http). Tarayıcı otomasyonu yok.
+//
+//   cd merkez
+//   node panel/test/e2e.mjs
+//
+// 127.0.0.1:8797'de çalışan bir panel varsa ona karşı koşar (durumu TAZE olmalı: sahip kurulmamış).
+// Yoksa kendisi `wrangler dev`i geçici bir --persist-to klasörüyle başlatır ve sonunda kapatır.
+// Sırlar panel/.dev.vars dosyasından okunur. Kapı ve model geçidinin yönetim ucu yerine 8796'da sahte bir
+// sunucu açılır; panelin yönetim imzasını (X-KAOS-Yonetim) burada doğrular.
+
+import {spawn, execSync} from 'node:child_process';
+import {createHmac, createHash, randomUUID} from 'node:crypto';
+import {readFileSync, mkdtempSync, rmSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const PANEL_DIR = fileURLToPath(new URL('..', import.meta.url));
+const MERKEZ_DIR = fileURLToPath(new URL('../..', import.meta.url));
+const vars = Object.fromEntries(
+  readFileSync(join(PANEL_DIR, '.dev.vars'), 'utf8')
+    .split(/\r?\n/)
+    .filter(l => l && !l.startsWith('#') && l.includes('='))
+    .map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]),
+);
+const TABAN = 'http://127.0.0.1:8797';
+const ORIGIN = new URL(vars.PANEL_URL).origin;
+
+// ------------------------------------------------------------ küçük test çerçevesi
+let gecen = 0;
+const hatalar = [];
+let bolum = '';
+function ok(ad, kosul, ek = '') {
+  if (kosul) {
+    gecen++;
+    console.log(`  GEÇTİ  ${ad}`);
+  } else {
+    hatalar.push(`${bolum} / ${ad} ${ek}`);
+    console.log(`  HATA   ${ad} ${ek}`);
+  }
+}
+const baslik = b => {
+  bolum = b;
+  console.log(`\n# ${b}`);
+};
+const bekle = ms => new Promise(r => setTimeout(r, ms));
+async function kadar(f, ms = 6000) {
+  const son = Date.now() + ms;
+  while (Date.now() < son) {
+    const v = await f();
+    if (v) return v;
+    await bekle(100);
+  }
+  return null;
+}
+
+const H = (sir, metin) => createHmac('sha256', sir).update(metin).digest('hex');
+const sha = b => createHash('sha256').update(b).digest('hex');
+const simdi = () => Math.floor(Date.now() / 1000);
+
+// ------------------------------------------------------------ sahte yönetim sunucusu (kapı + model)
+const yonetimCagrilari = [];
+const sahte = {modelHata: false};
+const yonetimSunucusu = createServer((req, res) => {
+  let govde = '';
+  req.on('data', c => (govde += c));
+  req.on('end', () => {
+    const hedef = req.url.startsWith('/kapi/') ? 'kapi' : req.url.startsWith('/model/') ? 'model' : null;
+    const sir = hedef === 'kapi' ? vars.GATE_SECRET : vars.MODEL_SECRET;
+    const [ts, imza] = String(req.headers['x-kaos-yonetim'] ?? '').split('.');
+    const gecerli = !!hedef && imza === H(sir, `admin:${ts}.${sha(govde)}`) && Math.abs(simdi() - Number(ts)) < 120;
+    yonetimCagrilari.push({hedef, yontem: req.method, yol: req.url, govde: govde ? JSON.parse(govde) : null, gecerli});
+    if (!gecerli) return res.writeHead(404).end();
+    if (hedef === 'model' && sahte.modelHata) return res.writeHead(500).end();
+    if (req.method === 'GET') return res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify({ornek: true, cagri: 0}));
+    res.writeHead(200, {'Content-Type': 'application/json'}).end('{"ok":true}');
+  });
+});
+await new Promise((r, j) => yonetimSunucusu.once('error', j).listen(8796, '127.0.0.1', r));
+
+// ------------------------------------------------------------ panel sunucusu
+let wrangler = null;
+let durumKlasoru = null;
+async function ayakta() {
+  try {
+    return (await fetch(`${TABAN}/api/zaman`)).ok;
+  } catch {
+    return false;
+  }
+}
+if (!(await ayakta())) {
+  durumKlasoru = mkdtempSync(join(tmpdir(), 'kaos-panel-e2e-'));
+  console.log(`wrangler dev başlatılıyor (durum: ${durumKlasoru})`);
+  wrangler = spawn(
+    'npx',
+    ['--no-install', 'wrangler', 'dev', '-c', 'panel/wrangler.jsonc', '--port', '8797', '--ip', '127.0.0.1', '--persist-to', durumKlasoru],
+    {cwd: MERKEZ_DIR, shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'pipe']},
+  );
+  let gunluk = '';
+  wrangler.stdout.on('data', d => (gunluk += d));
+  wrangler.stderr.on('data', d => (gunluk += d));
+  if (!(await kadar(ayakta, 90000))) {
+    console.error(gunluk.slice(-4000));
+    await kapat(2);
+  }
+}
+
+async function kapat(kod) {
+  yonetimSunucusu.close();
+  if (wrangler) {
+    try {
+      if (process.platform === 'win32') {
+        execSync(`taskkill /pid ${wrangler.pid} /T /F`, {stdio: 'ignore'});
+        // npx → cmd → node → workerd zinciri taskkill'den kaçabiliyor: geçici durum klasörünü taşıyan süreçler de kapatılır.
+        const ad = durumKlasoru.split(/[\\/]/).pop();
+        execSync(`powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${ad}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"`, {stdio: 'ignore'});
+      }
+      else wrangler.kill('SIGTERM');
+    } catch {
+      /* zaten kapanmış */
+    }
+    await bekle(500);
+    try {
+      rmSync(durumKlasoru, {recursive: true, force: true});
+    } catch {
+      /* Windows dosya kilidi: geçici klasör kalabilir */
+    }
+  }
+  process.exit(kod);
+}
+
+// ------------------------------------------------------------ istek yardımcıları
+let cerez = '';
+async function istek(yol, {yontem = 'GET', govde, basliklar = {}, oturum = true, ham} = {}) {
+  const h = {...basliklar};
+  if (oturum && cerez) h.Cookie = cerez;
+  if (govde !== undefined && yontem !== 'GET') {
+    h['Content-Type'] ??= 'application/json';
+    h['X-KAOS'] ??= '1';
+    h.Origin ??= ORIGIN;
+  }
+  const r = await fetch(TABAN + yol, {method: yontem, headers: h, body: ham ?? (govde !== undefined ? JSON.stringify(govde) : undefined)});
+  const metin = await r.text();
+  let veri = null;
+  try {
+    veri = metin ? JSON.parse(metin) : null;
+  } catch {
+    veri = null;
+  }
+  return {durum: r.status, veri, metin, h: r.headers};
+}
+const post = (yol, govde = {}, ek = {}) => istek(yol, {yontem: 'POST', govde, ...ek});
+
+function cerezAl(r) {
+  const s = r.h.get('set-cookie') ?? '';
+  const m = /kaos_oturum=([^;]*)/.exec(s);
+  return m ? `kaos_oturum=${m[1]}` : '';
+}
+
+async function cihaz(kimlik, yol, govdeNesne, {zaman = simdi(), imzaBoz = false, govdeDegistir = null, ofisBasligi} = {}) {
+  const govde = JSON.stringify(govdeNesne);
+  let imza = H(kimlik.panelAnahtar, `POST\n${yol}\n${zaman}\n${sha(govde)}`);
+  if (imzaBoz) imza = (imza[0] === 'a' ? 'b' : 'a') + imza.slice(1);
+  const r = await fetch(TABAN + yol, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-KAOS-Ofis': ofisBasligi ?? kimlik.ofis,
+      'X-KAOS-Nesil': String(kimlik.nesil),
+      'X-KAOS-Zaman': String(zaman),
+      'X-KAOS-Imza': imza,
+    },
+    body: govdeDegistir ?? govde,
+  });
+  const metin = await r.text();
+  return {durum: r.status, veri: metin ? JSON.parse(metin) : null};
+}
+
+const kimlikAl = v => ({ofis: v.ofis, nesil: v.nesil, panelAnahtar: v.panel.anahtar});
+
+// ============================================================ TESTLER
+try {
+  baslik('Başlangıç ve statik dosyalar');
+  const ben0 = await istek('/api/ben', {oturum: false});
+  if (ben0.veri?.kurulu) {
+    console.error('\nBu panelde sahip zaten kurulu. Testi taze durumla çalıştırın: çalışan wrangler dev\'i kapatın, test kendisi başlatır.');
+    await kapat(2);
+  }
+  ok('GET /api/ben: kurulu değil', ben0.durum === 200 && ben0.veri.kurulu === false && ben0.veri.giris === false);
+  const zaman = await istek('/api/zaman');
+  ok('GET /api/zaman', zaman.durum === 200 && Math.abs(zaman.veri.zaman - simdi()) < 5);
+  ok('güvenlik başlıkları (API)', ['x-content-type-options', 'referrer-policy', 'strict-transport-security', 'content-security-policy'].every(k => zaman.h.get(k)) && /frame-ancestors 'none'/.test(zaman.h.get('content-security-policy')));
+  const kabuk = await istek('/');
+  const csp = kabuk.h.get('content-security-policy') ?? '';
+  ok('HTML kabuğu + sıkı CSP', kabuk.durum === 200 && /<html/i.test(kabuk.metin) && /script-src 'self'/.test(csp) && !/unsafe-inline/.test(csp) && csp.includes(`connect-src 'self' ${new URL(vars.GATE_URL).origin}`), csp);
+  const css = await fetch(`${TABAN}/app.css`);
+  ok('statik dosya (_headers ile nosniff)', css.ok && css.headers.get('x-content-type-options') === 'nosniff');
+  const js = await fetch(`${TABAN}/app.js`);
+  ok('arayüz modülü javascript türüyle', js.ok && /javascript/.test(js.headers.get('content-type') ?? ''));
+  ok('kabuk modülü ve stil dosyasını yalnız kendi kökeninden yükler', /<script type="module" src="\/app.js"><\/script>/.test(kabuk.metin) && !/<script>|style=/.test(kabuk.metin));
+  const hd = await fetch(`${TABAN}/_headers`);
+  ok('_headers dosyası yayınlanmaz', hd.status === 404);
+  for (const y of ['/yok', '/api/yok', '/api/ofisler/00000000-0000-4000-8000-000000000000/bilinmeyen', '/api/cihaz/bilinmeyen']) {
+    const r = await istek(y);
+    ok(`bilinmeyen yol gövdesiz 404: ${y}`, r.durum === 404 && r.metin === '');
+  }
+
+  baslik('Kurulum');
+  const sahip = {kullanici: 'sahip.test', parola: 'uzun-bir-test-parolasi-' + Date.now()};
+  let r = await post('/api/kurulum', {kod: 'yanlis-kod-123', ...sahip});
+  ok('yanlış kurulum kodu 403', r.durum === 403 && r.veri?.hata === 'kurulum_kodu');
+  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, ...sahip}, {basliklar: {'X-KAOS': '0'}});
+  ok('X-KAOS başlığı yoksa 403', r.durum === 403 && r.veri?.hata === 'koken');
+  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, ...sahip}, {basliklar: {Origin: 'https://saldirgan.example'}});
+  ok('yabancı Origin 403', r.durum === 403 && r.veri?.hata === 'koken');
+  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, ...sahip}, {basliklar: {'Content-Type': 'text/plain'}});
+  ok('Content-Type json değilse 415', r.durum === 415);
+  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, kullanici: 'sahip.test', parola: 'kisa'});
+  ok('kısa parola 400', r.durum === 400 && r.veri?.hata === 'parola');
+  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, ...sahip});
+  const sc = r.h.get('set-cookie') ?? '';
+  ok('doğru kurulum 200 + çerez', r.durum === 200 && /HttpOnly/i.test(sc) && /SameSite=Strict/i.test(sc) && /Path=\/api/.test(sc), sc);
+  ok('http PANEL_URL için Secure atlanır', !/;\s*Secure/i.test(sc));
+  cerez = cerezAl(r);
+  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, kullanici: 'ikinci', parola: 'baska-bir-parola-123'});
+  ok('ikinci kurulum gövdesiz 404', r.durum === 404 && r.metin === '');
+  r = await istek('/api/ben');
+  ok('kurulumdan sonra oturum açık', r.veri?.kurulu === true && r.veri?.giris === true && r.veri?.kullanici === 'sahip.test');
+
+  baslik('Oturum, giriş, deneme sınırı, çıkış');
+  r = await istek('/api/ofisler', {oturum: false});
+  ok('oturumsuz ofis listesi 401', r.durum === 401 && r.veri?.hata === 'oturum');
+  r = await istek('/api/ofisler', {oturum: false, basliklar: {Cookie: 'kaos_oturum=' + 'A'.repeat(43)}});
+  ok('uydurma çerez 401', r.durum === 401);
+  r = await istek('/api/ofisler/00000000-0000-4000-8000-000000000000', {oturum: false});
+  ok('oturumsuz ofis ayrıntısı 401', r.durum === 401);
+  r = await post('/api/cikis', {});
+  ok('çıkış 200 + çerez silinir', r.durum === 200 && /Max-Age=0/.test(r.h.get('set-cookie') ?? ''));
+  r = await istek('/api/ofisler');
+  ok('çıkıştan sonra eski çerez 401', r.durum === 401);
+  r = await post('/api/giris', {kullanici: sahip.kullanici, parola: 'yanlis-parola-xxx'}, {oturum: false});
+  ok('yanlış parola 401', r.durum === 401 && r.veri?.hata === 'giris');
+  r = await post('/api/giris', sahip, {oturum: false, basliklar: {Origin: 'https://saldirgan.example'}});
+  ok('girişte de Origin denetimi', r.durum === 403);
+  r = await post('/api/giris', sahip, {oturum: false});
+  ok('doğru parola 200', r.durum === 200 && r.veri?.kullanici === 'sahip.test');
+  cerez = cerezAl(r);
+  const sahteKullanici = 'yok' + Date.now();
+  const durumlar = [];
+  for (let i = 0; i < 6; i++) durumlar.push((await post('/api/giris', {kullanici: sahteKullanici, parola: 'yanlis-parola-' + i}, {oturum: false})).durum);
+  const altinci = await post('/api/giris', {kullanici: sahteKullanici, parola: 'yanlis-parola-x'}, {oturum: false});
+  ok('5 hatadan sonra 429 + Retry-After', durumlar.slice(0, 5).every(d => d === 401) && durumlar[5] === 429 && altinci.durum === 429 && Number(altinci.h.get('retry-after')) > 0, durumlar.join(','));
+  r = await post('/api/giris', sahip, {oturum: false});
+  ok('sınır kullanıcı+IP çiftine göre: gerçek sahip etkilenmez', r.durum === 200);
+  cerez = cerezAl(r);
+
+  baslik('Ofis açma ve listeleme');
+  r = await post('/api/ofisler', {ad: 'Örnek Ofis A', program: 'excel'});
+  ok('geçersiz program 400', r.durum === 400);
+  r = await post('/api/ofisler', {ad: 'Örnek Ofis A', program: 'luca'}, {basliklar: {'X-KAOS': ''}});
+  ok('ofis açmada X-KAOS denetimi', r.durum === 403);
+  const ofisA = await post('/api/ofisler', {ad: 'Örnek Ofis A', program: 'luca'});
+  ok('ofis A açıldı + eşleştirme kodu', ofisA.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(ofisA.veri.esleme.kod));
+  ok('kurulum komutu şablondan', ofisA.veri.esleme.komut === `python -m kaos_ofis esle --merkez ${ORIGIN} --kod ${ofisA.veri.esleme.kod}`, ofisA.veri.esleme.komut);
+  ok('kod 15 dakika geçerli', Math.abs(ofisA.veri.esleme.bitis - simdi() - 900) < 5);
+  const A = ofisA.veri.ofis.id;
+  const ofisB = await post('/api/ofisler', {ad: 'Örnek Ofis B', program: 'eta'});
+  const B = ofisB.veri.ofis.id;
+  ok('ofis B açıldı', ofisB.durum === 201 && /^[0-9a-f-]{36}$/.test(B));
+  const s1 = await istek('/api/ofisler?adet=1');
+  const s2 = await istek(`/api/ofisler?adet=1&once=${s1.veri.sonraki}`);
+  ok('ofis listesi imleçli', s1.veri.ofisler.length === 1 && s1.veri.sonraki && s2.veri.ofisler.length === 1 && s1.veri.ofisler[0].id !== s2.veri.ofisler[0].id && s2.veri.sonraki === null);
+  ok('listede bekleyen kod bitişi görünür', s1.veri.ofisler[0].esleme_bitis > simdi());
+  r = await istek('/api/ofisler/00000000-0000-4000-8000-000000000000');
+  ok('olmayan ofis gövdesiz 404', r.durum === 404 && r.metin === '');
+
+  baslik('Eşleştirme kodu');
+  const cihazBilgi = {ad: 'ORNEK-PC', isletim: 'Windows 11', surum: '0.1.0'};
+  r = await post('/api/cihaz/esle', {kod: 'ABCD-EFGH-JKMN', cihaz: cihazBilgi}, {basliklar: {'X-KAOS': undefined}});
+  ok('yanlış kod gövdesiz 404', r.durum === 404 && r.metin === '');
+  r = await post('/api/cihaz/esle', {kod: 'bozuk', cihaz: cihazBilgi});
+  ok('biçimsiz kod da aynı 404', r.durum === 404 && r.metin === '');
+  const kodA = ofisA.veri.esleme.kod;
+  const esleA = await post('/api/cihaz/esle', {kod: kodA.toLowerCase().replace(/-/g, ''), cihaz: cihazBilgi});
+  ok('doğru kod (küçük harf, tiresiz) 200', esleA.durum === 200 && esleA.veri.ofis === A && esleA.veri.nesil === 1 && esleA.veri.ad === 'Örnek Ofis A');
+  const v = esleA.veri;
+  ok('kapı anahtarı = H(GATE_SECRET, office:ofis:nesil)', v.gate.anahtar === H(vars.GATE_SECRET, `office:${A}:1`) && v.gate.url === vars.GATE_URL);
+  ok('model belirteci = ofis.nesil.H(MODEL_SECRET, model:ofis:nesil)', v.model.belirtec === `${A}.1.${H(vars.MODEL_SECRET, `model:${A}:1`)}`);
+  ok('panel anahtarı = H(PANEL_SECRET, cihaz:ofis:nesil)', v.panel.anahtar === H(vars.PANEL_SECRET, `cihaz:${A}:1`) && v.panel.url === ORIGIN);
+  r = await post('/api/cihaz/esle', {kod: kodA, cihaz: cihazBilgi});
+  ok('ikinci kullanım aynı 404', r.durum === 404 && r.metin === '');
+  const kisa = await post(`/api/ofisler/${B}/esleme-kodu`, {sure_sn: 1});
+  ok('test için kısa süreli kod', kisa.durum === 200 && kisa.veri.sure === 1);
+  await bekle(2200);
+  r = await post('/api/cihaz/esle', {kod: kisa.veri.kod, cihaz: cihazBilgi});
+  ok('süresi geçmiş kod aynı 404', r.durum === 404 && r.metin === '');
+  r = await post('/api/cihaz/esle', {kod: ofisB.veri.esleme.kod, cihaz: cihazBilgi});
+  ok('yeni kod üretilince eski kod geçersiz', r.durum === 404);
+  const kodB = await post(`/api/ofisler/${B}/esleme-kodu`, {});
+  const esleB = await post('/api/cihaz/esle', {kod: kodB.veri.kod, cihaz: {...cihazBilgi, ad: 'ORNEK-PC-B'}});
+  ok('B eşleşti', esleB.durum === 200 && esleB.veri.ofis === B && esleB.veri.nesil === 1);
+  const kA = kimlikAl(esleA.veri);
+  const kB = kimlikAl(esleB.veri);
+
+  baslik('Yönetim bildirimi (kapı + model geçidi)');
+  const ilk = await kadar(() => {
+    const k = yonetimCagrilari.find(c => c.hedef === 'kapi' && c.govde?.office === A);
+    const m = yonetimCagrilari.find(c => c.hedef === 'model' && c.govde?.ofis === A);
+    return k && m ? {k, m} : null;
+  });
+  ok('eşleşince kapıya gen_min=1 imzalı gitti', ilk?.k.gecerli && ilk.k.yol === '/kapi/v1/admin/office' && ilk.k.govde.gen_min === 1 && ilk.k.govde.closed === false);
+  ok('eşleşince modele nesil_min=1 imzalı gitti', ilk?.m.gecerli && ilk.m.yol === '/model/v1/yonetim/ofis' && ilk.m.govde.nesil_min === 1 && ilk.m.govde.askida === false);
+
+  baslik('Cihaz imzası');
+  r = await cihaz(kA, '/api/cihaz/kalp', {surum: '0.1.0', durum: {kapi: 'bagli', whatsapp: 'hazir', muhasebe: {program: 'luca', durum: 'hazir'}, model: 'hazir', masaustu: 'var', personel: 'calisiyor', son_hareket: simdi() - 30}, sayilar: {acik_gorev: 2}});
+  ok('geçerli imza: kalp 200', r.durum === 200 && r.veri.ofis_durumu === 'etkin' && Array.isArray(r.veri.komutlar) && Math.abs(r.veri.zaman - simdi()) < 5);
+  r = await cihaz(kA, '/api/cihaz/kalp', {surum: '0.1.0'}, {imzaBoz: true});
+  ok('bozuk imza 401', r.durum === 401 && r.veri.hata === 'kimlik');
+  r = await cihaz(kA, '/api/cihaz/kalp', {surum: '0.1.0'}, {govdeDegistir: '{"surum":"9.9.9"}'});
+  ok('imzadan sonra değişen gövde 401', r.durum === 401);
+  r = await cihaz(kA, '/api/cihaz/kalp', {surum: '0.1.0'}, {zaman: simdi() - 400});
+  ok('eski zaman (400 sn) 401 zaman', r.durum === 401 && r.veri.hata === 'zaman' && typeof r.veri.zaman === 'number');
+  r = await cihaz(kA, '/api/cihaz/kalp', {surum: '0.1.0'}, {zaman: simdi() + 250});
+  ok('pencere içi saat farkı (+250 sn) kabul', r.durum === 200);
+  r = await cihaz({...kA, nesil: 2, panelAnahtar: H(vars.PANEL_SECRET, `cihaz:${A}:2`)}, '/api/cihaz/kalp', {});
+  ok('verilmemiş nesil 401', r.durum === 401);
+  r = await cihaz({...kA, nesil: 2}, '/api/cihaz/kalp', {});
+  ok('yanlış nesil (anahtar uyuşmaz) 401', r.durum === 401);
+  r = await cihaz(kA, '/api/cihaz/kalp', {}, {ofisBasligi: '00000000-0000-4000-8000-000000000000'});
+  ok('bilinmeyen ofis 401', r.durum === 401);
+
+  baslik('Ofisler arası yalıtım');
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [{id: 'yalitim-1', tur: 'gorev', gorev: 'g-yalitim', veri: {durum: 'running'}}]}, {ofisBasligi: B});
+  ok('A cihazı B adına yazamaz (401)', r.durum === 401);
+  r = await cihaz({...kA, ofis: B}, '/api/cihaz/mesajlar', {anahtar: 'x', yon: 'gelen', metin: 'x', zaman: simdi()});
+  ok('A anahtarıyla B mesajı reddedilir', r.durum === 401);
+
+  baslik('Olaylar: tekilleşme ve sayaçlar');
+  const t0 = simdi();
+  const paket = [
+    {id: 'o-1', zaman: t0, tur: 'gorev', gorev: 'g1', veri: {durum: 'running', kanal: 'whatsapp', olusturma: t0 - 60, guncelleme: t0, model_cagri: 3, arac_cagri: 5, kalem: {1: 2, 2: 1, 5: 4}, tur: 'fatura_isleme'}},
+    {id: 'o-2', zaman: t0, tur: 'adim', gorev: 'g1', veri: {n: 1, zaman: t0 - 50, kaynak: 'model', araclar: [{ad: 'luca_fatura_ara', hal: 'completed'}]}},
+    {id: 'o-3', zaman: t0, tur: 'adim', gorev: 'g1', veri: {n: 2, zaman: t0 - 20, kaynak: 'yoklama', araclar: [{ad: 'luca_kaydet', hal: 'in_progress'}, {ad: 'luca_geri_oku', hal: 'outcome_unknown'}]}},
+    {id: 'o-4', zaman: t0, tur: 'kullanim', gorev: 'g1', veri: {adim: 1, profil: 'kaos-muhakeme', saglayici: 'workers-ai', model: 'ornek/model-a', giris: 1000, onbellek: 200, cikis: 150}},
+    {id: 'o-5', zaman: t0, tur: 'kullanim', gorev: 'g1', veri: {adim: 2, profil: 'kaos-muhakeme', saglayici: 'workers-ai', model: 'ornek/model-a'}},
+    {id: 'o-6', zaman: t0, tur: 'tani', veri: {ozet: {bekleyen_mesaj: 0, masaustu: true}}},
+  ];
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: paket});
+  ok('6 olay alındı', r.durum === 200 && r.veri.alinan.length === 6 && r.veri.reddedilen.length === 0, JSON.stringify(r.veri));
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: paket});
+  ok('aynı paket ikinci kez: hepsi "alındı" döner', r.durum === 200 && r.veri.alinan.length === 6);
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [{tur: 'gorev', gorev: 'g9', veri: {}}, {id: 'o-7', tur: 'adim', veri: {n: 1}}]});
+  ok('kimliksiz / görevsiz olay reddedilir', r.durum === 200 && r.veri.reddedilen.length === 2 && r.veri.alinan.length === 0);
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: Array.from({length: 101}, (_, i) => ({id: 'f' + i, tur: 'x'}))});
+  ok('100 olay üstü 400', r.durum === 400);
+  const g1 = await istek(`/api/ofisler/${A}/gorevler/g1`);
+  ok('görev yukarı-yazıldı', g1.durum === 200 && g1.veri.gorev.durum === 'running' && g1.veri.gorev.model_cagri === 3 && g1.veri.gorev.kalem['5'] === 4);
+  ok('belirteç sayaçları çift artmadı', g1.veri.gorev.belirtec.giris === 1000 && g1.veri.gorev.belirtec.cikis === 150 && g1.veri.gorev.belirtec.cagri === 2 && g1.veri.gorev.belirtec.bilinmeyen === 1, JSON.stringify(g1.veri.gorev.belirtec));
+  ok('adımlar bir kez yazıldı', g1.veri.adimlar.length === 2 && g1.veri.adimlar[1].araclar[1].hal === 'outcome_unknown' && g1.veri.adimlar[1].kaynak === 'yoklama');
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [{id: 'o-eski', tur: 'gorev', gorev: 'g1', veri: {durum: 'accepted', guncelleme: t0 - 100}}]});
+  const g1b = await istek(`/api/ofisler/${A}/gorevler/g1`);
+  ok('sıra dışı eski özet durumu geri almaz', g1b.veri.gorev.durum === 'running');
+  const kul = await istek(`/api/ofisler/${A}/kullanim?gun=7`);
+  const satir = kul.veri?.satirlar?.find(s => s.model === 'ornek/model-a');
+  ok('gün sayacı: 2 çağrı, 1000 giriş, 1 bilinmeyen', satir?.cagri === 2 && satir.giris === 1000 && satir.cikis === 150 && satir.onbellek === 200 && satir.bilinmeyen === 1, JSON.stringify(satir));
+  ok('kullanım: model geçidi kaynağı ayrı', kul.veri.kaynak === 'ofis_olaylari' && kul.veri.gecit?.veri?.ornek === true, JSON.stringify(kul.veri.gecit));
+  const dA = await istek(`/api/ofisler/${A}`);
+  ok('ofis ayrıntısı: durum, tanı, etkin iş', dA.durum === 200 && dA.veri.durum.whatsapp === 'hazir' && dA.veri.durum.muhasebe.durum === 'hazir' && dA.veri.tani.bekleyen_mesaj === 0 && dA.veri.etkin_is === 1 && dA.veri.cihaz.ad === 'ORNEK-PC');
+  const gB = await istek(`/api/ofisler/${B}/gorevler`);
+  ok('B ofisinde A görevi görünmez', gB.durum === 200 && gB.veri.gorevler.length === 0);
+  r = await istek(`/api/ofisler/${B}/gorevler/g1`);
+  ok('B üzerinden A görevi 404', r.durum === 404);
+
+  baslik('Görev listesi imleci ve süzgeç');
+  const ek = [];
+  for (let i = 0; i < 5; i++) ek.push({id: `og-${i}`, tur: 'gorev', gorev: `t${i}`, veri: {durum: i % 2 ? 'completed' : 'waiting_external', guncelleme: t0 - 1000 + i, olusturma: t0 - 2000}});
+  await cihaz(kA, '/api/cihaz/olaylar', {olaylar: ek});
+  const tum = [];
+  let imlec = null;
+  let sayfaSayisi = 0;
+  do {
+    r = await istek(`/api/ofisler/${A}/gorevler?adet=2${imlec ? '&once=' + imlec : ''}`);
+    tum.push(...r.veri.gorevler.map(g => g.id));
+    imlec = r.veri.sonraki;
+    sayfaSayisi++;
+  } while (imlec && sayfaSayisi < 10);
+  ok('imleçle 6 görev, tekrarsız, güncelleme sırasıyla', tum.length === 6 && new Set(tum).size === 6 && tum[0] === 'g1' && sayfaSayisi === 3, tum.join(','));
+  r = await istek(`/api/ofisler/${A}/gorevler?durum=completed`);
+  ok('durum süzgeci', r.veri.gorevler.length === 2 && r.veri.gorevler.every(g => g.durum === 'completed'));
+  r = await istek(`/api/ofisler/${A}/gorevler?durum=etkin`);
+  ok('"etkin" süzgeci', r.veri.gorevler.length === 4);
+
+  baslik('Mesajlar: tekilleşme ve imleç');
+  r = await cihaz(kA, '/api/cihaz/mesajlar', {anahtar: 'm-1', yon: 'gelen', tur: 'yetkili', metin: 'Örnek mesaj', zaman: t0});
+  ok('mesaj yazıldı', r.durum === 200 && r.veri.tamam === true && r.veri.yeni === true);
+  r = await cihaz(kA, '/api/cihaz/mesajlar', {anahtar: 'm-1', yon: 'gelen', tur: 'yetkili', metin: 'Örnek mesaj', zaman: t0});
+  ok('aynı anahtar ikinci kez yazılmaz', r.durum === 200 && r.veri.yeni === false);
+  for (let i = 2; i <= 8; i++) await cihaz(kA, '/api/cihaz/mesajlar', {anahtar: `m-${i}`, yon: i % 2 ? 'gelen' : 'giden', tur: 'sonuc', metin: `Örnek ${i}`, zaman: t0 + i});
+  const mes = [];
+  imlec = null;
+  let ms = 0;
+  do {
+    r = await istek(`/api/ofisler/${A}/mesajlar?adet=3${imlec ? '&once=' + imlec : ''}`);
+    mes.unshift(...r.veri.mesajlar.map(m => m.anahtar));
+    imlec = r.veri.sonraki;
+    ms++;
+  } while (imlec && ms < 10);
+  ok('mesaj geçmişi yukarı doğru, 8 tekil, sıralı', mes.length === 8 && mes.join() === 'm-1,m-2,m-3,m-4,m-5,m-6,m-7,m-8' && ms === 3, mes.join());
+  r = await cihaz(kA, '/api/cihaz/mesajlar', {anahtar: 'm-x', yon: 'yanlis', metin: 'x'});
+  ok('geçersiz yön 400', r.durum === 400);
+
+  baslik('Komutlar ve kalp atışı');
+  const kid = randomUUID();
+  r = await post(`/api/ofisler/${A}/komut`, {id: kid, ad: 'ofis_durdur'}, {basliklar: {'X-KAOS': '0'}});
+  ok('komutta X-KAOS denetimi', r.durum === 403);
+  r = await post(`/api/ofisler/${A}/komut`, {id: kid, ad: 'ofis_durdur'});
+  ok('komut kaydedildi: bekliyor', r.durum === 201 && r.veri.komut.durum === 'bekliyor');
+  r = await post(`/api/ofisler/${A}/komut`, {id: kid, ad: 'ofis_durdur'});
+  ok('aynı komut kimliği yeni kayıt açmaz', r.durum === 200 && r.veri.komut.id === kid);
+  r = await post(`/api/ofisler/${A}/komut`, {id: randomUUID(), ad: 'sil_hepsini'});
+  ok('bilinmeyen komut 400', r.durum === 400);
+  r = await post(`/api/ofisler/${A}/komut`, {id: randomUUID(), ad: 'gorev_iptal'});
+  ok('görev komutu görevsiz 400', r.durum === 400);
+  const gk = randomUUID();
+  r = await post(`/api/ofisler/${A}/komut`, {id: gk, ad: 'gorev_duraklat', gorev: 'g1'});
+  ok('görev komutu kaydedildi', r.durum === 201);
+  r = await cihaz(kA, '/api/cihaz/kalp', {surum: '0.1.0', durum: {personel: 'calisiyor'}});
+  const donen = r.veri.komutlar.map(k => k.id);
+  ok('kalp atışı bekleyen komutları döndürür', donen.includes(kid) && donen.includes(gk) && r.veri.komutlar.find(k => k.id === gk).gorev === 'g1');
+  let d = await istek(`/api/ofisler/${A}`);
+  ok('kalpten sonra komut "iletildi"', d.veri.komutlar.find(k => k.id === kid)?.durum === 'iletildi' && d.veri.komutlar.find(k => k.id === kid)?.iletim === 'kalp');
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [
+    {id: 'k-1', tur: 'komut', veri: {id: kid, ad: 'ofis_durdur', ok: true, sonuc: 'durduruldu'}},
+    {id: 'k-2', tur: 'komut', gorev: 'g1', veri: {id: gk, ad: 'gorev_duraklat', ok: false, sonuc: 'görev zaten bitmiş'}},
+  ]});
+  d = await istek(`/api/ofisler/${A}`);
+  ok('komut olayıyla "uygulandı"', d.veri.komutlar.find(k => k.id === kid)?.durum === 'uygulandi');
+  ok('ret olayıyla "reddedildi"', d.veri.komutlar.find(k => k.id === gk)?.durum === 'reddedildi');
+  r = await cihaz(kA, '/api/cihaz/kalp', {surum: '0.1.0'});
+  ok('uygulanan komut yeniden dönmez', r.veri.komutlar.length === 0);
+
+  baslik('Kapı bileti');
+  r = await post(`/api/ofisler/${A}/bilet`, {});
+  const [bo, bb, bi] = (r.veri?.bilet ?? '').split('.');
+  ok('bilet biçimi ofis.bitis.imza', r.durum === 200 && r.veri.url === vars.GATE_URL && bo === A && Number(bb) === r.veri.bitis);
+  ok('bilet imzası kapının authOwner hesabıyla aynı', bi === H(vars.GATE_SECRET, `owner:${A}.${bb}`));
+  ok('bilet kapının biçim denetimine uyar', /^[A-Za-z0-9-]{8,64}$/.test(bo) && /^[a-f0-9]{64}$/.test(bi) && r.veri.bitis > simdi() && r.veri.bitis <= simdi() + 300);
+  r = await post(`/api/ofisler/${A}/bilet`, {}, {oturum: false});
+  ok('oturumsuz bilet 401', r.durum === 401);
+
+  baslik('Cihaz iptali ve yeni nesil');
+  sahte.modelHata = true;
+  const onceki = yonetimCagrilari.length;
+  r = await post(`/api/ofisler/${A}/cihaz-iptal`, {});
+  ok('iptal: nesil_min 2', r.durum === 200 && r.veri.nesil_min === 2);
+  const islem = r.veri.islemler[0];
+  ok('kapıya iletildi, model iletilemedi (gizlenmedi)', islem.tur === 'cihaz_iptal' && islem.kapi.durum === 'iletildi' && islem.model.durum === 'iletilemedi' && islem.model.hata === 'HTTP 500', JSON.stringify(islem));
+  ok('kapıya gen_min=2 gitti', yonetimCagrilari.slice(onceki).some(c => c.hedef === 'kapi' && c.govde.gen_min === 2 && c.gecerli));
+  r = await cihaz(kA, '/api/cihaz/kalp', {});
+  ok('eski anahtar 403 iptal', r.durum === 403 && r.veri.hata === 'iptal');
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [{id: 'iptal-sonra', tur: 'gorev', gorev: 'gx', veri: {durum: 'running'}}]});
+  ok('eski anahtarla olay da reddedilir', r.durum === 403);
+  sahte.modelHata = false;
+  await bekle(5500);
+  d = await istek(`/api/ofisler/${A}`);
+  ok('sonraki istekte yeniden denendi: model iletildi', d.veri.islemler[0].model.durum === 'iletildi', JSON.stringify(d.veri.islemler[0]));
+  const kodA2 = await post(`/api/ofisler/${A}/esleme-kodu`, {});
+  const esleA2 = await post('/api/cihaz/esle', {kod: kodA2.veri.kod, cihaz: cihazBilgi});
+  ok('yeni kodla nesil 2', esleA2.durum === 200 && esleA2.veri.nesil === 2 && esleA2.veri.gate.anahtar === H(vars.GATE_SECRET, `office:${A}:2`));
+  const kA2 = kimlikAl(esleA2.veri);
+  r = await cihaz(kA2, '/api/cihaz/kalp', {surum: '0.1.1'});
+  ok('yeni nesil çalışır', r.durum === 200);
+  r = await cihaz(kA, '/api/cihaz/kalp', {});
+  ok('eski nesil hâlâ reddedilir', r.durum === 403);
+
+  baslik('Askıya alma');
+  r = await post(`/api/ofisler/${A}/aski`, {askida: 'evet'});
+  ok('askı değeri boolean olmalı', r.durum === 400);
+  const onceki2 = yonetimCagrilari.length;
+  r = await post(`/api/ofisler/${A}/aski`, {askida: true});
+  ok('askıya alındı, iki hedefe iletildi', r.durum === 200 && r.veri.islemler[0].kapi.durum === 'iletildi' && r.veri.islemler[0].model.durum === 'iletildi');
+  ok('kapıya closed:true gitti', yonetimCagrilari.slice(onceki2).some(c => c.hedef === 'kapi' && c.govde.closed === true && c.govde.gen_min === 2));
+  r = await cihaz(kA2, '/api/cihaz/kalp', {});
+  ok('kalp cevabı "askida"', r.durum === 200 && r.veri.ofis_durumu === 'askida');
+  const liste = await istek('/api/ofisler');
+  ok('ofis listesi özeti askıyı gösterir', liste.veri.ofisler.find(o => o.id === A)?.ozet?.askida === true);
+  r = await post(`/api/ofisler/${A}/aski`, {askida: false});
+  r = await cihaz(kA2, '/api/cihaz/kalp', {});
+  ok('askıdan çıkınca "etkin"', r.veri.ofis_durumu === 'etkin');
+
+  baslik('Eşleştirme deneme sınırı');
+  let son = 0;
+  for (let i = 0; i < 12; i++) son = (await post('/api/cihaz/esle', {kod: `ZZZZ-ZZZZ-ZZ${String(i).padStart(2, '0')}`, cihaz: cihazBilgi})).durum;
+  ok('IP başına deneme sınırı 429', son === 429);
+} catch (e) {
+  hatalar.push(`beklenmeyen hata: ${e?.stack ?? e}`);
+  console.error(e);
+}
+
+console.log(`\nSONUÇ: ${gecen + hatalar.length} denetim, ${gecen} geçti, ${hatalar.length} hata`);
+for (const h of hatalar) console.log('  - ' + h);
+await kapat(hatalar.length ? 1 : 0);
