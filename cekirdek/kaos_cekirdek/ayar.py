@@ -17,7 +17,10 @@ class Ayar:
     en_fazla_model_cagrisi: int = 40   # görev başına tavan
     en_fazla_sure_sn: float = 4 * 3600
     kilit_suresi_sn: float = 180.0
-    ilerlemesiz_tur_siniri: int = 3
+    ilerlemesiz_tur_siniri: int = 3    # art arda bu kadar tur HİÇ yeni bilgi/kayıt/kanıt yoksa
+    ilerlemesiz_sure_sn: float = 0.0   # ...ve son gerçek ilerlemeden beri en az bu süre geçtiyse takıldı sayılır
+    en_fazla_bekle_sn: float = 1800.0  # modelin "bekle" aracıyla isteyebileceği en uzun tek bekleme
+    kaynak_mesgul_bekle_sn: float = 20.0
     son_adim_sayisi: int = 8           # bağlama giren son adım sayısı
     dis_bekleme_sn: tuple = (60, 300, 1800, 7200)
 

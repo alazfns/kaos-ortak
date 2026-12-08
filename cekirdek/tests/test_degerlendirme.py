@@ -159,7 +159,7 @@ class OlcumTestleri(unittest.TestCase):
         self.assertEqual(len(rapor), 1)
         r = rapor[0]
         self.assertEqual((r["office_id"], r["task_id"], r["gorev_turu"], r["model"], r["cagri"]),
-                         ("ornek-ofis", tid, "fatura", "m1", 2))
+                         ("ornek-ofis", tid, "fatura", "m1", 1))
 
 
 # --------------------------------------------------------------------------- sürücü HTTP testleri

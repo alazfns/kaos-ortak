@@ -90,7 +90,10 @@ class ModelKatmani:
         for i, s in enumerate(zincir):
             try:
                 c = s.cagir(istek)
-                c.yazma_izni = (i == 0) or bool(getattr(s, "yedekte_yazabilir", False))
+                # Aynı modele başka yoldan ulaşmak (ör. merkez geçidi düşünce doğrudan sağlayıcı)
+                # model değişikliği değildir; yazma izni sürer. Farklı model ancak onaylıysa yazar.
+                ayni_model = getattr(s, "model_kimligi", s.model) == getattr(zincir[0], "model_kimligi", zincir[0].model)
+                c.yazma_izni = (i == 0) or ayni_model or bool(getattr(s, "yedekte_yazabilir", False))
                 if i > 0:
                     self.olay(f"yedek model kullanıldı: {s.saglayici}/{s.model} ({son.sinif if son else ''})")
                 return c

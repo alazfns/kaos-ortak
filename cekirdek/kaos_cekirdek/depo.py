@@ -38,7 +38,10 @@ CREATE TABLE IF NOT EXISTS tasks(
   status TEXT, created_at REAL, updated_at REAL, started_at REAL,
   lock_owner TEXT, lock_until REAL,
   no_progress INTEGER DEFAULT 0, model_calls INTEGER DEFAULT 0,
-  max_calls INTEGER, max_seconds REAL, wait_until REAL, last_note TEXT, summary TEXT, sig TEXT, kind TEXT);
+  max_calls INTEGER, max_seconds REAL, wait_until REAL, last_note TEXT, summary TEXT, sig TEXT, kind TEXT,
+  recipe TEXT, target TEXT, last_progress_at REAL);
+CREATE TABLE IF NOT EXISTS app_locks(
+  resource TEXT PRIMARY KEY, task_id TEXT, owner TEXT, until REAL);
 CREATE TABLE IF NOT EXISTS task_messages(
   task_id TEXT, msg_id TEXT, at REAL, kind TEXT, text TEXT, attachments TEXT,
   PRIMARY KEY(task_id, msg_id));

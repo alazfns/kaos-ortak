@@ -21,7 +21,9 @@ Gonderici = Callable[[str, str, str], None]  # (kanal, alıcı, metin) -> hata y
 
 
 class Cekirdek:
-    def __init__(self, db_yolu: str, ayar: Ayar, model: ModelKatmani, araclar: AracKaydi, log=print):
+    def __init__(self, db_yolu: str, ayar: Ayar, model: ModelKatmani, araclar: AracKaydi, log=print,
+                 receteler: list | None = None):
+        self.receteler = receteler or []
         self.db_yolu = db_yolu
         self.ayar = ayar
         self.model = model
@@ -34,14 +36,19 @@ class Cekirdek:
 
     def kurtar(self) -> list[str]:
         """Açılışta: eski kilitleri bırak, yarım yazma niyetlerini programdan okuyarak kapat."""
-        self.depo.x("UPDATE tasks SET lock_owner=NULL, lock_until=NULL WHERE lock_owner IS NOT NULL")
+        # Yalnız süresi dolmuş kilitler bırakılır: aynı veritabanında yaşayan başka bir süreç varsa
+        # görevi elinden alınmaz. Çöken sürecin kilidi süresi dolunca kendiliğinden düşer.
+        t = D.simdi()
+        self.depo.x("UPDATE tasks SET lock_owner=NULL, lock_until=NULL WHERE lock_until IS NOT NULL AND lock_until<?", t)
+        self.depo.x("DELETE FROM app_locks WHERE until<?", t)
         notlar = acik_niyetleri_uzlastir(self.depo, self.araclar)
         for n in notlar:
             self.log(f"[kurtarma] {n}")
         return notlar
 
     def isci(self, ad: str | None = None) -> Isci:
-        return Isci(D.Depo(self.db_yolu), self.model, self.araclar, self.ayar, ad=ad, log=self.log)
+        return Isci(D.Depo(self.db_yolu), self.model, self.araclar, self.ayar, ad=ad, log=self.log,
+                    receteler=self.receteler)
 
     def outbox_gonder(self, gonder: Gonderici) -> int:
         sayi = 0

@@ -65,7 +65,7 @@ class Kapi:
         # 2. tekilleştirme
         if self.depo.q1("SELECT 1 FROM messages_in WHERE msg_id=?", msg_id):
             return {"karar": "tekrar"}
-        self._iz(msg_id, sender, channel, "isleniyor")
+        # İz, kararla birlikte yazılır. Arada çökerse mesaj işlenmemiş sayılır ve köprü yeniden verir.
         aktif = self._aktif_gorev(sender)
 
         # 3. komut
@@ -93,11 +93,12 @@ class Kapi:
             return self._cevap(msg_id, sender, channel, aktif, metin, ekler, acik_sorular)
 
         # 6. yeni görev
-        tid = self.depo.gorev_ac(self.ayar.office_id, sender, channel, metin,
-                                 self.ayar.en_fazla_model_cagrisi, self.ayar.en_fazla_sure_sn)
-        self.depo.mesaj_ekle(tid, msg_id, "emir", metin, ekler)
-        self._iz(msg_id, sender, channel, "gorev", tid)
-        self.depo.outbox_ekle(f"{tid}:accepted", tid, sender, channel, "kabul", M.kabul())
+        with self.depo.islem():  # görev + mesaj + iz + kabul: ya hepsi ya hiçbiri
+            tid = self.depo.gorev_ac(self.ayar.office_id, sender, channel, metin,
+                                     self.ayar.en_fazla_model_cagrisi, self.ayar.en_fazla_sure_sn)
+            self.depo.mesaj_ekle(tid, msg_id, "emir", metin, ekler)
+            self._iz(msg_id, sender, channel, "gorev", tid)
+            self.depo.outbox_ekle(f"{tid}:accepted", tid, sender, channel, "kabul", M.kabul())
         return {"karar": "gorev", "gorev": tid}
 
     def _komut(self, msg_id, sender, channel, g, hedef: str) -> dict:
@@ -107,6 +108,7 @@ class Kapi:
                 self._iz(msg_id, sender, channel, "komut_yok_sayildi", tid)
                 return {"karar": "komut_yok_sayildi", "gorev": tid}
             with self.depo.islem():
+                self._bekleme_suresini_dus(g)
                 self.depo.x("UPDATE tasks SET status=?, no_progress=0, wait_until=NULL, updated_at=? WHERE id=?",
                             D.RUNNING, D.simdi(), tid)
             self.depo.outbox_ekle(f"{tid}:devam:{msg_id}", tid, sender, channel, "devam", M.devam())
@@ -116,6 +118,12 @@ class Kapi:
             self.depo.outbox_ekle(f"{tid}:{hedef}:{msg_id}", tid, sender, channel, hedef, metin)
         self._iz(msg_id, sender, channel, f"komut:{hedef}", tid)
         return {"karar": f"komut:{hedef}", "gorev": tid}
+
+    def _bekleme_suresini_dus(self, g) -> None:
+        """Süre tavanı çalışılan süreyi ölçer: yetkiliyi beklerken geçen zaman sayılmaz."""
+        if g["started_at"]:
+            self.depo.x("UPDATE tasks SET started_at=started_at+? WHERE id=?",
+                        max(0.0, D.simdi() - (g["updated_at"] or D.simdi())), g["id"])
 
     def _cevap(self, msg_id, sender, channel, g, metin, ekler, sorular) -> dict:
         tid = g["id"]
@@ -130,6 +138,7 @@ class Kapi:
                     self.depo.x("UPDATE task_items SET klass=?, updated_at=? WHERE task_id=? AND item_id=? AND klass=?",
                                 D.ARASTIRILACAK, D.simdi(), tid, k, D.DIS_BILGI)
             if g["status"] in (D.WAITING_INFORMATION, D.PARTIAL, D.STUCK):
+                self._bekleme_suresini_dus(g)
                 self.depo.x("UPDATE tasks SET status=?, no_progress=0, updated_at=? WHERE id=?",
                             D.RUNNING, D.simdi(), tid)
         self.depo.outbox_ekle(f"{tid}:cevap:{msg_id}", tid, sender, channel, "cevap_alindi", M.cevap_alindi())

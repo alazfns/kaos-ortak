@@ -272,7 +272,11 @@ class ModelKatmaniTestleri(unittest.TestCase):
         self.assertEqual(c.depo.gorev(tid)["status"], D.COMPLETED)
 
     def test_gorev_ortasinda_model_degisir_kayittan_devam(self):
-        a = SahteModel(kaydet_ve_bitir()[0:1], ad="model-a")
+        # model A: ilk faturayı kaydeder, ikinciyi yalnız kaleme ekler; sonra model değişir
+        a = SahteModel([Cevap(cagrilar=[cagri("kalem_ekle", kalem="f1", baslik="Fatura 1", tur="yazma"),
+                                        cagri("kalem_ekle", kalem="f2", baslik="Fatura 2", tur="yazma"),
+                                        cagri("fis_kaydet", kalem="f1", belge_no="A-1", tutar=1200.0, hesap="770")])],
+                       ad="model-a")
         c, p = kur(a)
         tid = is_ver(c)["gorev"]
         isci = c.isci()
@@ -280,14 +284,16 @@ class ModelKatmaniTestleri(unittest.TestCase):
         self.assertEqual(isci.tur(tid), D.RUNNING)  # yalnız bir tur: kaydetti ama bitirmedi
         isci._kilidi_birak(tid)
 
-        b = SahteModel([Cevap(cagrilar=[cagri("kalem_sinifla", kalem="f1", sinif=5, dayanak="geri okundu"),
-                                        cagri("bitir", ozet="Kaydedildi.")])], ad="model-b")
+        b = SahteModel([Cevap(cagrilar=[cagri("fis_kaydet", kalem="f2", belge_no="A-2", tutar=300.0, hesap="770"),
+                                        cagri("bitir", ozet="İki fatura kaydedildi.")])], ad="model-b")
         c.model.profiller["muhakeme"] = [b]
         c.isci().bir_kez()
-        self.assertIn("kanıt var", b.istekler[0].mesaj)
+        self.assertIn("f1 [yazma] sınıf 5", b.istekler[0].mesaj)   # A'nın işi kayıttan görünüyor
+        self.assertIn("f2 [yazma] sınıf 1", b.istekler[0].mesaj)
         self.assertIn("fis_kaydet", b.istekler[0].mesaj)
         self.assertEqual(c.depo.gorev(tid)["status"], D.COMPLETED)
-        self.assertEqual(p.yazma_sayisi, 1)
+        self.assertEqual(p.yazma_sayisi, 2)
+        self.assertEqual(sorted(p.fisler), ["A-1", "A-2"])
 
 
 class OutboxTestleri(unittest.TestCase):

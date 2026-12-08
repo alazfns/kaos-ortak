@@ -1,8 +1,9 @@
 """Kesintisiz döngü işçisi (MIMARI.md bölüm 5).
 
-Döngü bizimdir, model yalnız "bu adımda ne yapayım?" sorusuna cevap verir. Her tur bağlam
-iş deposundan yeniden kurulur; her adım diske yazılır. Görev ancak çekirdeğin ölçütüyle biter:
-model "bitti" dese de açık kalem varsa döngü sürer.
+Döngü bizimdir. Bilinen işlem sırası varsa (reçete) adımları kod yürütür, model yalnız yorum
+gereken dar soruda çağrılır. Reçete yoksa ya da iş reçeteye uymuyorsa genel model döngüsü çalışır:
+model "bu adımda ne yapayım?" sorusuna araç çağırarak cevap verir. Her iki yolda da her adım diske
+yazılır ve görev ancak çekirdeğin ölçütüyle biter.
 """
 from __future__ import annotations
 
@@ -11,31 +12,38 @@ import os
 import threading
 
 from . import depo as D
-from . import mesajlar as M
 from . import kurallar as K
-from .araclar import OKUMA, YAZMA, AracHatasi, AracKaydi, yazma_yurut
+from . import mesajlar as M
+from .araclar import (OKUMA, YAZMA, AracHatasi, AracKaydi, KaynakMesgul, MasaustuYok, yazma_yurut)
 from .ayar import Ayar
-from .model import Arac, Istek, ModelHatasi, ModelKatmani, GECICI, KOTA
+from .model import GECICI, KOTA, Arac, Istek, ModelHatasi, ModelKatmani
+from .recete import Bekle, ModelDevralsin, Recete, ReceteBaglami, ReceteBitti, eslestir
 
 SISTEM = """Sen K.A.O.S. Dijital Personel'in muhakeme parçasısın. Bir muhasebe ofisinde, yetkilinin verdiği işi
 programda (Luca/ETA) gerçekten yapıp doğruluyorsun. İşi sen sürdürürsün; yeni "devam" emri beklenmez.
 
 Çalışma biçimi:
 - Her turda bir ya da birkaç araç çağır. Yalnız metin yazmak işi ilerletmez.
+- Programa dokunmadan önce hedef_belirle ile firmayı (ve dönemi) belirle. Çekirdek her çağrıda programdaki
+  etkin firmanın bu hedef olduğunu doğrular.
 - İşi kalemlere böl (kalem_ekle). Her belge/satır/alt iş bir kalemdir. Her araç çağrısında ilgili kalemi ver.
 - Kalem sınıfları: 1 araştırılacak, 2 uygulanacak/doğrulanacak, 3 dış bilgi/karar bekliyor, 4 yetkilinin üstlendiği,
   5 tamamlandı, 6 kaydı var ama inceleme açık.
 - Bir kalemi 5'e almak için kanıt gerekir: okuma kaleminde başarılı bir okuma aracı, yazma kaleminde programdan
   geri okunmuş kayıt. Kanıtsız 5 reddedilir.
 - Gerçekten eksik bilgi varsa soru_sor ile sor (kalem kendiliğinden 3 olur). Sorular toplanıp tek mesajla gider.
-  Diğer yapılabilir kalemleri durdurma.
+  Diğer yapılabilir kalemleri durdurma. Kaynak ve uygun emsal/karar yeterliyse sorma, ilerle.
 - Emsalin karşılamadığı esaslı yorumla kayıt yapma; önce soru_sor ile öneriyi ve gerekçeyi sor.
+- Program uzun bir işlemi sürdürüyorsa (numaralama, gönderim, kabul bekleme) bekle aracıyla süre iste; boş tur atma.
 - Veri, tutar, hesap uydurma. Aynı sonuçsuz çağrıyı tekrarlama.
 - Bütün kalemler 3-6 arasına gelince bitir aracını kısa bir sonuç özetiyle çağır. Özet yetkiliye gider:
   2-4 kısa cümle, sade Türkçe, model/araç adı yok.
 """
 
 CEKIRDEK_ARACLARI = [
+    Arac("hedef_belirle", "Bu görevin çalışacağı firmayı ve dönemi belirle. Programa dokunan araçlardan önce çağır.",
+         {"type": "object", "properties": {"firma": {"type": "string"}, "donem": {"type": "string"}},
+          "required": ["firma"]}),
     Arac("kalem_ekle", "İşe yeni bir kalem ekle (belge, satır ya da alt iş).",
          {"type": "object", "properties": {
              "kalem": {"type": "string", "description": "kısa benzersiz kimlik, ör. fatura-1"},
@@ -57,6 +65,9 @@ CEKIRDEK_ARACLARI = [
              "mukellef": {"type": "string"}, "kosul": {"type": "string"},
              "tercih": {"type": "string"}, "dayanak": {"type": "string"}},
           "required": ["mukellef", "kosul", "tercih", "dayanak"]}),
+    Arac("bekle", "Program uzun bir işlemi sürdürüyorsa belirtilen süre bekle, sonra kaldığın yerden devam et.",
+         {"type": "object", "properties": {"sebep": {"type": "string"}, "saniye": {"type": "integer", "minimum": 5}},
+          "required": ["sebep", "saniye"]}),
     Arac("bitir", "Bütün kalemler 3-6 arasındaysa işi kapat. Özet yetkiliye gider.",
          {"type": "object", "properties": {"ozet": {"type": "string"}}, "required": ["ozet"]}),
 ]
@@ -74,13 +85,15 @@ def _kisa(v, n: int = 600) -> str:
 
 class Isci:
     def __init__(self, depo: D.Depo, model: ModelKatmani, araclar: AracKaydi, ayar: Ayar,
-                 ad: str | None = None, log=print):
+                 ad: str | None = None, log=print, receteler: list[Recete] | None = None):
         self.depo = depo
         self.model = model
         self.araclar = araclar
         self.ayar = ayar
         self.ad = ad or f"isci-{os.getpid()}-{threading.get_ident()}"
         self.log = log
+        self.receteler = receteler or []
+        self._ertele: tuple[str, float] | None = None  # (sebep, saniye): tur sonunda dış beklemeye geç
 
     # ------------------------------------------------------------------ sahiplenme
     def sahiplen(self) -> str | None:
@@ -98,12 +111,13 @@ class Isci:
                         self.ad, t + self.ayar.kilit_suresi_sn, r["id"])
             return r["id"]
 
-    def _kilidi_yenile(self, tid: str) -> None:
+    def _kilidi_yenile(self, tid: str, ek_sn: float = 0.0) -> None:
         self.depo.x("UPDATE tasks SET lock_until=? WHERE id=? AND lock_owner=?",
-                    D.simdi() + self.ayar.kilit_suresi_sn, tid, self.ad)
+                    D.simdi() + self.ayar.kilit_suresi_sn + ek_sn, tid, self.ad)
 
     def _kilidi_birak(self, tid: str) -> None:
         self.depo.x("UPDATE tasks SET lock_owner=NULL, lock_until=NULL WHERE id=? AND lock_owner=?", tid, self.ad)
+        self.depo.x("DELETE FROM app_locks WHERE task_id=?", tid)
 
     def bir_kez(self) -> str | None:
         """Bir görevi sahiplen ve yapılabilir durumdan çıkana kadar sürdür."""
@@ -122,6 +136,7 @@ class Isci:
 
     # ------------------------------------------------------------------ bir tur
     def tur(self, tid: str) -> str:
+        self._ertele = None
         g = self.depo.gorev(tid)
         if g["status"] not in D.YAPILABILIR:
             return g["status"]
@@ -136,15 +151,27 @@ class Isci:
         if g["started_at"] and D.simdi() - g["started_at"] > (g["max_seconds"] or 10 ** 9):
             return self._takildi(g, "süre tavanı doldu")
 
+        mesajlar = self.depo.q("SELECT text, attachments FROM task_messages WHERE task_id=? ORDER BY at", tid)
+        gorev_metni = " ".join((m["text"] or "") + " " + (m["attachments"] or "") for m in mesajlar)
+
+        # reçete: bilinen işlem sırasını kod yürütür
+        rs = json.loads(g["recipe"]) if g["recipe"] else None
+        if rs is None:
+            ekler = [e for m in mesajlar for e in json.loads(m["attachments"] or "[]")]
+            r = eslestir(self.receteler, " ".join(m["text"] or "" for m in mesajlar), ekler)
+            rs = {"ad": r.ad if r else None, "adim": 0, "durum": {}, "bitti": False, "devir": None}
+            self.depo.x("UPDATE tasks SET recipe=? WHERE id=?", _js(rs), tid)
+        if rs["ad"] and not rs["bitti"] and not rs["devir"]:
+            return self._recete_turu(tid, g, rs)
+
+        # genel model döngüsü
         araclar = CEKIRDEK_ARACLARI + [a.model_araci() for a in self.araclar.araclar.values()]
-        gorev_metni = " ".join((m["text"] or "") + " " + (m["attachments"] or "")
-                               for m in self.depo.q("SELECT text, attachments FROM task_messages WHERE task_id=?", tid))
         kural_metni, kural_hash, turler = K.sec(self.ayar.kurallar, gorev_metni, self.ayar.program)
         if not g["kind"]:
             self.depo.x("UPDATE tasks SET kind=? WHERE id=?", ",".join(turler) or "genel", tid)
         istek = Istek(profil="muhakeme", sistem=SISTEM + "\n\nOfis kuralları:\n" + (kural_metni or "(yok)"),
                       mesaj=self.baglam(tid), araclar=araclar)
-        n = (self.depo.q1("SELECT COALESCE(MAX(n),0) AS m FROM steps WHERE task_id=?", tid)["m"]) + 1
+        n = self._sonraki_adim(tid)
         try:
             cevap = self.model.cagir(istek)
         except ModelHatasi as h:
@@ -163,6 +190,9 @@ class Isci:
             if self.depo.gorev(tid)["status"] != D.RUNNING:
                 kayitlar.append({"arac": cg.ad, "girdi": cg.girdi, "sonuc": {"hata": "görev durduruldu, çalıştırılmadı"}})
                 break
+            if self._ertele:
+                kayitlar.append({"arac": cg.ad, "girdi": cg.girdi, "sonuc": {"hata": "bekleme istendi, çalıştırılmadı"}})
+                continue
             if cg.ad == "bitir":
                 bitir_ozet = str(cg.girdi.get("ozet") or "")
                 kayitlar.append({"arac": "bitir", "girdi": cg.girdi, "sonuc": {"durum": "değerlendirilecek"}})
@@ -182,20 +212,96 @@ class Isci:
                         _js(kayitlar), (cevap.metin or "")[:2000], f"{self.ayar.kural_surumu}#{kural_hash}")
             if bitir_ozet is not None:
                 self.depo.x("UPDATE tasks SET summary=? WHERE id=?", bitir_ozet, tid)
-        if yazma_reddi and self.depo.gorev(tid)["status"] == D.RUNNING:
-            return self._dis_bekle(self.depo.gorev(tid), "ana model yanıt vermiyor, yedek model yazma yapamaz")
+        g = self.depo.gorev(tid)
+        if g["status"] != D.RUNNING:
+            return g["status"]
+        if yazma_reddi:
+            return self._dis_bekle(g, "ana model yanıt vermiyor, yedek model yazma yapamaz")
+        if self._ertele:
+            self._ilerleme_guncelle(tid)
+            return self._dis_bekle(g, self._ertele[0], self._ertele[1])
         return self._degerlendir(tid, bitir_istendi=bitir_ozet is not None, arac_cagrildi=bool(cevap.cagrilar))
+
+    def _sonraki_adim(self, tid: str) -> int:
+        return (self.depo.q1("SELECT COALESCE(MAX(n),0) AS m FROM steps WHERE task_id=?", tid)["m"]) + 1
+
+    # ------------------------------------------------------------------ reçete turu
+    def _recete_turu(self, tid: str, g, rs: dict) -> str:
+        recete = next((r for r in self.receteler if r.ad == rs["ad"]), None)
+        if recete is None or rs["adim"] >= len(recete.adimlar):
+            rs["devir"] = "reçete artık tanımlı değil"
+            self.depo.x("UPDATE tasks SET recipe=? WHERE id=?", _js(rs), tid)
+            return D.RUNNING
+        if not g["kind"]:
+            self.depo.x("UPDATE tasks SET kind=? WHERE id=?", recete.ad, tid)
+        adim = recete.adimlar[rs["adim"]]
+        b = ReceteBaglami(self, tid, rs["durum"])
+        bekle = False
+        model_hatasi: ModelHatasi | None = None
+        try:
+            adim.calis(b)
+            rs["adim"] += 1
+            if rs["adim"] >= len(recete.adimlar):
+                rs["bitti"] = True
+        except ReceteBitti:
+            rs["bitti"] = True
+        except Bekle:
+            bekle = True
+        except ModelDevralsin as h:
+            rs["devir"] = str(h)
+        except ModelHatasi as h:
+            model_hatasi = h
+
+        with self.depo.islem():
+            self.depo.x("INSERT INTO steps(task_id,n,at,model,calls,note,rules) VALUES(?,?,?,?,?,?,?)",
+                        tid, self._sonraki_adim(tid), D.simdi(), f"recete:{recete.ad}/{adim.ad}",
+                        _js(b.cagrilar), "", self.ayar.kural_surumu)
+            self.depo.x("UPDATE tasks SET recipe=?, updated_at=? WHERE id=?", _js(rs), D.simdi(), tid)
+        g = self.depo.gorev(tid)
+        if g["status"] != D.RUNNING:
+            return g["status"]
+        self._ilerleme_guncelle(tid)
+        if model_hatasi is not None:
+            if model_hatasi.sinif in (GECICI, KOTA):
+                return self._dis_bekle(g, f"model geçici olarak yanıt vermiyor ({model_hatasi.sinif})")
+            return self._takildi(g, f"model hatası: {model_hatasi.aciklama[:120]}")
+        if self._ertele:
+            return self._dis_bekle(g, self._ertele[0], self._ertele[1])
+        if rs["devir"]:
+            self.depo.x("UPDATE tasks SET last_note=? WHERE id=?",
+                        f"Bilinen işlem sırası (reçete: {recete.ad}) bu işi tamamlayamadı: {rs['devir']}. "
+                        f"Yapılanlar adımlarda görünüyor; kalan işi sen tamamla.", tid)
+            return D.RUNNING
+        if bekle or rs["bitti"]:
+            kalemler = self.depo.kalemler(tid)
+            acik = [k for k in kalemler if k["klass"] in (D.ARASTIRILACAK, D.UYGULANACAK)]
+            if kalemler and not acik:
+                return self._kapat(g, kalemler)
+            rs["devir"] = "reçete durdu ama yapılabilir kalem kaldı"
+            self.depo.x("UPDATE tasks SET recipe=?, last_note=? WHERE id=?", _js(rs),
+                        "Bilinen işlem sırası bitti ama açık kalemler var; kalan işi sen tamamla.", tid)
+        return D.RUNNING
 
     # ------------------------------------------------------------------ araç çalıştırma
     def _tekrar_mi(self, tid: str, ad: str, girdi: dict) -> bool:
         imza = _js({"arac": ad, "girdi": girdi})
-        sayac = {}
+        sayac: dict[str, int] = {}
         for s in self.depo.q("SELECT calls FROM steps WHERE task_id=?", tid):
             for c in json.loads(s["calls"] or "[]"):
                 if _js({"arac": c["arac"], "girdi": c["girdi"]}) == imza:
                     k = _js(c["sonuc"])
                     sayac[k] = sayac.get(k, 0) + 1
         return any(v >= 2 for v in sayac.values())
+
+    def _kaynak_kilitle(self, tid: str, kaynak: str, sure: float) -> None:
+        """Uygulama kilidi: aynı Luca/ETA oturumunu aynı anda tek görev kullanır."""
+        t = D.simdi()
+        with self.depo.islem():
+            r = self.depo.q1("SELECT * FROM app_locks WHERE resource=?", kaynak)
+            if r and r["task_id"] != tid and r["until"] > t:
+                raise KaynakMesgul(f"{kaynak} şu an başka bir görevde ({r['task_id']}); biraz sonra yeniden denenecek")
+            self.depo.x("INSERT OR REPLACE INTO app_locks(resource,task_id,owner,until) VALUES(?,?,?,?)",
+                        kaynak, tid, self.ad, t + sure)
 
     def _calistir(self, tid: str, ad: str, girdi: dict) -> dict:
         try:
@@ -209,15 +315,36 @@ class Isci:
             kalem = str(girdi.get("kalem") or "").strip()
             if not kalem:
                 return {"hata": "kalem zorunlu"}
+            arg = {k: v for k, v in girdi.items() if k != "kalem"}
+            on_ek = ""
+            if a.kaynak:
+                self._kaynak_kilitle(tid, a.kaynak, a.zaman_asimi + self.ayar.kilit_suresi_sn)
+                k = self.araclar.kaynaklar.get(a.kaynak)
+                if k and not a.hedefsiz:
+                    g = self.depo.gorev(tid)
+                    hedef = json.loads(g["target"]) if g["target"] else None
+                    if not hedef:
+                        return {"hata": "Önce hedef_belirle ile firmayı (ve dönemi) belirle; bu araç firma belli olmadan çalışmaz."}
+                    if k.hedef_oku() != hedef:
+                        k.hedef_sec(hedef)
+                        if k.hedef_oku() != hedef:
+                            return {"hata": f"Programda hedef seçilemedi: {hedef}. Kayıt yapılmadı."}
+                    on_ek = f"{hedef.get('firma')}|{hedef.get('donem', '')}:"
             if not self.depo.kalem(tid, kalem):
                 self._kalem_ekle(tid, kalem, kalem, a.yan_etki)
-            arg = {k: v for k, v in girdi.items() if k != "kalem"}
+            self._kilidi_yenile(tid, ek_sn=a.zaman_asimi)  # uzun araç sürerken görev kilidi düşmesin
             if a.yan_etki == YAZMA:
-                return yazma_yurut(self.depo, tid, kalem, a, arg)
+                return yazma_yurut(self.depo, tid, kalem, a, arg, on_ek=on_ek)
             sonuc = a.yurut(arg)
             self.depo.x("UPDATE task_items SET evidence=COALESCE(evidence, ?), updated_at=? WHERE task_id=? AND item_id=?",
                         _js({"okuma": ad, "sonuc": _kisa(sonuc, 300)}), D.simdi(), tid, kalem)
             return {"durum": "tamam", "sonuc": sonuc}
+        except KaynakMesgul as h:
+            self._ertele = (str(h), self.ayar.kaynak_mesgul_bekle_sn)
+            return {"hata": str(h)}
+        except MasaustuYok as h:
+            self._ertele = (f"masaüstü oturumuna ulaşılamıyor: {h}", 60.0)
+            return {"hata": str(h)}
         except AracHatasi as h:
             return {"hata": str(h)}
         except Exception as h:  # araç kodu hatası modele sebep olarak döner, döngü düşmez
@@ -229,6 +356,23 @@ class Isci:
                     tid, kalem, baslik, tur, D.ARASTIRILACAK, D.simdi())
 
     def _cekirdek_araci(self, tid: str, ad: str, g: dict) -> dict:
+        if ad == "hedef_belirle":
+            firma = str(g.get("firma") or "").strip()
+            if not firma:
+                return {"hata": "firma boş"}
+            hedef = {"firma": firma}
+            if g.get("donem"):
+                hedef["donem"] = str(g["donem"])
+            self.depo.x("UPDATE tasks SET target=?, updated_at=? WHERE id=?", _js(hedef), D.simdi(), tid)
+            return {"durum": "hedef belirlendi", "hedef": hedef}
+        if ad == "bekle":
+            try:
+                sn = float(g.get("saniye") or 60)
+            except (TypeError, ValueError):
+                sn = 60.0
+            sn = max(5.0, min(sn, self.ayar.en_fazla_bekle_sn))
+            self._ertele = (str(g.get("sebep") or "uzun işlem sürüyor"), sn)
+            return {"durum": f"{int(sn)} sn beklenecek"}
         if ad == "kalem_ekle":
             if self.depo.kalem(tid, str(g.get("kalem"))):
                 return {"durum": "zaten_var"}
@@ -251,6 +395,12 @@ class Isci:
                     return {"hata": "Reddedildi: bu yazma kaleminin programdan geri okunmuş kaydı yok. Önce kaydı yap ve doğrula."}
                 if k["kind"] == OKUMA and not kanit:
                     return {"hata": "Reddedildi: bu kalem için başarılı bir okuma yok. Önce ilgili aracı çalıştır."}
+            if s == D.YETKILIDE:
+                cevapli = self.depo.q1("SELECT 1 FROM questions WHERE task_id=? AND answer IS NOT NULL AND item_ids LIKE ?",
+                                       tid, f'%"{k["item_id"]}"%')
+                if not cevapli:
+                    return {"hata": "Reddedildi: 4. sınıf yalnız yetkili bu kalemi üstlendiğini açıkça söylediyse. "
+                                    "Önce soru_sor ile sor; cevap gelince işaretle."}
             if s == D.DIS_BILGI:
                 soru = self.depo.q1("SELECT 1 FROM questions WHERE task_id=? AND answer IS NULL AND item_ids LIKE ?",
                                     tid, f'%"{k["item_id"]}"%')
@@ -283,10 +433,34 @@ class Isci:
 
     # ------------------------------------------------------------------ değerlendirme
     def _imza(self, tid: str) -> str:
+        """Gerçek ilerlemenin parmak izi: kalem sınıfları ve kanıtlar, sorular, kararlar, hedef ve
+        programdan gelen her YENİ başarılı sonuç. Uzun süren numaralama/gönderimde araç her seferinde
+        farklı bir durum döndürdüğü sürece (ör. 12/40 → 19/40) bu ilerleme sayılır; takılma sayılmaz."""
+        g = self.depo.gorev(tid)
         k = [(r["item_id"], r["klass"], bool(r["evidence"])) for r in self.depo.kalemler(tid)]
         s = self.depo.q1("SELECT COUNT(*) c FROM questions WHERE task_id=?", tid)["c"]
         d = self.depo.q1("SELECT COUNT(*) c FROM decisions WHERE task_id=?", tid)["c"]
-        return _js([sorted(k), s, d])
+        basarili = set()
+        for st in self.depo.q("SELECT calls FROM steps WHERE task_id=?", tid):
+            for c in json.loads(st["calls"] or "[]"):
+                if c["arac"] in CEKIRDEK_ADLARI:
+                    continue
+                if isinstance(c["sonuc"], dict) and "hata" in c["sonuc"]:
+                    continue
+                basarili.add(_js(c))
+        return _js([sorted(k), s, d, len(basarili), g["target"]])
+
+    def _ilerleme_guncelle(self, tid: str) -> int:
+        g = self.depo.gorev(tid)
+        imza = self._imza(tid)
+        onceki = g["sig"] if g["sig"] is not None else _js([[], 0, 0, 0, None])  # ilk tur boş durumla kıyaslanır
+        if imza == onceki:
+            ilerlemesiz = (g["no_progress"] or 0) + 1
+            self.depo.x("UPDATE tasks SET no_progress=? WHERE id=?", ilerlemesiz, tid)
+        else:
+            ilerlemesiz = 0
+            self.depo.x("UPDATE tasks SET sig=?, no_progress=0, last_progress_at=? WHERE id=?", imza, D.simdi(), tid)
+        return ilerlemesiz
 
     def _degerlendir(self, tid: str, bitir_istendi: bool, arac_cagrildi: bool) -> str:
         g = self.depo.gorev(tid)
@@ -307,17 +481,17 @@ class Isci:
         if not arac_cagrildi:
             notlar.append("Bu turda hiç araç çağrılmadı. Yalnız metin işi ilerletmez.")
 
-        imza = self._imza(tid)
-        onceki = g["sig"] if g["sig"] is not None else _js([[], 0, 0])  # ilk tur boş durumla kıyaslanır
-        ilerlemesiz = (g["no_progress"] or 0) + 1 if imza == onceki else 0
-        self.depo.x("UPDATE tasks SET sig=?, no_progress=?, last_note=?, updated_at=? WHERE id=?",
-                    imza, ilerlemesiz, " ".join(notlar) or None, D.simdi(), tid)
-        if ilerlemesiz >= self.ayar.ilerlemesiz_tur_siniri:
-            return self._takildi(self.depo.gorev(tid), f"{ilerlemesiz} turdur ilerleme yok")
+        ilerlemesiz = self._ilerleme_guncelle(tid)
+        self.depo.x("UPDATE tasks SET last_note=?, updated_at=? WHERE id=?", " ".join(notlar) or None, D.simdi(), tid)
+        g = self.depo.gorev(tid)
+        son = g["last_progress_at"] or g["started_at"] or D.simdi()
+        if ilerlemesiz >= self.ayar.ilerlemesiz_tur_siniri and D.simdi() - son >= self.ayar.ilerlemesiz_sure_sn:
+            return self._takildi(g, f"{ilerlemesiz} turdur yeni bilgi, kayıt ya da kanıt yok")
         return D.RUNNING
 
     def _kapat(self, g, kalemler) -> str:
         tid = g["id"]
+        g = self.depo.gorev(tid)
         gonderilmemis = self.depo.q("SELECT * FROM questions WHERE task_id=? AND sent=0 AND answer IS NULL", tid)
         bekleyen = self.depo.q("SELECT * FROM questions WHERE task_id=? AND answer IS NULL", tid)
         hepsi_tamam = all(k["klass"] == D.TAMAM for k in kalemler)
@@ -350,22 +524,23 @@ class Isci:
             self.depo.outbox_ekle(f"{tid}:stuck:{sayi}", tid, g["sender"], g["channel"], "takildi", M.takildi(sebep))
         return D.STUCK
 
-    def _dis_bekle(self, g, sebep: str) -> str:
+    def _dis_bekle(self, g, sebep: str, saniye: float | None = None) -> str:
         tid = g["id"]
-        sira = self.depo.q1("SELECT COUNT(*) c FROM steps WHERE task_id=? AND note LIKE '[dış bekleme]%'", tid)["c"]
-        bekle = self.ayar.dis_bekleme_sn[min(sira, len(self.ayar.dis_bekleme_sn) - 1)]
-        n = (self.depo.q1("SELECT COALESCE(MAX(n),0) AS m FROM steps WHERE task_id=?", tid)["m"]) + 1
-        with self.depo.islem():
-            self.depo.x("INSERT INTO steps(task_id,n,at,model,calls,note) VALUES(?,?,?,?,?,?)",
-                        tid, n, D.simdi(), "", "[]", f"[dış bekleme] {sebep}")
-            self.depo.x("UPDATE tasks SET status=?, wait_until=?, last_note=?, updated_at=? WHERE id=?",
-                        D.WAITING_EXTERNAL, D.simdi() + bekle, sebep, D.simdi(), tid)
+        if saniye is None:
+            sira = self.depo.q1("SELECT COUNT(*) c FROM steps WHERE task_id=? AND note LIKE '[dış bekleme]%'", tid)["c"]
+            saniye = self.ayar.dis_bekleme_sn[min(sira, len(self.ayar.dis_bekleme_sn) - 1)]
+            with self.depo.islem():
+                self.depo.x("INSERT INTO steps(task_id,n,at,model,calls,note) VALUES(?,?,?,?,?,?)",
+                            tid, self._sonraki_adim(tid), D.simdi(), "", "[]", f"[dış bekleme] {sebep}")
+        self.depo.x("UPDATE tasks SET status=?, wait_until=?, last_note=?, updated_at=? WHERE id=?",
+                    D.WAITING_EXTERNAL, D.simdi() + saniye, sebep, D.simdi(), tid)
         return D.WAITING_EXTERNAL
 
     # ------------------------------------------------------------------ bağlam
     def baglam(self, tid: str) -> str:
         g = self.depo.gorev(tid)
-        p = [f"# Görev {tid}", f"Durum: {g['status']} · model çağrısı {g['model_calls']}/{g['max_calls']}"]
+        p = [f"# Görev {tid}", f"Durum: {g['status']} · model çağrısı {g['model_calls']}/{g['max_calls']}",
+             f"Hedef: {g['target'] or '(belirlenmedi: hedef_belirle)'}"]
         p.append("\n## Yetkiliden gelen mesajlar")
         for m in self.depo.q("SELECT * FROM task_messages WHERE task_id=? ORDER BY at", tid):
             ek = json.loads(m["attachments"] or "[]")
@@ -383,18 +558,26 @@ class Isci:
             p.append("\n## Sorular")
             for s in sorular:
                 p.append(f"- {s['text']} → " + (f"CEVAP: {s['answer']}" if s["answer"] else "cevap bekleniyor"))
-        kararlar = self.depo.q("SELECT * FROM decisions ORDER BY at DESC LIMIT 20")
+        # Yalnız bu görevin mükellefine (hedef firma) ait ya da bu görevde alınmış kararlar girer;
+        # başka mükellefin kararı bağlama karışmaz.
+        firma = (json.loads(g["target"]) if g["target"] else {}).get("firma")
+        kararlar = self.depo.q("SELECT * FROM decisions WHERE task_id=? OR taxpayer=? ORDER BY at DESC LIMIT 20",
+                               tid, firma or "")
         if kararlar:
             p.append("\n## Mükellef kararları (kalıcı hafıza)")
             for d in kararlar:
                 p.append(f"- {d['taxpayer']}: {d['condition']} → {d['choice']} (dayanak: {d['basis']})")
         adimlar = self.depo.q("SELECT * FROM steps WHERE task_id=? ORDER BY n DESC LIMIT ?", tid, self.ayar.son_adim_sayisi)
         if adimlar:
+            son_n = adimlar[0]["n"]
             p.append(f"\n## Son {len(adimlar)} adım (eskiden yeniye)")
             for s in reversed(adimlar):
                 p.append(f"### Adım {s['n']}" + (f" · not: {_kisa(s['note'], 300)}" if s["note"] else ""))
                 for c in json.loads(s["calls"] or "[]"):
-                    p.append(f"- {c['arac']}({_kisa(c['girdi'], 300)}) → {_kisa(c['sonuc'])}")
+                    # son iki adımın sonuçları geniş verilir (model okuduğu belgenin tamamını görsün),
+                    # eskiler kısaltılır
+                    sinir = 6000 if s["n"] >= son_n - 1 else 600
+                    p.append(f"- {c['arac']}({_kisa(c['girdi'], 300)}) → {_kisa(c['sonuc'], sinir)}")
         if g["last_note"]:
             p.append(f"\n## Çekirdeğin notu\n{g['last_note']}")
         p.append("\nSıradaki adımı araç çağırarak yap.")
