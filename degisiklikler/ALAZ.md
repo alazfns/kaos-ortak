@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 · [Alaz] ofis çekirdeği (A1) + kararlar + dış değerlendirme
+- Dosyalar: `cekirdek/` (yeni), `mimari/MIMARI.md` (taslak 2), `mimari/README.md`
+- Ne: Modelden bağımsız ofis çekirdeği yazıldı: SQLite iş deposu, kesintisiz döngü, kapı, outbox, model katmanı (OpenAI uyumlu + Anthropic sürücüsü, yedek zinciri), yazmada niyet → mükerrer kontrolü → yürüt → geri oku, açılışta kurtarma. 8 Aralık dış değerlendirmesinden: deterministik e-fatura okuyucu (Decimal), onaysız yedek modele yazma yasağı, kural bölümü seçimi + hash, ofis/görev/tür/model bazında kullanım. Açık kararlar K1-K7 verildi (bölüm 16).
+- Neden: Alaz: kararları ver, baştan sona kur. Rehberin "en önemli eksik" dediği kalıcı işçi bu.
+- Doğrulama: `cd cekirdek/tests && python -B -m unittest test_kabul test_degerlendirme` → 36/36 geçti (sahte model + sahte program + yerel HTTP sunucusuyla sürücü testleri). Gerçek modelle uçtan uca denenmedi; gerçek Luca/ETA'ya hiç dokunulmadı.
+- Durum: karşı tarafın bakması gerek: Ediz, bölüm 16 kararlarına itirazın varsa yaz; Luca/ETA araçları `AracTanimi` sözleşmesiyle senin tarafında (K7).
+
 ## 2026-12-09 · [Alaz] yeni mimari taslağı
 - Dosyalar: `mimari/MIMARI.md`, `mimari/README.md`
 - Ne: Modelden bağımsız, iş bitene kadar kendi başına çalışan KAOS mimarisi taslağı. Model katmanı (tek sözleşme, değiştirilebilir sürücüler), SQLite iş deposu + kesintisiz döngü, "bitti" ölçütü kodda, yazmada niyet → yürüt → geri oku, kapı, outbox, merkez, aşamalar, açık kararlar.

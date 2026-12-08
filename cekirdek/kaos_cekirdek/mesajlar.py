@@ -1,0 +1,49 @@
+"""Yetkiliye giden kısa mesajlar. Ne zaman ve kaç mesaj gideceğine çekirdek karar verir;
+metin kısa, sıcak, model adı geçmez (kural 3 ve 15)."""
+from __future__ import annotations
+
+from . import depo as D
+
+
+def kabul() -> str:
+    return "Merhaba, işinizi aldım, sıraya aldım. Bitince sonucu kısaca bildireceğim."
+
+
+def cevap_alindi() -> str:
+    return "Teşekkür ederim, bu şekilde devam ediyorum."
+
+
+def sorular(liste: list[str]) -> str:
+    if len(liste) == 1:
+        return "Merhaba, devam edebilmem için bir bilgiye ihtiyacım var: " + liste[0]
+    return "Merhaba, devam edebilmem için şu bilgilere ihtiyacım var:\n" + "\n".join(f"- {s}" for s in liste)
+
+
+def sonuc(ozet: str, kalemler) -> str:
+    n = len(kalemler)
+    govde = ozet.strip() or "İşiniz tamamlandı."
+    return f"{govde}\n({n} kalem işlendi ve programdan doğrulandı.)"
+
+
+def kismi(ozet: str, kalemler) -> str:
+    tamam = [k for k in kalemler if k["klass"] == D.TAMAM]
+    kalan = [k for k in kalemler if k["klass"] != D.TAMAM]
+    satirlar = [f"- {k['title'] or k['item_id']}: {D.SINIF_ADI.get(k['klass'], '?')}" for k in kalan]
+    govde = ozet.strip() or "İşin yapılabilen kısmını bitirdim."
+    return f"{govde}\nDoğrulanan: {len(tamam)} kalem. Açık kalanlar:\n" + "\n".join(satirlar)
+
+
+def takildi(sebep: str) -> str:
+    return f"Bu işte ilerleyemedim ({sebep}). Kontrol etmeniz gerekiyor; kayıtlar korunuyor."
+
+
+def iptal() -> str:
+    return "İş iptal edildi. Yapılmış kayıtlar ve belgeler korunuyor."
+
+
+def beklet() -> str:
+    return "İşi bekletmeye aldım. Devam demeniz yeterli."
+
+
+def devam() -> str:
+    return "Devam ediyorum."

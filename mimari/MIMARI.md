@@ -1,6 +1,6 @@
-# KAOS Dijital Personel: yeni mimari (taslak 1)
+# KAOS Dijital Personel: yeni mimari (taslak 2)
 
-9 Aralık 2026 · Alaz tarafı (Claude Code) yazdı · Durum: **taslak, hiçbir parçası kurulmadı ya da denenmedi.**
+9 Aralık 2026 · Alaz tarafı (Claude Code) yazdı · Durum: **A1 (ofis çekirdeği) yazıldı, `cekirdek/` klasöründe; 36 test sahte model ve sahte programla geçiyor. Gerçek model, gerçek Luca/ETA ve canlı ofiste denenmedi.** Bölüm 18: 8 Aralık dış değerlendirmesinden alınanlar.
 Ediz'in devir rehberinin (8 Aralık, "Tam Devir Rehberi") hedeflerini ve eksiklerini temel alır. Rehberdeki ofis adları, sırlar ve müşteri bilgisi bu repoya bilerek alınmadı (repo herkese açık).
 
 Okuyucu: Alaz, Ediz ve ikisinin modeli (Claude, Codex). Belge tek kaynak olsun diye yazıldı; bir karar değişirse burada değişir.
@@ -117,7 +117,7 @@ cevap:
 - **muhakeme:** plan, emsal değerlendirme, kayıt kararı. En güçlü model.
 - **okuma:** fatura, fiş, banka ekstresi görüntüsü/PDF okuma. Görüntü destekli model.
 - **siniflandirma:** "bu mesaj iş mi?", "bu cevap hangi soruya?" Ucuz, hızlı model.
-- Her profilin merkezde tanımlı **sabit bir modeli** ve bir **yedeği** var. Yedek yalnız "geçici" ve "kota" hatalarında devreye girer; yedeğe geçiş iş kaydına yazılır.
+- Her profilin merkezde tanımlı **sabit bir modeli** ve bir **yedeği** var. Yedek yalnız "geçici" ve "kota" hatalarında devreye girer; yedeğe geçiş iş kaydına yazılır. **Yedek model programa yazma kararı veremez** (okuma, araştırma, soru hazırlama yapabilir); yazma isteği gelirse görev `waiting_external`'a geçer ve ana modeli bekler. Bir yedek, ancak aynı deneme setinden ve kabul testlerinden ayrıca geçerse "yedekte yazabilir" işaretlenir.
 - Model seçimi ofis başına değil, merkezde ve sürümlü (8 Aralık kararı: "seçilen model merkeze sabitlenir"). Model değişikliği = yeni sürüm, önce deneme seti (bölüm 13).
 
 ### 4.4 Anahtar nerede durur? (öneri: merkezde "model geçidi")
@@ -250,7 +250,7 @@ izin:          hangi ofis ayarında açık
 |---|---|---|
 | `luca.*` | firma seç, hesap planı oku, fiş ara, fiş kaydet, cari ara/aç, berat adımları | DENK-Luca'yı sarar; DENK-Luca'ya dokunulmaz |
 | `eta.*` | firma seç, fiş sorgula (SQL), kayıt, modül aç/kapat | `eta_engine.py` + SQL |
-| `belge.*` | PDF/XML/ZIP aç, görüntüden oku (okuma profili), satırlara ayır | yeni |
+| `belge.*` | **e-Fatura/e-Arşiv UBL XML kodla okunur** (`efatura_oku`, yazıldı: tutarlar belgedeki hassasiyetle, tutarlılık kontrolü); model yalnız XML'i olmayan belgede (PDF/fotoğraf) ve belirsiz sınıflandırmada | yeni |
 | `emsal.*` | aynı mükellefin benzer fişlerini bul, hesap kartı geçmişi | Luca/ETA okuma araçları üstünde |
 | `karar.*` | mükellef kararını oku/yaz | iş deposu |
 | `iletisim.*` | yetkiliye soru sor (outbox'a yazar, doğrudan göndermez) | iş deposu |
@@ -390,7 +390,7 @@ Canlı ofisler, yeni çekirdek pilotta kabul testlerini geçene kadar bugünkü 
 | Aşama | İş | Bitti sayılması için |
 |---|---|---|
 | A0 | Deneme seti (10-15 görev + beklenen sonuçlar) | Set ve beklenen sonuçlar repoda, Ediz onayladı |
-| A1 | Çekirdek iskeleti: iş deposu, döngü, kapı, outbox; **sahte model ve sahte araçlarla** | Bölüm 13.2'deki testlerin hepsi geçer |
+| A1 | Çekirdek iskeleti: iş deposu, döngü, kapı, outbox; **sahte model ve sahte araçlarla** | Bölüm 13.2'deki testlerin hepsi geçer. **9 Aralık: yazıldı, 36/36 test geçiyor (`cekirdek/`).** |
 | A2 | Model katmanı + 2-3 sürücü, deneme setinin kuru koşusu | Sonuç tablosu; model seçimi kararı |
 | A3 | Gerçek araçlar, **salt okuma**: Luca/ETA'dan firma, hesap planı, fiş okuma | Pilot ofiste salt okuma görevleri doğru |
 | A4 | Yazma: niyet → yürüt → geri oku, tek pilot ofis, gerçek iş | Gerçek yetkili işte doğrulanmış kayıt + tek kabul + tek sonuç |
@@ -401,19 +401,35 @@ A1 hiçbir canlı sisteme dokunmaz; ilk günden yazılabilir.
 
 ---
 
-## 16. Açık kararlar
+## 16. Kararlar (9 Aralık 2026, Alaz tarafı verdi; Ediz itiraz ederse burada değişir)
 
-| # | Karar | Öneri | Kimde |
-|---|---|---|---|
-| K1 | Model anahtarı merkezde (geçit) mi, ofiste mi? | Merkezde (bölüm 4.4) | Alaz + Ediz |
-| K2 | Model geçidi merkezdeyse panel/internet kesintisinde model çağrısı da durur. Kabul mü? | Kabul; yerel iş zaten modelsiz yürümüyor, kesinti `waiting_external` olur | Alaz + Ediz |
-| K3 | Hangi sağlayıcılar denenecek (2-3)? | Deneme seti hazır olunca seçilir | Alaz + Ediz |
-| K4 | Belge içeriğinin model sağlayıcısına gitmesi: ofislere nasıl anlatılacak, sözleşmede ne yazacak? | Sağlayıcı koşulları birincil kaynaktan okunduktan sonra | Ediz (ofislerle o konuşuyor) |
-| K5 | Çekirdek dili | Python (mevcut kodun çoğu Python) | Ediz + Alaz |
-| K6 | Ofiste servis biçimi: Windows hizmeti mi, oturum açılınca başlayan görev mi? | Luca/ETA masaüstü oturumu gerektiriyorsa kullanıcı oturumunda çalışmak zorunda; mevcut kuruluma bakılıp karar | Ediz |
-| K7 | İş bölümü | Öneri: Alaz tarafı çekirdek (A1) + model katmanı (A2); Ediz tarafı araçlar (Luca/ETA, A3-A4) ve panel (A5), çünkü o kodu o biliyor | Alaz + Ediz |
+| # | Karar | Gerekçe |
+|---|---|---|
+| K1 | **Model anahtarı merkezde, model geçidi üzerinden.** Ofiste sağlayıcı anahtarı yok. Geliştirme ve pilot süresince çekirdek doğrudan sağlayıcıya da bağlanabilir (aynı sürücü, yalnız adres değişir). | Tek düğmeyle acil kesme, kesin sayaç, ofiste sızacak anahtar yok. |
+| K2 | **Merkez ya da internet kesilirse model çağrısı durur, iş `waiting_external`'a geçer, bağlantı gelince kaldığı adımdan sürer.** | Modelsiz muhakeme zaten yok; döngü kalıcı olduğu için kesinti iş kaybettirmez. |
+| K3 | **Denenecekler:** OpenAI uyumlu bir model (DeepSeek, Ediz'in eski panelde kullandığı), Gemini (OpenAI uyumlu uç, **yalnız ücretli katman**), Claude (Anthropic sürücüsü). Deneme setinde yerel bir model (Ollama) de koşulur: veri hiç dışarı çıkmadan kıyas tabanı olur. | Üç ayrı sağlayıcı, iki sürücü biçimi: bağımsızlığı da sınar. |
+| K4 | **Modele giden veri:** ofis sözleşmesine "belge içeriği yapay zekâ hizmet sağlayıcısına işlenmek üzere iletilir, saklanmaz/eğitimde kullanılmaz koşulu olan uç seçilir" maddesi. Sağlayıcı koşulları A2'de birincil kaynaktan okunur, sağlamayan sağlayıcı elenir. Ücretsiz katmanlara (ör. ücretsiz AI Studio) müşteri belgesi **hiç** gönderilmez. Saklama koşulu sözleşme düzeyinde doğrulanmamış sağlayıcıya müşteri belgesi gitmez. | KVKK ve ofis güveni; seçim kriteri baştan belli. |
+| K5 | **Çekirdek dili Python, yalnız standart kütüphane.** | Mevcut adaptör ve ETA kodu Python; ofise ek paket kurmak kurulum riskini büyütüyor. |
+| K6 | **Ofiste çekirdek, Windows kullanıcı oturumunda çalışan zamanlanmış görev olarak başlar** (oturum açılınca, düşerse gözetmen yeniden başlatır). Windows hizmeti değil. | DENK-Luca ve ETA masaüstü uygulamaları; hizmet oturumundan masaüstüne erişim yok. Ayrıca ETA'nın Windows kimlik doğrulamalı SQL erişimi oturum açan kullanıcının yetkisiyle gelir, hizmet hesabına kendiliğinden geçmez. |
+| K7 | **İş bölümü:** Alaz tarafı çekirdek (A1) + model katmanı (A2) + deneme seti aracı. Ediz tarafı Luca/ETA araçları (A3-A4) ve panel/geçit (A5). Her taraf diğerinin klasörüne günlükte haber vermeden yazmaz. | Herkes bildiği kodda. |
 
----
+## 18. 8 Aralık dış değerlendirmesinden alınanlar
+
+Kaynak: "K.A.O.S. mimari ve kurulum değerlendirmesi" (8 Aralık, Alaz'ın getirdiği belge). Cloudflare ve fiyat rakamları o belgeden; bu taraf ayrıca doğrulamadı.
+
+| Öneri | Ne yapıldı |
+|---|---|
+| UBL/XML alanlarını model değil kod çıkarsın; tutar hassasiyeti korunsun (incelenen eski parser ondalık miktarı ve yüksek hassasiyetli satır tutarını reddediyordu) | **Uygulandı.** `cekirdek/kaos_cekirdek/belge.py`: Decimal, yuvarlama yok, tutarsızlık listelenir. DOCTYPE/ENTITY içeren XML reddedilir. Araç yalnız ofisin çalışma klasörünü okuyabilir. Testli. |
+| Yedek model yalnız yan etkisiz adımlarda; belirsiz yazım başka modele körlemesine verilmesin | **Uygulandı.** Onaysız yedek yazamaz, görev ana modeli bekler (bölüm 4.3). Belirsiz yazma zaten model değiştirse de niyet → mükerrer kontrolü → geri oku sırasından geçer. Testli. |
+| Uzun kural metni her çağrıda gitmesin; sürüm/hash ile yalnız ilgili bölümler | **Uygulandı.** `kurallar.py`: genel + görev türü (fatura, banka, berat...) + program bölümü; her adıma `kural_sürümü#hash` yazılır. Testli. |
+| Ölçüm: office_id + task_id + görev türü + sağlayıcı/model | **Uygulandı.** `Cekirdek.kullanim_raporu()`. Fiyat bilgisi olmadan token para diye gösterilmez. Testli. |
+| Kalıcı görev deposu, tek yürütücü kilidi, checkpoint, benzersiz kimlik, outbox; model turu ≠ görev | Zaten A1'in kendisi. |
+| Windows hizmet hesabının SQL/ETA yetkisi ayrıca doğrulanmalı | K6'ya işlendi (kullanıcı oturumunda çalışma kararı). |
+| Gemini ücretsiz katmanına müşteri belgesi gitmesin; DeepSeek ve Z.ai saklama şartları doğrulanmadı | K3 ve K4'e işlendi. |
+| Merkez için VDS şart değil; Workers + D1 (+ gerekirse Workflows/Queues) yeter. Ücretsiz kota kesinti yaratabilir, ölçülmeden "sıfır maliyet" sözü verilmez | A5 için geçerli. Merkezde ilk iş ölçüm; gerekirse aylık 5 $'lık ücretli Workers planı. |
+| `workers.dev` iş açısından kritik üretim için değil; gerçek durum gösteren panel Cloudflare Access arkasında | A5 için geçerli. Gate ve panel üretimde kendi alan adında (`panel.denkmuhasebe.com.tr` altı) ve Access korumalı olur. |
+| Önce gölge panel: ayrı Worker, ayrı D1, yalnız okur, iş başlatmaz, muhasebe yazmaz | A5'in ilk adımı olarak alındı: yeni panel önce gölge olarak eski sistemin olaylarını okur; iş başlatma yetkisi tek panelde kalır. |
+| `denk_cloud` derleme hatası, fatura ondalık testleri, uygun-olmayan-hedef listesi | Eski kodun sorunları; yeni çekirdek bu kodu kullanmıyor. `denk_cloud`'dan parça alınırsa önce bu testler geçmeli. |
 
 ## 17. Riskler
 

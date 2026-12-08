@@ -1,0 +1,31 @@
+"""Ofis ayarı: ofisler arasındaki tek fark buradadır (kod her ofiste aynı)."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Ayar:
+    office_id: str
+    yetkililer: set[str] = field(default_factory=set)   # boşsa KİMSE kabul edilmez
+    kurallar: object = ""      # düz metin ya da bölümler {"genel": ..., "fatura": ..., "luca": ...}
+    program: str = ""          # "luca" | "eta"
+    calisma_klasoru: str = ""  # belge araçlarının okuyabileceği tek kök
+    kural_surumu: str = ""
+    ek_penceresi_sn: float = 60.0      # aynı kişiden bu süre içinde gelen ekler aynı göreve
+    en_fazla_model_cagrisi: int = 40   # görev başına tavan
+    en_fazla_sure_sn: float = 4 * 3600
+    kilit_suresi_sn: float = 180.0
+    ilerlemesiz_tur_siniri: int = 3
+    son_adim_sayisi: int = 8           # bağlama giren son adım sayısı
+    dis_bekleme_sn: tuple = (60, 300, 1800, 7200)
+
+    @classmethod
+    def dosyadan(cls, yol: str) -> "Ayar":
+        with open(yol, encoding="utf-8") as f:
+            d = json.load(f)
+        d["yetkililer"] = set(d.get("yetkililer") or [])
+        if "dis_bekleme_sn" in d:
+            d["dis_bekleme_sn"] = tuple(d["dis_bekleme_sn"])
+        return cls(**d)

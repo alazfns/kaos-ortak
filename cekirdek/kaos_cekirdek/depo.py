@@ -1,0 +1,158 @@
+"""İş deposu: görevin tek doğru kaydı (SQLite, yalnız standart kütüphane).
+
+Konuşma iş kaydı değildir. Görev, kalemler, adımlar, yazma niyetleri, sorular, kararlar,
+gelen mesajlar, giden mesajlar ve kullanım burada tutulur. Döngü her turda bağlamı buradan kurar.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+
+# Görev durumları (MIMARI.md 5.1)
+RECEIVED = "received"
+ACCEPTED = "accepted"
+RUNNING = "running"
+WAITING_INFORMATION = "waiting_information"
+WAITING_EXTERNAL = "waiting_external"
+PAUSED = "paused_by_user"
+VERIFICATION_REQUIRED = "verification_required"
+STUCK = "stuck"
+CANCELLED = "cancelled"
+COMPLETED = "completed"
+PARTIAL = "partially_completed"
+
+YAPILABILIR = (ACCEPTED, RUNNING)
+KAPALI = (CANCELLED, COMPLETED, PARTIAL)
+
+# Kalem sınıfları (kural 11)
+ARASTIRILACAK, UYGULANACAK, DIS_BILGI, YETKILIDE, TAMAM, INCELEME_ACIK = 1, 2, 3, 4, 5, 6
+SINIF_ADI = {1: "araştırılacak", 2: "uygulanacak/doğrulanacak", 3: "dış bilgi/karar bekliyor",
+             4: "yetkilinin üstlendiği", 5: "tamamlandı", 6: "kaydı var, inceleme açık"}
+
+SEMA = """
+CREATE TABLE IF NOT EXISTS tasks(
+  id TEXT PRIMARY KEY, office_id TEXT, sender TEXT, channel TEXT, scope TEXT,
+  status TEXT, created_at REAL, updated_at REAL, started_at REAL,
+  lock_owner TEXT, lock_until REAL,
+  no_progress INTEGER DEFAULT 0, model_calls INTEGER DEFAULT 0,
+  max_calls INTEGER, max_seconds REAL, wait_until REAL, last_note TEXT, summary TEXT, sig TEXT, kind TEXT);
+CREATE TABLE IF NOT EXISTS task_messages(
+  task_id TEXT, msg_id TEXT, at REAL, kind TEXT, text TEXT, attachments TEXT,
+  PRIMARY KEY(task_id, msg_id));
+CREATE TABLE IF NOT EXISTS task_items(
+  task_id TEXT, item_id TEXT, title TEXT, kind TEXT, klass INTEGER, basis TEXT,
+  evidence TEXT, updated_at REAL, PRIMARY KEY(task_id, item_id));
+CREATE TABLE IF NOT EXISTS steps(
+  task_id TEXT, n INTEGER, at REAL, model TEXT, calls TEXT, note TEXT, rules TEXT,
+  PRIMARY KEY(task_id, n));
+CREATE TABLE IF NOT EXISTS side_effects(
+  key TEXT PRIMARY KEY, task_id TEXT, item_id TEXT, tool TEXT, input TEXT,
+  state TEXT, result TEXT, updated_at REAL);
+CREATE TABLE IF NOT EXISTS questions(
+  id TEXT PRIMARY KEY, task_id TEXT, text TEXT, item_ids TEXT, asked_at REAL,
+  sent INTEGER DEFAULT 0, answer TEXT, answered_at REAL);
+CREATE TABLE IF NOT EXISTS decisions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, taxpayer TEXT, condition TEXT, choice TEXT,
+  basis TEXT, task_id TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS messages_in(
+  msg_id TEXT PRIMARY KEY, sender TEXT, channel TEXT, at REAL, task_id TEXT, verdict TEXT);
+CREATE TABLE IF NOT EXISTS outbox(
+  key TEXT PRIMARY KEY, task_id TEXT, to_addr TEXT, channel TEXT, kind TEXT, text TEXT,
+  state TEXT, created_at REAL, sent_at REAL, tries INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS usage(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, step INTEGER, profile TEXT,
+  provider TEXT, model TEXT, input INTEGER, cached INTEGER, output INTEGER, at REAL);
+CREATE INDEX IF NOT EXISTS ix_tasks_status ON tasks(status);
+CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
+"""
+
+
+def simdi() -> float:
+    return time.time()
+
+
+def yeni_id(on: str = "") -> str:
+    return on + uuid.uuid4().hex[:12]
+
+
+class Depo:
+    def __init__(self, yol: str):
+        self.yol = yol
+        self.db = sqlite3.connect(yol, timeout=30, isolation_level=None, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=FULL")
+        self.db.executescript(SEMA)
+
+    def kapat(self) -> None:
+        self.db.close()
+
+    def __del__(self):
+        try:
+            self.db.close()
+        except Exception:
+            pass
+
+    @contextmanager
+    def islem(self):
+        """Tek işlem (transaction): ya hepsi yazılır ya hiçbiri. Checkpoint budur."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield self.db
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        else:
+            self.db.execute("COMMIT")
+
+    def q(self, sql: str, *a):
+        return self.db.execute(sql, a).fetchall()
+
+    def q1(self, sql: str, *a):
+        return self.db.execute(sql, a).fetchone()
+
+    def x(self, sql: str, *a):
+        return self.db.execute(sql, a)
+
+    # --- görevler ---------------------------------------------------------
+    def gorev_ac(self, office_id: str, sender: str, channel: str, scope: str,
+                 max_calls: int, max_seconds: float) -> str:
+        tid = yeni_id("g-")
+        t = simdi()
+        self.x("INSERT INTO tasks(id,office_id,sender,channel,scope,status,created_at,updated_at,"
+               "max_calls,max_seconds) VALUES(?,?,?,?,?,?,?,?,?,?)",
+               tid, office_id, sender, channel, scope, ACCEPTED, t, t, max_calls, max_seconds)
+        return tid
+
+    def gorev(self, tid: str):
+        return self.q1("SELECT * FROM tasks WHERE id=?", tid)
+
+    def durum_yaz(self, tid: str, durum: str, not_: str | None = None) -> None:
+        self.x("UPDATE tasks SET status=?, updated_at=?, last_note=COALESCE(?, last_note) WHERE id=?",
+               durum, simdi(), not_, tid)
+
+    def kalemler(self, tid: str):
+        return self.q("SELECT * FROM task_items WHERE task_id=? ORDER BY rowid", tid)
+
+    def kalem(self, tid: str, item_id: str):
+        return self.q1("SELECT * FROM task_items WHERE task_id=? AND item_id=?", tid, item_id)
+
+    def mesaj_ekle(self, tid: str, msg_id: str, kind: str, text: str, ekler: list | None) -> None:
+        self.x("INSERT OR IGNORE INTO task_messages(task_id,msg_id,at,kind,text,attachments) "
+               "VALUES(?,?,?,?,?,?)", tid, msg_id, simdi(), kind, text, json.dumps(ekler or []))
+
+    def outbox_ekle(self, key: str, tid: str | None, to_addr: str, channel: str, kind: str,
+                    text: str) -> bool:
+        """Durum geçişi başına tek mesaj: aynı anahtar ikinci kez eklenmez."""
+        cur = self.x("INSERT OR IGNORE INTO outbox(key,task_id,to_addr,channel,kind,text,state,"
+                     "created_at) VALUES(?,?,?,?,?,?,?,?)",
+                     key, tid, to_addr, channel, kind, text, "kuyrukta", simdi())
+        return cur.rowcount == 1
+
+    def kullanim_yaz(self, tid: str, step: int, profil: str, k) -> None:
+        self.x("INSERT INTO usage(task_id,step,profile,provider,model,input,cached,output,at) "
+               "VALUES(?,?,?,?,?,?,?,?,?)", tid, step, profil, k.saglayici, k.model,
+               k.giris, k.onbellek, k.cikis, simdi())
