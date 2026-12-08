@@ -2,6 +2,17 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 01:55 · [Alaz] panel: bilinen üç kusur düzeltildi, test onları artık yakalıyor
+- Dosyalar: `merkez/panel/src/ortak.ts`, `merkez/panel/src/yonetim.ts`, `merkez/panel/src/ofis.ts`, `merkez/panel/test/e2e.mjs`
+- Ne:
+  - Kurulum komutu şablonu `esle --merkez …` yerine `esle --panel …` yazıyor (ofis komut satırındaki bayrak bu).
+  - Yönetim imzası: POST'ta gövde, GET'te `yol + sorgu` imzalanıyor (model geçidi `GET /v1/yonetim/kullanim` için böyle doğruluyor). Eskiden GET'te boş gövde imzalanıyordu; gerçek geçide karşı kullanım sorgusu her zaman 404 alırdı.
+  - Kullanım ucu model geçidine `gun` değerini yalnız `YYYY-AA-GG` biçimindeyse iletiyor. Arayüzün gönderdiği gün sayısı (1, 7, 14, 30, 90) iletilmiyor; geçit o zaman bugünü ve son 30 günü döndürüyor.
+  - Testteki sahte yönetim sunucusu gerçek uçlarla aynı kuralı uyguluyor: GET'te önek atılmış `yol + sorgu` imzası, yalnız `/v1/yonetim/kullanim`, `gun` boş ya da tarih. Dört yeni denetim eklendi.
+- Neden: Üçü de önceki kayıtta "bilinen kusur" diye yazılmıştı. İkisi (imza ve `gun`) testte görünmüyordu, çünkü sahte sunucu gerçek geçitten gevşek doğruluyordu.
+- Doğrulama: `cd merkez && node panel/test/e2e.mjs`. Önce yalnız test sıkılaştırılıp düzeltmesiz kodla koşuldu: 118 denetim, 112 geçti, 6 hata (altısı da bu üç kusur). Düzeltmeden sonra: 118/118. `npx tsc --noEmit -p gate|model|panel` temiz. Testi bu kez ben çalıştırdım (alt ajan değil). Gerçek model geçidine karşı henüz denenmedi; sırada.
+- Durum: açık / devam ediyor (sırada: kapı ve model geçidi takımları, yerelde üç Worker + gerçek ofis servisiyle uçtan uca çalıştırma, sonra yayın)
+
 ## 2026-12-09 01:45 · [Alaz] merkez: kapı, model geçidi, panel (ilk gönderim, inceleme sürüyor)
 - Dosyalar: `merkez/gate/`, `merkez/model/`, `merkez/panel/`, `merkez/README.md`, `merkez/package.json`, `mimari/MERKEZ-PROTOKOLU.md`
 - Ne: Üç Cloudflare Worker'ı ilk kez repoya giriyor: `kaos-gate` (ofis servisi ile panel arasındaki canlı hat), `kaos-model` (model geçidi: ofis başına sayaç, günlük tavan, askıya alma), `kaos-panel` (arayüz + API + kayıt; kalıcı veri yalnız Durable Object SQLite'ta). Aralarındaki sözleşme `mimari/MERKEZ-PROTOKOLU.md`. Ediz'in `codex/veri-girisi-pilot` dalındaki `operasyon/` ve `marka/` klasörlerine dokunulmadı; panel ayrı klasörde, Alaz'ın "baştan sona, görüntülü" isteği üzerine kuruldu.

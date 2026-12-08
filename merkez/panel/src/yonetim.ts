@@ -11,9 +11,11 @@ export const YONETIM_YOLU: Record<Hedef, string> = {
   model: '/v1/yonetim/ofis',
 };
 
-/** `zaman + "." + H(sır, "admin:" + zaman + "." + sha256hex(gövde))` */
-export async function yonetimImzasi(sir: string, govde: string, zaman = simdi()): Promise<string> {
-  return `${zaman}.${await hmacHex(sir, `admin:${zaman}.${await sha256hex(govde)}`)}`;
+/** `zaman + "." + H(sır, "admin:" + zaman + "." + sha256hex(imzalanan))`.
+ *  İmzalanan metin yönteme göre değişir: POST'ta gövde, GET'te yol + sorgu (gövde olmadığı için).
+ *  Karşı taraftaki doğrulama: gate/src/index.ts (yalnız POST) ve model/src/index.ts (POST gövde, GET yol + sorgu). */
+export async function yonetimImzasi(sir: string, imzalanan: string, zaman = simdi()): Promise<string> {
+  return `${zaman}.${await hmacHex(sir, `admin:${zaman}.${await sha256hex(imzalanan)}`)}`;
 }
 
 export function yonetimYapilandirildi(env: Env, hedef: Hedef): boolean {
@@ -34,9 +36,11 @@ export async function yonetimCagir(
   const baglanti = hedef === 'kapi' ? env.GATE : env.MODEL;
   const taban = hedef === 'kapi' ? env.GATE_YONETIM_URL : env.MODEL_YONETIM_URL;
   if (!baglanti && !taban) return {ok: false, hata: 'adres yapılandırılmadı'};
+  // GET'te imzalanan yol, karşı tarafın gördüğü yol + sorgu ile birebir aynı olmalıdır: bu yüzden *_YONETIM_URL
+  // taban adresinde yol bulunmaz (yalnız köken), `yol` de sorgusuyla birlikte buraya hazır gelir.
   const init: RequestInit = {
     method: yontem,
-    headers: {'Content-Type': 'application/json', 'X-KAOS-Yonetim': await yonetimImzasi(sir, govde)},
+    headers: {'Content-Type': 'application/json', 'X-KAOS-Yonetim': await yonetimImzasi(sir, yontem === 'GET' ? yol : govde)},
     body: yontem === 'POST' ? govde : undefined,
     signal: AbortSignal.timeout(5000),
   };

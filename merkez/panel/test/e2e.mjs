@@ -69,11 +69,21 @@ const yonetimSunucusu = createServer((req, res) => {
     const hedef = req.url.startsWith('/kapi/') ? 'kapi' : req.url.startsWith('/model/') ? 'model' : null;
     const sir = hedef === 'kapi' ? vars.GATE_SECRET : vars.MODEL_SECRET;
     const [ts, imza] = String(req.headers['x-kaos-yonetim'] ?? '').split('.');
-    const gecerli = !!hedef && imza === H(sir, `admin:${ts}.${sha(govde)}`) && Math.abs(simdi() - Number(ts)) < 120;
+    // Gerçek uçlarla aynı kural (gate/src/index.ts, model/src/index.ts): POST'ta gövde, GET'te yol + sorgu imzalanır.
+    // Test tabanındaki önek (/kapi, /model) gerçek Worker'da yoktur; imzalanan yol öneksizdir.
+    const icYol = hedef ? req.url.slice(hedef === 'kapi' ? '/kapi'.length : '/model'.length) : req.url;
+    const imzalanan = req.method === 'GET' ? icYol : govde;
+    const gecerli = !!hedef && imza === H(sir, `admin:${ts}.${sha(imzalanan)}`) && Math.abs(simdi() - Number(ts)) < 120;
     yonetimCagrilari.push({hedef, yontem: req.method, yol: req.url, govde: govde ? JSON.parse(govde) : null, gecerli});
     if (!gecerli) return res.writeHead(404).end();
     if (hedef === 'model' && sahte.modelHata) return res.writeHead(500).end();
-    if (req.method === 'GET') return res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify({ornek: true, cagri: 0}));
+    if (req.method === 'GET') {
+      // Model geçidi gibi: yalnız /v1/yonetim/kullanim; gun boş ya da YYYY-AA-GG, başkası 404.
+      const u = new URL(icYol, 'http://yonetim.ic');
+      const gun = u.searchParams.get('gun') ?? '';
+      if (hedef !== 'model' || u.pathname !== '/v1/yonetim/kullanim' || (gun && !/^\d{4}-\d{2}-\d{2}$/.test(gun))) return res.writeHead(404).end();
+      return res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify({ornek: true, cagri: 0, gun: gun || 'bugun'}));
+    }
     res.writeHead(200, {'Content-Type': 'application/json'}).end('{"ok":true}');
   });
 });
@@ -262,7 +272,8 @@ try {
   ok('ofis açmada X-KAOS denetimi', r.durum === 403);
   const ofisA = await post('/api/ofisler', {ad: 'Örnek Ofis A', program: 'luca'});
   ok('ofis A açıldı + eşleştirme kodu', ofisA.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(ofisA.veri.esleme.kod));
-  ok('kurulum komutu şablondan', ofisA.veri.esleme.komut === `python -m kaos_ofis esle --merkez ${ORIGIN} --kod ${ofisA.veri.esleme.kod}`, ofisA.veri.esleme.komut);
+  // Bayrak adı ofis komut satırıyla aynı olmalı (ofis/kaos_ofis/__main__.py: esle --panel … --kod …).
+  ok('kurulum komutu şablondan (--panel bayrağı)', ofisA.veri.esleme.komut === `python -m kaos_ofis esle --panel ${ORIGIN} --kod ${ofisA.veri.esleme.kod}`, ofisA.veri.esleme.komut);
   ok('kod 15 dakika geçerli', Math.abs(ofisA.veri.esleme.bitis - simdi() - 900) < 5);
   const A = ofisA.veri.ofis.id;
   const ofisB = await post('/api/ofisler', {ad: 'Örnek Ofis B', program: 'eta'});
@@ -365,6 +376,15 @@ try {
   const satir = kul.veri?.satirlar?.find(s => s.model === 'ornek/model-a');
   ok('gün sayacı: 2 çağrı, 1000 giriş, 1 bilinmeyen', satir?.cagri === 2 && satir.giris === 1000 && satir.cikis === 150 && satir.onbellek === 200 && satir.bilinmeyen === 1, JSON.stringify(satir));
   ok('kullanım: model geçidi kaynağı ayrı', kul.veri.kaynak === 'ofis_olaylari' && kul.veri.gecit?.veri?.ornek === true, JSON.stringify(kul.veri.gecit));
+  const sonGet = () => yonetimCagrilari.filter(c => c.hedef === 'model' && c.yontem === 'GET').at(-1);
+  const getGun = c => (c ? new URL(c.yol, 'http://yonetim.ic').searchParams.get('gun') ?? '' : null);
+  ok('GET yönetim imzası yol + sorgu üzerinden geçerli', sonGet()?.gecerli === true && sonGet().yol.startsWith(`/model/v1/yonetim/kullanim?ofis=${A}`), JSON.stringify(sonGet()));
+  ok('gün sayısı (gun=7) geçide iletilmez: geçit bugünü döndürür', getGun(sonGet()) === '' && kul.veri.gecit?.veri?.gun === 'bugun', JSON.stringify(sonGet()));
+  const bugun = new Date((simdi() + 3 * 3600) * 1000).toISOString().slice(0, 10);
+  const kulGun = await istek(`/api/ofisler/${A}/kullanim?gun=${bugun}`);
+  ok('tarih (YYYY-AA-GG) geçide aynen iletilir', kulGun.durum === 200 && getGun(sonGet()) === bugun && kulGun.veri.gecit?.veri?.gun === bugun && kulGun.veri.bas === bugun && kulGun.veri.bit === bugun, JSON.stringify(kulGun.veri?.gecit));
+  const kulVarsayilan = await istek(`/api/ofisler/${A}/kullanim`);
+  ok('gun verilmezse de geçit okunur (son 14 gün)', kulVarsayilan.durum === 200 && kulVarsayilan.veri.gecit?.veri?.ornek === true && getGun(sonGet()) === '', JSON.stringify(kulVarsayilan.veri?.gecit));
   const dA = await istek(`/api/ofisler/${A}`);
   ok('ofis ayrıntısı: durum, tanı, etkin iş', dA.durum === 200 && dA.veri.durum.whatsapp === 'hazir' && dA.veri.durum.muhasebe.durum === 'hazir' && dA.veri.tani.bekleyen_mesaj === 0 && dA.veri.etkin_is === 1 && dA.veri.cihaz.ad === 'ORNEK-PC');
   const gB = await istek(`/api/ofisler/${B}/gorevler`);

@@ -581,8 +581,10 @@ export class OfisKayit extends DurableObject<Env> {
     const t = simdi();
     let bas: string;
     let bit: string;
-    if (gun && /^\d{4}-\d{2}-\d{2}$/.test(gun)) {
-      bas = bit = gun;
+    // `gun` iki biçimde gelir: tek gün (YYYY-AA-GG) ya da geriye doğru gün sayısı (1-90, varsayılan 14).
+    const tarih = gun && /^\d{4}-\d{2}-\d{2}$/.test(gun) ? gun : null;
+    if (tarih) {
+      bas = bit = tarih;
     } else {
       const n = Math.min(90, Math.max(1, Number(gun) || 14));
       bas = istanbulGun(t - (n - 1) * 86400);
@@ -597,8 +599,11 @@ export class OfisKayit extends DurableObject<Env> {
       .toArray();
     let gecit: Json = null;
     if (yonetimYapilandirildi(this.env, 'model')) {
-      const q = new URLSearchParams({ofis: this.id, gun: gun ?? ''}).toString();
-      const r = await yonetimCagir(this.env, 'model', 'GET', `/v1/yonetim/kullanim?${q}`);
+      // Model geçidi `gun` için yalnız boş ya da YYYY-AA-GG kabul eder (başkasına 404). Arayüzün gönderdiği gün
+      // sayısı (1, 7, 14, 30, 90) geçide iletilmez: geçit o zaman bugünü ve son 30 günün toplamlarını döndürür.
+      const q = new URLSearchParams({ofis: this.id});
+      if (tarih) q.set('gun', tarih);
+      const r = await yonetimCagir(this.env, 'model', 'GET', `/v1/yonetim/kullanim?${q.toString()}`);
       gecit = r.ok ? {veri: (r.veri ?? null) as Json} : {hata: r.hata};
     }
     return {bas, bit, kaynak: 'ofis_olaylari', satirlar, gecit};

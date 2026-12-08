@@ -27,8 +27,9 @@ export interface Env {
   TEST_KISA_SURE?: string;
 }
 
-/** Ofis servisinin eşleştirme komutu. Tek kaynak burasıdır; arayüz sunucudan gelen metni gösterir. */
-export const KURULUM_KOMUTU = 'python -m kaos_ofis esle --merkez {PANEL_URL} --kod {KOD}';
+/** Ofis servisinin eşleştirme komutu. Tek kaynak burasıdır; arayüz sunucudan gelen metni gösterir.
+ *  Bayrak adları ofis komut satırıyla aynı olmalıdır (ofis/kaos_ofis/__main__.py: `esle --panel … --kod …`). */
+export const KURULUM_KOMUTU = 'python -m kaos_ofis esle --panel {PANEL_URL} --kod {KOD}';
 
 // RPC sınırından geçen değerler. Derin özyinelemeli tip RPC tip çıkarımını boğduğu için gevşek tutuldu.
 export type Json = unknown;
