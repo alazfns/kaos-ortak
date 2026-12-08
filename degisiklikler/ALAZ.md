@@ -2,6 +2,12 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-08 · [Alaz] Ediz için bir kerelik selam
+- Dosyalar: `AGENTS.md`
+- Ne: Ediz tarafının ilk oturumunda model bir kez selam iletir.
+- Doğrulama: denenmedi (Ediz tarafında görülecek).
+- Durum: bitti
+
 ## 2026-12-08 · [Alaz] ortak repo kuruldu
 - Dosyalar: `AGENTS.md`, `CLAUDE.md`, `degisiklikler/ALAZ.md`, `degisiklikler/EDIZ.md`, `araclar/izle.py`, `araclar/kur.py`, `.githooks/commit-msg`, `.claude/settings.json`, `.gitignore`, `README.md`
 - Ne: Ortak kurallar (her iki model için tek metin), iki taraflı değişiklik günlüğü, 2 dakikada bir uzak değişiklikleri gösteren izleyici, commit öneki denetimi.

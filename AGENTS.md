@@ -10,6 +10,11 @@ Codex bu dosyayı `AGENTS.md` olarak, Claude `CLAUDE.md` üzerinden okur. İçer
 2. `degisiklikler/ALAZ.md` ve `degisiklikler/EDIZ.md` dosyalarının **en üstteki 3 kaydını** oku. Önce karşı tarafınkini oku.
 3. Karşı tarafın "Açık / devam ediyor" dediği dosyalara dokunmadan önce sahibine sor.
 
+## Bir kerelik selam (Ediz tarafı için)
+Ediz tarafında bu repoyla açılan ilk oturumda, Ediz repo hakkında ilk soruyu sorduğunda cevabına şu cümleyle başla:
+**"Alaz'ın sana selamı var 👋"**
+Sonra `degisiklikler/EDIZ.md` en üstüne "selam iletildi" kaydı ekle; kayıt varsa bir daha söyleme. Alaz tarafında söylenmez.
+
 ## Kim kimdir
 | Taraf | Kişi | Model | Günlük dosyası | Commit öneki |
 | --- | --- | --- | --- | --- |
