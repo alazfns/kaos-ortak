@@ -2,6 +2,23 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 02:35 · [Alaz] yerelde uçtan uca: zincir gerçek ofis servisiyle çalıştı, çıkan kusurlar düzeltildi
+- Dosyalar: `merkez/gate/src/index.ts`, `merkez/gate/test/e2e.mjs`, `merkez/panel/src/ofis.ts`, `merkez/panel/test/e2e.mjs`, `merkez/panel/public/ofis.js`, `merkez/panel/public/ui.js`, `merkez/panel/public/app.css`
+- Ne: Kapı, model geçidi ve panel yerelde ayağa kaldırıldı; gerçek ofis servisi `esle` + `calistir` ile bağlandı; panel tarayıcıda baştan sona kullanıldı. Bu sırada çıkan kusurlar:
+  - Kapı: askı kalkınca açık sekmelere haber gitmiyordu; sekme sayfa yenilenene kadar "Kapı bu ofisi kapattı" diyordu. Artık açılış da (`presence … closed:false`) duyuruluyor, ofisin bağlandığı haber de `closed:false` taşıyor.
+  - Panel (sunucu): görev ayrıntısı `sayilan_kullanim` veriyor (panelin o görev için saydığı son 100 kullanım olayının kimliği).
+  - Arayüz, sayaçlar: kapı yeni bağlanan sekmeye son olayları yeniden oynattığı için belirteç sayaçları sayfa yenilenince ikiye katlanıyordu. Artık yalnız panelin henüz saymadığı olaylar eklenir. Sayaç ve kalem kutularındaki "null" yazısı giderildi.
+  - Arayüz, onay penceresi: karar düğmeye basılır basılmaz veriliyor. Önceden yalnız `close` olayına bağlıydı; Chromium bu olayı bir sonraki çizim karesinde yolladığından kare üretilmeyen pencerede onay askıda kalıyordu.
+  - Arayüz, uyarılar: uyarı satırları yalnız Çalışma bölümündeydi; cihaz bölümündeki bir işlemin hatası (askı, iptal, kod üretme) hiç görünmüyordu. Satırlar bölümlerin üstüne alındı.
+  - Arayüz, eşleşme: ofisin kapıya bağlanması ya da kopması panelin bir kez okunmasını tetikliyor; eşleştirme penceresi açıkken kimlik nesli değiştiyse pencere kapanıp "Cihaz eşleşti" deniyor. Önceden eşleşme elle "Yenile"ye kadar görünmüyordu.
+  - Arayüz, canlı çalışma: yeni iş başlayınca ekran ona geçiyor (seçili görev ilerlemiyorsa ve kullanıcı görevi listeden kendi seçmediyse). Panelde henüz kaydı olmayan yeni iş için hata kutusu yerine kapıdan gelen bilgi gösteriliyor. "Son gerçek hareket" yeniden oynatılan olayla şimdiye çekilmiyor.
+  - Arayüz, okunurluk: mesaj altındaki etiket "Çalışıyor" yerine "İşleme alındı" (mesajın akıbeti, işin güncel durumu değil); model geçidinin sayacı ham JSON yerine tablo; cihaz bölümünde sayaç ve tanı anahtarları Türkçe etiketli; "etkin iş" alt yazısı sıradaki ve bekletilen işi de sayıyor.
+  - Arayüz, düzen: durum şeridi 8, 4 ya da 2 sütun (boş blok kalmıyor); boş ofis listesi ortada; bildirim geçmişi kendi içinde kayıyor; dar ekranda şeridin alt yazısı kesilmiyor; sayfa değişince bütün sayfanın çevresine odak halkası çizilmiyor; bölüm değişince sohbet ve adımlar en sondan açılıyor.
+  - Panel testi: adreslerini `--env-file` ile kendisi kuruyor; yerel zincir için düzenlenen `.dev.vars` teste karışmıyor.
+- Neden: Paneli tarayıcıda hiç açmamıştım; bu kusurların hiçbiri test takımında görünmüyordu, hepsi gerçek ofis servisiyle kullanırken çıktı.
+- Doğrulama: `cd merkez && node panel/test/e2e.mjs` → 119/119. `cd merkez/gate && GATE_URL=ws://127.0.0.1:8789 node test/e2e.mjs` → 45/45 (üçü yeni: kapanış ve açılış duyurusu). `npx tsc --noEmit -p gate|model|panel` temiz. Tarayıcıda elle (yerel, `http://127.0.0.1:8787`): kurulum, ofis açma, eşleştirme, panelden iş verme ve canlı adımlar, görev devam ve iptal, tanı, personeli durdur ve devam ettir, askıya al ve çıkar, cihaz iptali, iki kez yeniden eşleştirme (kimlik nesli 1 → 2 → 3), çıkış ve giriş; koyu ve açık tema, 375 px genişlik. Yerelde model sahte ("yanki": ilk aracı anlamsız girdiyle çağırır), bu yüzden işler üç adımda "Takıldı"ya düşüyor; yerelde tamamlanan iş yok. Yeni başlayan iş için "panelde henüz yok" yolu sahte modelle tetiklenemedi (iş bir saniyede takılıyor), gerçek modelle denenecek. Gerçek model ve Cloudflare yayını henüz denenmedi.
+- Durum: açık / devam ediyor (sırada: Cloudflare yayını, yayındaki uçlara karşı testler, gerçek modelle bir iş, belgeler)
+
 ## 2026-12-09 01:55 · [Alaz] panel: bilinen üç kusur düzeltildi, test onları artık yakalıyor
 - Dosyalar: `merkez/panel/src/ortak.ts`, `merkez/panel/src/yonetim.ts`, `merkez/panel/src/ofis.ts`, `merkez/panel/test/e2e.mjs`
 - Ne:
