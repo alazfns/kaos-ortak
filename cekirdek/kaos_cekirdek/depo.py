@@ -26,6 +26,7 @@ COMPLETED = "completed"
 PARTIAL = "partially_completed"
 
 YAPILABILIR = (ACCEPTED, RUNNING)
+BEKLEME_MASAUSTU = "masaustu"   # tasks.wait_kind: iş kullanıcının masaüstü oturumunu bekliyor
 KAPALI = (CANCELLED, COMPLETED, PARTIAL)
 
 # Kalem sınıfları (kural 11)
@@ -40,7 +41,7 @@ CREATE TABLE IF NOT EXISTS tasks(
   lock_owner TEXT, lock_until REAL,
   no_progress INTEGER DEFAULT 0, model_calls INTEGER DEFAULT 0,
   max_calls INTEGER, max_seconds REAL, wait_until REAL, last_note TEXT, summary TEXT, sig TEXT, kind TEXT,
-  recipe TEXT, target TEXT, last_progress_at REAL, poll TEXT);
+  recipe TEXT, target TEXT, last_progress_at REAL, poll TEXT, wait_kind TEXT);
 CREATE TABLE IF NOT EXISTS app_locks(
   resource TEXT PRIMARY KEY, task_id TEXT, owner TEXT, until REAL, gen INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS task_messages(
@@ -69,6 +70,9 @@ CREATE TABLE IF NOT EXISTS outbox(
 CREATE TABLE IF NOT EXISTS usage(
   id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, step INTEGER, profile TEXT,
   provider TEXT, model TEXT, input INTEGER, cached INTEGER, output INTEGER, at REAL);
+CREATE TABLE IF NOT EXISTS office_state(k TEXT PRIMARY KEY, v TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS office_commands(
+  id TEXT PRIMARY KEY, name TEXT, task_id TEXT, source TEXT, ok INTEGER, result TEXT, at REAL);
 CREATE INDEX IF NOT EXISTS ix_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 """
@@ -76,11 +80,13 @@ CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 
 # Şema sürümü. KURAL: şema yalnız EKLEYEREK değişir (yeni tablo, yeni sütun). Sütun silinmez, anlamı
 # değiştirilmez. Böylece eski sürüm kod yeni veritabanını açıp çalışabilir: geri dönüş veri kaybetmez.
-SURUM = 2
+#   3: office_state (ofis geneli durdurma), office_commands (komut bir kez uygulanır)
+#   4: tasks.wait_kind (dış beklemenin türü: masaüstünü bekleyen iş, masaüstü dönmeden uyandırılmaz)
+SURUM = 4
 # Eski veritabanlarına eklenecek sütunlar (CREATE TABLE IF NOT EXISTS var olan tabloya sütun eklemez).
 EK_SUTUNLAR = {
     "tasks": [("sig", "TEXT"), ("kind", "TEXT"), ("recipe", "TEXT"), ("target", "TEXT"),
-              ("last_progress_at", "REAL"), ("poll", "TEXT")],
+              ("last_progress_at", "REAL"), ("poll", "TEXT"), ("wait_kind", "TEXT")],
     "steps": [("rules", "TEXT")],
     "app_locks": [("gen", "INTEGER DEFAULT 0")],
     "decisions": [("scope", "TEXT DEFAULT 'mukellef'"), ("authority", "TEXT"), ("replaced_at", "REAL")],
@@ -155,6 +161,19 @@ class Depo:
 
     def x(self, sql: str, *a):
         return self.db.execute(sql, a)
+
+    # --- ofis geneli durum --------------------------------------------------
+    def ofis_durumu(self, k: str) -> str | None:
+        r = self.q1("SELECT v FROM office_state WHERE k=?", k)
+        return r["v"] if r else None
+
+    def ofis_durumu_yaz(self, k: str, v: str | None) -> None:
+        self.x("INSERT INTO office_state(k,v,at) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, at=excluded.at",
+               k, v, simdi())
+
+    def ofis_durdu(self) -> bool:
+        """Acil durdurma işareti (kalıcı): işçi yeni adım başlatmaz, yazma yapılmaz."""
+        return self.ofis_durumu("durduruldu") == "1"
 
     # --- görevler ---------------------------------------------------------
     def gorev_ac(self, office_id: str, sender: str, channel: str, scope: str,

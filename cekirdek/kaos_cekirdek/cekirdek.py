@@ -35,8 +35,10 @@ class BaskaSurecCalisiyor(RuntimeError):
 
 class Cekirdek:
     def __init__(self, db_yolu: str, ayar: Ayar, model: ModelKatmani, araclar: AracKaydi, log=print,
-                 receteler: list | None = None):
+                 receteler: list | None = None, masaustu_hazir: Callable[[], bool] | None = None):
         self.receteler = receteler or []
+        # Kullanıcının masaüstü oturumuna şu an ulaşılabiliyor mu? Çekirdeği çalıştıran servis verir (dongu.Isci).
+        self.masaustu_hazir = masaustu_hazir
         self.db_yolu = db_yolu
         self.ayar = ayar
         self.model = model
@@ -65,6 +67,15 @@ class Cekirdek:
             raise BaskaSurecCalisiyor(f"{self.db_yolu} için başka bir çekirdek süreci çalışıyor; ikincisi başlatılmadı")
         self._kilit_dosyasi = f
 
+    def kilidi_birak(self) -> None:
+        """Süreç kilidini bırakır (servis düzgün kapanırken). Süreç ölürse kilit zaten kendiliğinden düşer."""
+        f, self._kilit_dosyasi = self._kilit_dosyasi, None
+        if f is not None:
+            try:
+                f.close()
+            except OSError:
+                pass
+
     def kurtar(self) -> list[str]:
         """Açılışta: eski kilitleri bırak, yarım yazma niyetlerini programdan okuyarak kapat."""
         # Yalnız süresi dolmuş kilitler bırakılır: aynı veritabanında yaşayan başka bir süreç varsa
@@ -82,7 +93,7 @@ class Cekirdek:
 
     def isci(self, ad: str | None = None) -> Isci:
         return Isci(D.Depo(self.db_yolu), self.model, self.araclar, self.ayar, ad=ad, log=self.log,
-                    receteler=self.receteler)
+                    receteler=self.receteler, masaustu_hazir=self.masaustu_hazir)
 
     def outbox_gonder(self, gonder: Gonderici) -> int:
         try:
@@ -160,6 +171,7 @@ class Cekirdek:
         r = {s["status"]: s["c"] for s in self.depo.q("SELECT status, COUNT(*) c FROM tasks GROUP BY status")}
         r["outbox_bekleyen"] = self.depo.q1("SELECT COUNT(*) c FROM outbox WHERE state='kuyrukta'")["c"]
         r["teslim_belirsiz"] = self.depo.q1("SELECT COUNT(*) c FROM outbox WHERE state='teslim_belirsiz'")["c"]
+        r["durduruldu"] = self.depo.ofis_durdu()
         return r
 
 

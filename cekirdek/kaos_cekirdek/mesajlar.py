@@ -37,6 +37,11 @@ def takildi(sebep: str) -> str:
     return f"Bu işte ilerleyemedim ({sebep}). Kontrol etmeniz gerekiyor; kayıtlar korunuyor."
 
 
+def masaustu_bekliyor() -> str:
+    return ("Bilgisayarın oturumu kapalı ya da kilitli olduğu için programa şu an giremiyorum. "
+            "Oturum açılınca kaldığım yerden kendim sürdüreceğim; yeniden yazmanıza gerek yok.")
+
+
 def iptal() -> str:
     return "İş iptal edildi. Yapılmış kayıtlar ve belgeler korunuyor."
 

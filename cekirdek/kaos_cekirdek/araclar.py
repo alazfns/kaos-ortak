@@ -10,6 +10,7 @@ bir görev firmayı değiştirmiş olsa bile kayıt yanlış firmaya düşmez.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import threading
 from dataclasses import dataclass
@@ -126,6 +127,7 @@ class Kaynak:
     # aynı değerle bulunmalı (okunan fazladan modül/ekran alanı taşıyabilir). Kısa ad ↔ resmî unvan gibi
     # doğrulanmış eşlemeler burada çözülür.
     esit: Callable[[dict | None, dict], bool] | None = None
+    masaustu: bool = False   # hedef_oku / hedef_sec kullanıcının açık oturumunda mı çalışmalı
 
     def uyuyor(self, hedef: dict) -> bool:
         okunan = self.hedef_oku()
@@ -154,6 +156,9 @@ class AracTanimi:
     # Yarıda kalan yazma (program cevap vermeden süreç öldü) programda bulunamazsa yeniden yazılsın mı?
     # Eşzamanlı masaüstü kaydında evet. Geri alınamayan gönderimde (berat, bildirim) hayır: belirsiz kalır.
     yeniden_denenebilir: bool = True
+    # Kullanıcının açık Windows oturumuna (masaüstü, kullanıcı profili) dokunan araç. Servis ayrı oturumda
+    # çalışıyorsa bu araç masaüstü yürütücüye gönderilir (yurutucu.py); yürütücü yoksa MasaustuYok.
+    masaustu: bool = False
 
     def model_araci(self) -> Arac:
         sema = json.loads(json.dumps(self.sema))
@@ -201,7 +206,9 @@ def sureli(fn: Callable[[], Any], saniye: float) -> Any:
         except BaseException as h:  # çökme taklidi dahil, çağırana aynen aktarılır
             kutu["hata"] = h
 
-    t = threading.Thread(target=calis, daemon=True)
+    # Çağrı bağlamı (görev, kilit nesli: yurutucu.cagri_baglami) yeni iş parçacığına açıkça taşınır;
+    # taşınmazsa masaüstü yürütücüye giden yazma komutu nesilsiz gider ve çit denetimi işlemez.
+    t = threading.Thread(target=contextvars.copy_context().run, args=(calis,), daemon=True)
     t.start()
     t.join(saniye)
     if t.is_alive():

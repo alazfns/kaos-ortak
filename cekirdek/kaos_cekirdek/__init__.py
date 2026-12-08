@@ -7,8 +7,9 @@ from .araclar import (AracTanimi, AracKaydi, Kaynak, acik_niyetleri_uzlastir, Ar
 from .kapi import Kapi
 from .dongu import Isci
 from .cekirdek import Cekirdek, TeslimBelirsiz, BaskaSurecCalisiyor
+from .komut import komut_uygula
 
 __all__ = ["Ayar", "Depo", "ModelKatmani", "OpenAIUyumlu", "Anthropic", "SahteModel",
            "AracTanimi", "AracKaydi", "Kaynak", "acik_niyetleri_uzlastir", "AracHatasi", "Suruyor",
            "TekrarDenenebilir", "Engellendi", "SonucBelirsiz", "MasaustuYok", "Kapi", "Isci", "Cekirdek",
-           "TeslimBelirsiz", "BaskaSurecCalisiyor"]
+           "TeslimBelirsiz", "BaskaSurecCalisiyor", "komut_uygula"]

@@ -31,6 +31,7 @@ class Istek:
     araclar: list[Arac] = field(default_factory=list)
     en_fazla_cikti: int = 2048
     zaman_asimi: float = 120.0
+    etiket: dict = field(default_factory=dict)   # {"gorev", "adim"}: yalnız KAOS model geçidine başlık olarak gider
 
 
 @dataclass
@@ -144,12 +145,14 @@ class OpenAIUyumlu(Surucu):
     Groq, vLLM, Ollama ve ileride KAOS model geçidi."""
 
     def __init__(self, taban_url: str, anahtar: str, model: str, saglayici: str = "openai-uyumlu",
-                 ek_basliklar: dict | None = None):
+                 ek_basliklar: dict | None = None, etiket_basliklari: bool = False):
         self.taban_url = taban_url.rstrip("/")
         self.anahtar = anahtar
         self.model = model
         self.saglayici = saglayici
         self.ek_basliklar = ek_basliklar or {}
+        # Görev/adım kimliği yalnız kendi geçidimize gider (sayaç makbuzu için); üçüncü taraf sağlayıcıya gitmez.
+        self.etiket_basliklari = etiket_basliklari
 
     def cagir(self, istek: Istek) -> Cevap:
         govde: dict = {
@@ -162,6 +165,10 @@ class OpenAIUyumlu(Surucu):
             govde["tools"] = [{"type": "function", "function": {
                 "name": a.ad, "description": a.aciklama, "parameters": a.sema}} for a in istek.araclar]
         basliklar = {"Authorization": f"Bearer {self.anahtar}", **self.ek_basliklar}
+        if self.etiket_basliklari:
+            for alan, baslik in (("gorev", "X-KAOS-Gorev"), ("adim", "X-KAOS-Adim")):
+                if istek.etiket.get(alan) not in (None, ""):
+                    basliklar[baslik] = str(istek.etiket[alan])[:64]
         r = _post(self.taban_url + "/chat/completions", govde, basliklar, istek.zaman_asimi)
         try:
             msg = r["choices"][0]["message"]
