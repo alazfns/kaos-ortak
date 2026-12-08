@@ -1,0 +1,12 @@
+{
+  // KAOS Gate: panelden ayrı, yalnız mesaj taşıyan Worker.
+  // Panelin D1'ine, anahtarlarına hiçbir bağı yok. Tek sır: GATE_SECRET (wrangler secret put GATE_SECRET).
+  "name": "kaos-gate",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "name": "OFFICE_GATE", "class_name": "OfficeGate" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OfficeGate"] }],
+  "observability": { "enabled": false }
+}

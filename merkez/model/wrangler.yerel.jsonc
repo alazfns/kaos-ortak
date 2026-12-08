@@ -1,0 +1,15 @@
+{
+  // Yerel geliştirme: Workers AI bağı yok (hesap oturumu ister), modelsiz deneme sağlayıcısı açık.
+  // Çalıştırma: merkez klasöründen  npx wrangler dev -c model/wrangler.yerel.jsonc --port 8798 --ip 127.0.0.1
+  "name": "kaos-model",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": { "bindings": [{ "name": "OFIS_MODEL", "class_name": "OfisModel" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OfisModel"] }],
+  "vars": {
+    "SAHTE_SAGLAYICI": "1",
+    "PROFILLER": "{\"kaos-muhakeme\":{\"saglayici\":\"sahte\",\"model\":\"yanki\"},\"kaos-siniflandirma\":{\"saglayici\":\"sahte\",\"model\":\"yanki\"},\"kaos-ai\":{\"saglayici\":\"workers-ai\",\"model\":\"@cf/yok\"}}",
+    "SAGLAYICILAR": "{}"
+  },
+  "observability": { "enabled": false }
+}

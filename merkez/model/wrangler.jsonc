@@ -1,0 +1,16 @@
+{
+  // KAOS model geçidi (yayın yapılandırması). Sözleşme: mimari/MERKEZ-PROTOKOLU.md bölüm 4.
+  // Sırlar: MODEL_SECRET (panel ile ortak), isteğe bağlı sağlayıcı anahtarları (wrangler secret put <AD>).
+  // PROFILLER: takma ad -> sağlayıcı + model. Ofis model seçemez; eşleme yalnız burada değişir.
+  "name": "kaos-model",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "OFIS_MODEL", "class_name": "OfisModel" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OfisModel"] }],
+  "vars": {
+    "PROFILLER": "{\"kaos-muhakeme\":{\"saglayici\":\"workers-ai\",\"model\":\"@cf/meta/llama-3.3-70b-instruct-fp8-fast\"},\"kaos-siniflandirma\":{\"saglayici\":\"workers-ai\",\"model\":\"@cf/meta/llama-3.3-70b-instruct-fp8-fast\"}}",
+    "SAGLAYICILAR": "{}"
+  },
+  "observability": { "enabled": false }
+}

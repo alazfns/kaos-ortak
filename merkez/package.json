@@ -1,0 +1,16 @@
+{
+  "name": "kaos-merkez",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit -p gate && tsc --noEmit -p model && tsc --noEmit -p panel",
+    "dev:gate": "wrangler dev -c gate/wrangler.jsonc --port 8799 --ip 127.0.0.1",
+    "dev:model": "wrangler dev -c model/wrangler.jsonc --port 8798 --ip 127.0.0.1",
+    "dev:panel": "wrangler dev -c panel/wrangler.jsonc --port 8797 --ip 127.0.0.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "latest",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.135.0"
+  }
+}
