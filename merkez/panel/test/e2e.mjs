@@ -3,14 +3,18 @@
 //   cd merkez
 //   node panel/test/e2e.mjs
 //
-// 127.0.0.1:8797'de çalışan bir panel varsa ona karşı koşar (durumu TAZE olmalı: sahip kurulmamış).
-// Yoksa kendisi `wrangler dev`i geçici bir --persist-to klasörüyle başlatır ve sonunda kapatır.
-// Sırlar panel/.dev.vars dosyasından okunur. Kapı ve model geçidinin yönetim ucu yerine 8796'da sahte bir
-// sunucu açılır; panelin yönetim imzasını (X-KAOS-Yonetim) burada doğrular.
+// Test `wrangler dev`i geçici bir --persist-to klasörüyle kendisi başlatır ve sonunda kapatır.
+// panel/.dev.vars dosyasından yalnız SIRLAR okunur (PANEL_SECRET, GATE_SECRET, MODEL_SECRET, KURULUM_KODU).
+// Adresler ve test anahtarları bu dosyadadır (TEST_VARS) ve Worker'a geçici bir --env-file ile verilir; böylece
+// .dev.vars içindeki adresler (yerel zincir: kapı 8789, model 8788, panel 8787) teste karışmaz.
+// Kapı ve model geçidinin yönetim ucu yerine 8796'da sahte bir sunucu açılır; panelin yönetim imzasını
+// (X-KAOS-Yonetim) burada, gerçek uçlarla aynı kuralla doğrular.
+// 127.0.0.1:8797'de zaten çalışan bir panel varsa ona karşı koşar: o panel TEST_VARS ile başlatılmış ve
+// durumu taze (sahip kurulmamış) olmalıdır.
 
 import {spawn, execSync} from 'node:child_process';
 import {createHmac, createHash, randomUUID} from 'node:crypto';
-import {readFileSync, mkdtempSync, rmSync} from 'node:fs';
+import {readFileSync, writeFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -18,13 +22,29 @@ import {fileURLToPath} from 'node:url';
 
 const PANEL_DIR = fileURLToPath(new URL('..', import.meta.url));
 const MERKEZ_DIR = fileURLToPath(new URL('../..', import.meta.url));
-const vars = Object.fromEntries(
+const TABAN = 'http://127.0.0.1:8797';
+const SIR_ADLARI = ['PANEL_SECRET', 'GATE_SECRET', 'MODEL_SECRET', 'KURULUM_KODU'];
+const dosyaVars = Object.fromEntries(
   readFileSync(join(PANEL_DIR, '.dev.vars'), 'utf8')
     .split(/\r?\n/)
     .filter(l => l && !l.startsWith('#') && l.includes('='))
     .map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]),
 );
-const TABAN = 'http://127.0.0.1:8797';
+const eksik = SIR_ADLARI.filter(k => !dosyaVars[k]);
+if (eksik.length) {
+  console.error(`panel/.dev.vars içinde eksik: ${eksik.join(', ')} (biçim: panel/README.md)`);
+  process.exit(2);
+}
+const TEST_VARS = {
+  PANEL_URL: TABAN,
+  GATE_URL: 'ws://127.0.0.1:8799',
+  MODEL_URL: 'http://127.0.0.1:8798',
+  GATE_YONETIM_URL: 'http://127.0.0.1:8796/kapi',
+  MODEL_YONETIM_URL: 'http://127.0.0.1:8796/model',
+  PBKDF2_TUR: '100000',
+  TEST_KISA_SURE: '1',
+};
+const vars = {...Object.fromEntries(SIR_ADLARI.map(k => [k, dosyaVars[k]])), ...TEST_VARS};
 const ORIGIN = new URL(vars.PANEL_URL).origin;
 
 // ------------------------------------------------------------ küçük test çerçevesi
@@ -101,10 +121,13 @@ async function ayakta() {
 }
 if (!(await ayakta())) {
   durumKlasoru = mkdtempSync(join(tmpdir(), 'kaos-panel-e2e-'));
+  // --env-file verilince wrangler .dev.vars dosyasını okumaz: Worker yalnız bu dosyadaki değerleri görür.
+  const envDosyasi = join(durumKlasoru, 'test.env');
+  writeFileSync(envDosyasi, Object.entries(vars).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
   console.log(`wrangler dev başlatılıyor (durum: ${durumKlasoru})`);
   wrangler = spawn(
     'npx',
-    ['--no-install', 'wrangler', 'dev', '-c', 'panel/wrangler.jsonc', '--port', '8797', '--ip', '127.0.0.1', '--persist-to', durumKlasoru],
+    ['--no-install', 'wrangler', 'dev', '-c', 'panel/wrangler.jsonc', '--port', '8797', '--ip', '127.0.0.1', '--persist-to', durumKlasoru, '--env-file', envDosyasi],
     {cwd: MERKEZ_DIR, shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'pipe']},
   );
   let gunluk = '';
@@ -369,6 +392,9 @@ try {
   ok('görev yukarı-yazıldı', g1.durum === 200 && g1.veri.gorev.durum === 'running' && g1.veri.gorev.model_cagri === 3 && g1.veri.gorev.kalem['5'] === 4);
   ok('belirteç sayaçları çift artmadı', g1.veri.gorev.belirtec.giris === 1000 && g1.veri.gorev.belirtec.cikis === 150 && g1.veri.gorev.belirtec.cagri === 2 && g1.veri.gorev.belirtec.bilinmeyen === 1, JSON.stringify(g1.veri.gorev.belirtec));
   ok('adımlar bir kez yazıldı', g1.veri.adimlar.length === 2 && g1.veri.adimlar[1].araclar[1].hal === 'outcome_unknown' && g1.veri.adimlar[1].kaynak === 'yoklama');
+  // Arayüz, kapının yeniden oynattığı kullanım olayını ikinci kez toplamamak için bu listeye bakar.
+  ok('görev ayrıntısı sayılmış kullanım olaylarını verir (yalnız o görevin, yalnız kullanım)',
+    JSON.stringify([...(g1.veri.sayilan_kullanim ?? [])].sort()) === JSON.stringify(['o-4', 'o-5']), JSON.stringify(g1.veri.sayilan_kullanim));
   r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [{id: 'o-eski', tur: 'gorev', gorev: 'g1', veri: {durum: 'accepted', guncelleme: t0 - 100}}]});
   const g1b = await istek(`/api/ofisler/${A}/gorevler/g1`);
   ok('sıra dışı eski özet durumu geri almaz', g1b.veri.gorev.durum === 'running');

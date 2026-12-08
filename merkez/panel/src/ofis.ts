@@ -556,10 +556,18 @@ export class OfisKayit extends DurableObject<Env> {
       )
       .toArray();
     const sayfa = satirlar.slice(0, 100).reverse();
+    // Kapı, yeni bağlanan sekmeye son canlı olayları yeniden oynatır. Arayüz, `belirtec` toplamına zaten girmiş bir
+    // kullanım olayını ikinci kez toplamasın diye bu göreve sayılmış son olayların kimliği de verilir. Pencere,
+    // kapının tuttuğu olay sayısından (40) geniş olmalıdır.
+    const sayilan = this.sql
+      .exec<{id: string}>("SELECT id FROM olaylar WHERE gorev = ? AND tur = 'kullanim' ORDER BY sira DESC LIMIT 100", gid)
+      .toArray()
+      .map(r => r.id);
     return {
       gorev: this.gorevJson(g),
       adimlar: sayfa.map(a => ({n: a.n, zaman: a.zaman, kaynak: a.kaynak, araclar: JSON.parse(a.araclar ?? '[]') as Json})),
       daha_eski: satirlar.length > 100 && sayfa[0] ? sayfa[0].n : null,
+      sayilan_kullanim: sayilan,
     };
   }
 
