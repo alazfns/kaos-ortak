@@ -174,7 +174,7 @@ export class OfficeGate implements DurableObject {
     if (role === 'office') {
       // Aynı ofisten eski bağlantı kaldıysa kapat: tek yürütücü.
       for (const ws of this.ctx.getWebSockets('office')) if (ws !== server) this.close(ws, 4000, 'replaced');
-      this.broadcast('owner', {t: 'presence', online: true});
+      this.broadcast('owner', {t: 'presence', online: true, closed: false});
       // Önce komutlar (durdur beklemez), sonra mesajlar.
       const now = Date.now();
       for (const c of this.pendingCmds()) {
@@ -207,6 +207,7 @@ export class OfficeGate implements DurableObject {
     let m: {gen_min?: unknown; closed?: unknown};
     try { m = JSON.parse(body); } catch { return notFound(); }
     const cfg = this.config();
+    const kapaliydi = cfg.closed;
     if (typeof m.gen_min === 'number' && Number.isSafeInteger(m.gen_min) && m.gen_min >= 0 && m.gen_min <= MAX_GEN) {
       cfg.gen_min = Math.max(cfg.gen_min, m.gen_min); // nesil yalnız ilerler: eski anahtar geri dirilmez
     }
@@ -216,7 +217,9 @@ export class OfficeGate implements DurableObject {
       const g = Number((this.ctx.getTags(ws).find(t => t.startsWith('g')) ?? 'g0').slice(1));
       if (cfg.closed || g < cfg.gen_min) this.close(ws, 4403, 'revoked');
     }
+    // Açık sekmeler kapanışı da açılışı da yenilemeden görür; açılışta ofis henüz bağlı değildir.
     if (cfg.closed) this.broadcast('owner', {t: 'presence', online: false, closed: true});
+    else if (kapaliydi) this.broadcast('owner', {t: 'presence', online: this.officeOnline(), closed: false});
     return new Response(JSON.stringify({ok: true, gen_min: cfg.gen_min, closed: cfg.closed}), {
       status: 200, headers: {'Content-Type': 'application/json'},
     });

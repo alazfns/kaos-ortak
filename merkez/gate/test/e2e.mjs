@@ -202,9 +202,14 @@ ok('nesil geri düşürülemez', (await ar0.json()).gen_min === 1);
 const tClose = performance.now();
 await admin(JSON.stringify({office: OFFICE, closed: true}));
 ok('kapatılan ofis düştü', !!await waitFor(o.events, e => e.t === 'presence' && e.online === false && e._rx > tClose, 15000));
+ok('kapanış açık sekmeye "kapalı" diye duyuruldu', o.events.some(e => e.t === 'presence' && e.closed === true && e._rx > tClose));
 const tOpen = performance.now();
 await admin(JSON.stringify({office: OFFICE, closed: false}));
-ok('açılan ofis geri bağlandı', !!await waitFor(o.events, e => e.t === 'presence' && e.online === true && e._rx > tOpen, 45000));
+// Açık sekme yenilenmeden öğrenmeli: yoksa şerit "kapı bu ofisi kapattı" demeye devam eder.
+ok('açılış açık sekmeye "kapalı değil" diye duyuruldu', !!await waitFor(o.events, e => e.t === 'presence' && e.closed === false && e._rx > tOpen, 5000));
+const geri = await waitFor(o.events, e => e.t === 'presence' && e.online === true && e._rx > tOpen, 45000);
+ok('açılan ofis geri bağlandı', !!geri);
+ok('geri bağlanan ofis "kapalı değil" olarak bildirildi', geri?.closed === false);
 
 office4.kill(); o.ws.close(); o2.ws.close(); other.ws.close();
 const errs = [...office.lines, ...office2.lines, ...office3.lines, ...office4.lines].filter(l => l.startsWith('ERR'));
