@@ -1,8 +1,8 @@
 """Canlı değişiklik izleyici: karşı taraf ne değiştirdi?
 
 Kullanım:
-  python araclar/izle.py                 # 120 sn'de bir bakar, yeni commit gelince yazar (Ctrl+C ile durur)
-  python araclar/izle.py --aralik 180    # 3 dakikada bir
+  python araclar/izle.py                 # 5 dakikada bir bakar, yeni commit gelince yazar (Ctrl+C ile durur)
+  python araclar/izle.py --aralik 600    # 10 dakikada bir
   python araclar/izle.py --bir-kez       # tek bakış + iki günlüğün en üst kaydı
   python araclar/izle.py --bir-kez --cek # tek bakış, çalışma alanı temizse yeni commit'leri de çeker
 
@@ -133,7 +133,7 @@ def bak(cek: bool, gorulen: set[str] | None) -> set[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Ortak repoda karşı tarafın değişikliklerini izler.")
-    ap.add_argument("--aralik", type=int, default=120, help="saniye (varsayılan 120)")
+    ap.add_argument("--aralik", type=int, default=300, help="saniye (varsayılan 300)")
     ap.add_argument("--bir-kez", action="store_true", help="bir kez bak ve çık")
     ap.add_argument("--cek", action="store_true", help="temizse yeni commit'leri fast-forward ile çek")
     a = ap.parse_args()

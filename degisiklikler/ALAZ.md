@@ -2,6 +2,12 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-08 · [Alaz] izleyici 5 dakikaya çekildi
+- Dosyalar: `araclar/izle.py`, `AGENTS.md`, `README.md`
+- Ne: Varsayılan bakma aralığı 120 sn'den 300 sn'ye çıktı; izleyicinin model değil düz betik olduğu (token harcamadığı) açıkça yazıldı.
+- Doğrulama: `python araclar/izle.py --bir-kez` çalıştı.
+- Durum: bitti
+
 ## 2026-12-08 · [Alaz] Ediz için bir kerelik selam
 - Dosyalar: `AGENTS.md`
 - Ne: Ediz tarafının ilk oturumunda model bir kez selam iletir.
