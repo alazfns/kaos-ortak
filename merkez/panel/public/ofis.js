@@ -40,7 +40,15 @@ const TESLIM = {
   basarisiz: {sira: 5, metin: 'Yanıtlanamadı', ik: 'uyari'},
 };
 const GATE_KOMUT = {queued: 'bekliyor', sent: 'iletildi', applied: 'uygulandi', rejected: 'reddedildi'};
-const MESAJ_TUR = {kabul: 'Kabul', soru: 'Soru', sonuc: 'Sonuç', yetkili: '', bilgi: 'Bilgi', hata: 'Hata'};
+// Sohbet etiketi. Giden mesaj türleri çekirdeğin giden kutusundan gelir (cekirdek/kaos_cekirdek: kapi.py, dongu.py,
+// komut.py). Listede olmayan tür ham adıyla gösterilir: yeni sürüm ofis eski panelde de okunur kalsın.
+const MESAJ_TUR = {
+  yetkili: '', mesaj: '',
+  kabul: 'Kabul', soru: 'Soru', netlestirme: 'Netleştirme', cevap_alindi: 'Cevap alındı', devam: 'Devam',
+  bilgi: 'Bilgi', kismi_sonuc: 'Ara sonuç', sonuc: 'Sonuç', takildi: 'Takıldı', hata: 'Hata',
+  paused_by_user: 'Bekletildi', cancelled: 'İptal edildi',
+};
+const SORUNLU_MESAJ = new Set(['hata', 'takildi']);
 
 export function ofisEkrani(ofisId, ilkBolum) {
   const S = {
@@ -904,7 +912,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
     const personel = m.yon === 'giden';
     const tur = MESAJ_TUR[m.tur] ?? (m.tur ? m.tur : '');
     const teslim = h('span', {class: 'teslim'});
-    const dugum = h('div', {class: `mesaj ${personel ? 'personel' : 'yetkili'} ${m.tur === 'hata' ? 'hata' : ''}`},
+    const dugum = h('div', {class: `mesaj ${personel ? 'personel' : 'yetkili'} ${SORUNLU_MESAJ.has(m.tur) ? 'hata' : ''}`},
       h('div', {class: 'mesaj-kim'}, personel ? 'Dijital personel' : 'Yetkili', tur ? h('span', {class: 'mesaj-tur', text: tur}) : null),
       h('div', {class: 'balon'}, h('p', {text: m.metin})),
       h('div', {class: 'mesaj-alt'},
