@@ -1,5 +1,7 @@
 // Panel → kapı / model geçidi yönetim çağrısı (MERKEZ-PROTOKOLU bölüm 2, "Yönetim imzası").
-// Yol önceliği: service binding (GATE / MODEL) → *_YONETIM_URL değişkeni → yok (çağrı "iletilemedi" kalır).
+// Yol önceliği: *_YONETIM_URL değişkeni → service binding (GATE / MODEL) → yok (çağrı "iletilemedi" kalır).
+// Yayında adres değişkeni boş bırakılır, çağrı service binding'den gider (genel ağa çıkmaz). Yerel zincirde ve
+// testte adres açıkça verilir; binding tanımlı olsa da o adres kullanılır (yerelde binding'in karşısı çalışmıyor olabilir).
 
 import {type Env, hmacHex, sha256hex, simdi} from './ortak';
 
@@ -20,7 +22,7 @@ export async function yonetimImzasi(sir: string, imzalanan: string, zaman = simd
 
 export function yonetimYapilandirildi(env: Env, hedef: Hedef): boolean {
   const sir = hedef === 'kapi' ? env.GATE_SECRET : env.MODEL_SECRET;
-  const yol = hedef === 'kapi' ? env.GATE ?? env.GATE_YONETIM_URL : env.MODEL ?? env.MODEL_YONETIM_URL;
+  const yol = hedef === 'kapi' ? env.GATE_YONETIM_URL || env.GATE : env.MODEL_YONETIM_URL || env.MODEL;
   return !!sir && !!yol;
 }
 
@@ -45,9 +47,9 @@ export async function yonetimCagir(
     signal: AbortSignal.timeout(5000),
   };
   try {
-    const r = baglanti
-      ? await baglanti.fetch(new Request(`https://yonetim.ic${yol}`, init))
-      : await fetch(`${taban!.replace(/\/+$/, '')}${yol}`, init);
+    const r = taban
+      ? await fetch(`${taban.replace(/\/+$/, '')}${yol}`, init)
+      : await baglanti!.fetch(new Request(`https://yonetim.ic${yol}`, init));
     const t = await r.text();
     if (!r.ok) return {ok: false, hata: `HTTP ${r.status}`};
     let veri: unknown = null;

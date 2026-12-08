@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 03:20 · [Alaz] Cloudflare yayını: kapı güncellendi, model geçidi ve panel ilk kez yayınlandı
+- Dosyalar: `merkez/panel/src/yonetim.ts`, `merkez/panel/src/ortak.ts`, `merkez/panel/wrangler.jsonc`
+- Ne: panelin yönetim yolu önceliği `*_YONETIM_URL` değişkeni → service binding oldu, `services` bloğu açıldı (`GATE` → kaos-gate, `MODEL` → kaos-model). Üç Worker yayınlandı: `kaos-gate` (güncelleme), `kaos-model` ve `kaos-panel` (ilk yayın). Sırlar git dışı dosyadan `--secrets-file` ile, yayın adresleri `--var` ile verildi; repoya adres, sır, hesap kimliği yazılmadı.
+- Neden: görevin 3. adımı; yayında Worker'lar birbirine service binding ile ulaşır.
+- Doğrulama: yayındaki kapıya karşı `gate/test/e2e.mjs` ilk koşuda 44/45 (ofisin ilk bağlantısında "presence" 15 sn içinde görülmedi, bekleyen mesaj yine teslim edildi), ikinci koşuda 45/45; neden kesinleştirilmedi. Yayındaki model geçidine karşı `MODEL_CANLI=1 model/test/e2e.mjs` 37/37 (Workers AI'ya gerçek çağrı ve araç çağrısı yoklaması dahil). Yayındaki panel hesapsız yoklandı: `/` 200, `/api/ben` `{"kurulu":false,...}`, `/api/ofisler` 401, kökensiz POST 403, CSP ve güvenlik başlıkları yerinde. Yerelde panel e2e 119/119. **Denenmedi:** yayındaki panelde giriş, ofis açma, panel → kapı/model service binding yolu (ilk sahip hesabını Alaz açacak), gerçek modelle zincirin tamamından bir iş.
+- Durum: açık / devam ediyor (gerçek modelle uçtan uca iş, belgeler ve README'ler yazılmadı)
+
 ## 2026-12-09 02:35 · [Alaz] yerelde uçtan uca: zincir gerçek ofis servisiyle çalıştı, çıkan kusurlar düzeltildi
 - Dosyalar: `merkez/gate/src/index.ts`, `merkez/gate/test/e2e.mjs`, `merkez/panel/src/ofis.ts`, `merkez/panel/test/e2e.mjs`, `merkez/panel/public/ofis.js`, `merkez/panel/public/ui.js`, `merkez/panel/public/app.css`
 - Ne: Kapı, model geçidi ve panel yerelde ayağa kaldırıldı; gerçek ofis servisi `esle` + `calistir` ile bağlandı; panel tarayıcıda baştan sona kullanıldı. Bu sırada çıkan kusurlar:

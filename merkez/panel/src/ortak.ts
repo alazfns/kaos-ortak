@@ -8,7 +8,7 @@ export interface Env {
   ASSETS: Fetcher;
   DIZIN: DurableObjectNamespace<Dizin>;
   OFIS: DurableObjectNamespace<OfisKayit>;
-  // Yayında açılacak service binding'ler (wrangler.jsonc içinde yorum satırı).
+  // Service binding'ler: yönetim çağrısı yayında bunlardan gider (*_YONETIM_URL verilmişse o adres öne geçer).
   GATE?: Fetcher;
   MODEL?: Fetcher;
   // Sırlar

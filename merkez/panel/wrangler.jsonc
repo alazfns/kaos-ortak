@@ -27,16 +27,20 @@
     // Ofis servisine eşleştirmede verilen adresler.
     "GATE_URL": "",
     "MODEL_URL": "",
-    // Service binding yoksa yönetim çağrısı bu adreslere gider (taban adres; yol eklenir).
+    // Yalnız yerel zincir ve test: yönetim çağrısı bu adreslere gider (taban adres; yol eklenir) ve service
+    // binding'in önüne geçer. Yayında boş bırakılır.
     "GATE_YONETIM_URL": "",
     "MODEL_YONETIM_URL": "",
     // Workers WebCrypto 100000 turun üstünü desteklemez.
     "PBKDF2_TUR": "100000"
   },
-  // Yayında açılacak: kapı ve model geçidine yönetim çağrısı service binding ile (adres değişkeninden önce gelir).
-  // "services": [
-  //   { "binding": "GATE", "service": "kaos-gate" },
-  //   { "binding": "MODEL", "service": "kaos-model" }
-  // ],
+  // Kapı ve model geçidine yönetim çağrısı (eşleştirme, cihaz iptali, askı, kullanım) yayında service binding ile
+  // gider: genel ağa çıkmaz. Bu yüzden önce kaos-gate ve kaos-model yayınlanır, sonra kaos-panel.
+  // PANEL_URL, GATE_URL ve MODEL_URL yayın adresleridir; repoya yazılmaz, yayın sırasında --var ile verilir
+  // (panel/README.md, "Yayın").
+  "services": [
+    { "binding": "GATE", "service": "kaos-gate" },
+    { "binding": "MODEL", "service": "kaos-model" }
+  ],
   "observability": { "enabled": false }
 }
