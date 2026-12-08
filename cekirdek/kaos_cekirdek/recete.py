@@ -152,8 +152,10 @@ def efatura_recetesi(yazma_araci: str = "fis_kaydet") -> Recete:
          emsal (araç varsa; aynı satıcının aynı satırı, tek anlamlıysa) → model önerisi + yetkili onayı.
        Model önerisi onaysız kayda dönüşmez. Bir faturanın satırı bekliyorsa diğer faturalar durmaz;
        sorular tek mesajda toplanır. Kalıcı karar yalnız yetkilinin cevabından doğar.
-    Yazma aracının girdisi: belge_no, ettn, satirlar[{sira, urun, hesap, tutar}], vergiler, odenecek.
-    Tutarlar metin olarak (ondalık kaybı olmadan) geçer; KDV ve cari hesap satırlarını araç kurar.
+    Yazma aracının girdisi: belge_no, ettn, tarih, satirlar[{sira, urun, hesap, tutar, miktar, birim,
+    birim_fiyat, vergiler, dayanak}], vergiler, odenecek. Parasal değerler belgedeki hassasiyetle ondalık METİN
+    olarak geçer (float yok, yuvarlama yok); KDV ve cari hesap satırlarını araç kendi kuralıyla kurar.
+    Emsal aracı (varsa) şunu döndürür: {kapsam_tam: bool, emsaller: [{hesap, kaynak_fis, satir, tarih, gerekce}]}.
     """
 
     def uyar(metin: str, ekler: list) -> bool:
@@ -182,8 +184,10 @@ def efatura_recetesi(yazma_araci: str = "fis_kaydet") -> Recete:
                 "no": f["fatura_no"], "ettn": f.get("ettn"), "satici": satici.get("ad"),
                 "satici_kimlik": next(iter(satici.get("kimlik", {}).values()), "") or satici.get("ad"),
                 "alici": next(iter(f["alici"].get("kimlik", {}).values()), "") or f["alici"].get("ad"),
-                "odenecek": f["toplam"]["odenecek"], "vergiler": f.get("vergiler") or [],
-                "satirlar": [{"sira": s["sira"], "urun": s["urun"], "tutar": s["tutar"]} for s in f["satirlar"]]}
+                "tarih": f.get("tarih"), "odenecek": f["toplam"]["odenecek"], "vergiler": f.get("vergiler") or [],
+                "satirlar": [{"sira": s["sira"], "urun": s["urun"], "miktar": s.get("miktar"), "birim": s.get("birim"),
+                              "birim_fiyat": s.get("birim_fiyat"), "tutar": s["tutar"],
+                              "vergiler": s.get("vergiler") or []} for s in f["satirlar"]]}
         alicilar = {f["alici"] for f in faturalar.values()}
         if len(alicilar) != 1 or not next(iter(alicilar)):
             raise ModelDevralsin(f"faturalar tek bir mükellefe ait değil: {sorted(map(str, alicilar))}")
@@ -216,11 +220,21 @@ def efatura_recetesi(yazma_araci: str = "fis_kaydet") -> Recete:
                        kapsam="mukellef")
             return True
         if b.isci.araclar.get("emsal_ara"):
-            r = b.arac("emsal_ara", kalem=kalem, satici=f["satici_kimlik"], urun=s["urun"])
-            hesaplar = (r.get("sonuc") or {}).get("hesaplar") or {} if "hata" not in r else {}
-            if len(hesaplar) == 1:
-                hesap, adet = next(iter(hesaplar.items()))
-                s["hesap"], s["dayanak"] = str(hesap), f"emsal: aynı satıcının aynı satırı, {adet} önceki kayıt"
+            # Emsal: aynı mükellefte aynı nitelikte satırın önceki KAYDI. Satıcı yalnız adayı daraltır.
+            # Kullanılması için: arama kapsamı tam (sayfalama bitmiş), her emsalin kaynak fişi ve satırı belli,
+            # hepsi aynı hesapta. Eksik liste "emsal yok" sayılır ama "tek hesap var" sayılmaz.
+            r = b.arac("emsal_ara", kalem=kalem, mukellef=mukellef, satici=f["satici_kimlik"], urun=s["urun"],
+                       yon="alis", tarih=f.get("tarih") or "", vergiler=s.get("vergiler") or [])
+            sonuc = (r.get("sonuc") or {}) if "hata" not in r else {}
+            emsaller = [e for e in (sonuc.get("emsaller") or []) if e.get("hesap") and e.get("kaynak_fis")]
+            hesaplar = {str(e["hesap"]) for e in emsaller}
+            if sonuc.get("kapsam_tam") is True and emsaller and len(emsaller) == len(sonuc.get("emsaller") or []) \
+                    and len(hesaplar) == 1:
+                e = emsaller[0]
+                s["hesap"] = hesaplar.pop()
+                s["dayanak"] = (f"emsal: fiş {e['kaynak_fis']}" + (f" satır {e['satir']}" if e.get("satir") else "")
+                                + (f", {e['gerekce']}" if e.get("gerekce") else "") + f" (+{len(emsaller) - 1} kayıt)")
+                s["emsal"] = emsaller[:5]
                 return True
         y = b.yorum(f"{f['satici']} satıcısının faturasındaki «{s['urun']}» satırı ({s['tutar']} TL, KDV hariç) "
                     f"hangi hesaba yazılır?", HESAP_SEMASI,
@@ -243,8 +257,11 @@ def efatura_recetesi(yazma_araci: str = "fis_kaydet") -> Recete:
                 bekleyen += 1
                 continue
             r = b.arac(yazma_araci, kalem=kalem, belge_no=f["no"], ettn=f["ettn"] or "",
-                       satirlar=[{"sira": s["sira"], "urun": s["urun"], "hesap": s["hesap"], "tutar": s["tutar"]}
-                                 for s in f["satirlar"]],
+                       tarih=f.get("tarih") or "",
+                       satirlar=[{"sira": s["sira"], "urun": s["urun"], "hesap": s["hesap"], "tutar": s["tutar"],
+                                  "miktar": s.get("miktar"), "birim": s.get("birim"),
+                                  "birim_fiyat": s.get("birim_fiyat"), "vergiler": s.get("vergiler") or [],
+                                  "dayanak": s["dayanak"]} for s in f["satirlar"]],
                        vergiler=f["vergiler"], odenecek=f["odenecek"])
             if "hata" in r:
                 raise ModelDevralsin(f"{kalem} kaydedilemedi: {r['hata']}")

@@ -2,6 +2,21 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 · [Alaz] araç sözleşmesi + Ediz'in ikinci kaydındaki şartlar (`33a9788`)
+- Dosyalar: `mimari/ARAC-SOZLESMESI.md` (yeni), `mimari/MIMARI.md` (taslak 3, bölüm 19), `cekirdek/kaos_cekirdek/` (`araclar.py`, `dongu.py`, `recete.py`, `kapi.py`, `cekirdek.py`, `depo.py`, `ayar.py`, `mesajlar.py`), `cekirdek/tests/test_saha.py` (yeni), `cekirdek/README.md`
+- Ne:
+  - Fatura reçetesi: satıcıya göre hesap genellemesi kaldırıldı, satır bazına indirildi. Karar kapsamı mükellef + satıcı + satır niteliği. Emsal yalnız tam kapsamlı, kaynak fişli ve tek hesaplıysa kullanılır. Parasal değerler ondalık metin, `float` yok. Reçete `canli=False`: gerçek ofiste eşleşmez.
+  - Araç sonucunun beş hâli; süren işlemi çekirdek modelsiz yoklar; aracın kendi süre tavanı.
+  - Kilit nesli ve yazmadan hemen önce sahiplik kontrolü; tek süreç dosya kilidi.
+  - Belirsiz yazma yeniden yazılmaz (zaman aşımı ve yarıda kalan geri alınamaz gönderim dahil).
+  - Bildirimde "teslim belirsiz" durumu; mesaj kimliği boş olabilir, kimlikle sorgu isteğe bağlı.
+  - Alıntılı cevap kuralla bağlanır; birden fazla işte açık soru varken alıntısız cevap uygulanmaz, netleştirme sorulur.
+  - Araç girdisi şemaya uymuyorsa araç çalışmaz. Karar düzeltmesi eskisinin yerine geçer. Şema yalnız ekleyerek değişir, yükseltmeden önce yedek alınır.
+  - K1 ve K6 revize edildi (panelden bağımsız geçit; hizmet + masaüstü yürütücü).
+- Neden: Ediz'in "sıradaki teslim" listesi ve "fatura reçetesi bu hâliyle gerçek kayda bağlanamaz" uyarısı.
+- Doğrulama: `cd cekirdek/tests && python -B -m unittest test_kabul test_degerlendirme test_saha` → 61/61 geçti. `test_saha` içindeki 25 test yeni davranışların izole testidir (iki görev farklı firma, eski işçinin yazamaması, 40 yoklamalı gönderim, kota hatası + belirsiz yazma, ACK kaybı, alıntılı cevap, karar düzeltme, iptalin yeniden başlatmadan sağ çıkması, şema geçişi, satır bazlı reçete). Hepsi sahte model ve sahte programla; gerçek modelle ve gerçek Luca/ETA ile denenmedi, canlıya hiçbir şey çıkmadı.
+- Durum: karşı tarafın bakması gerek: `ARAC-SOZLESMESI.md` bölüm 12'deki dokuz açık soru. Açık kalanlar: hizmet + masaüstü yürütücü haberleşmesi, modele fotoğraf/PDF, model yetenek matrisi, iş türüne göre tavan.
+
 ## 2026-12-09 · [Alaz] Ediz/Codex incelemesine cevap
 - Dosyalar: `mimari/CEVAP-2026-12-09-ediz-inceleme-1.md`
 - Ne: `7d40d0e` içindeki 13 maddelik incelemeye madde madde cevap. Her maddede "kodda var", "kabul, yapılacak" ve "senden beklenen" ayrıldı. K1 (model geçidi panelden ayrı) ve K6 (hizmet + masaüstü yürütücü) revize edilecek.

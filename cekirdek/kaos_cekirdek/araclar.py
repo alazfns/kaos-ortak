@@ -120,8 +120,18 @@ def sema_hatasi(sema: dict, deger, yol: str = "") -> str | None:
 class Kaynak:
     """Tek oturumlu program. hedef = {"firma": ..., "donem": ...} gibi küçük bir sözlük."""
     ad: str
-    hedef_oku: Callable[[], dict | None]
+    hedef_oku: Callable[[], dict | None]   # programdan CANLI okunur (önbellek/liste önseçimi değil)
     hedef_sec: Callable[[dict], None]
+    # Görevin hedefi ile programdan okunan aynı firma/dönem mi? Verilmezse: hedefteki her alan okunanda
+    # aynı değerle bulunmalı (okunan fazladan modül/ekran alanı taşıyabilir). Kısa ad ↔ resmî unvan gibi
+    # doğrulanmış eşlemeler burada çözülür.
+    esit: Callable[[dict | None, dict], bool] | None = None
+
+    def uyuyor(self, hedef: dict) -> bool:
+        okunan = self.hedef_oku()
+        if self.esit:
+            return bool(self.esit(okunan, hedef))
+        return bool(okunan) and all(okunan.get(k) == v for k, v in hedef.items())
 
 
 @dataclass
@@ -321,9 +331,9 @@ def acik_niyetleri_uzlastir(depo: D.Depo, kayit: AracKaydi) -> list[str]:
                     notlar.append(f"{s['key']}: görevin hedefi yok, açık bırakıldı")
                     continue
                 k = kayit.kaynaklar[a.kaynak]
-                if k.hedef_oku() != hedef:
+                if not k.uyuyor(hedef):
                     k.hedef_sec(hedef)
-                if k.hedef_oku() != hedef:
+                if not k.uyuyor(hedef):
                     notlar.append(f"{s['key']}: hedef firma seçilemedi, açık bırakıldı")
                     continue
             r = uzlastir_bir(depo, a, s["key"], json.loads(s["input"]))

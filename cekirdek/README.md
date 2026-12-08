@@ -3,26 +3,29 @@
 Modelden bağımsız, iş bitene kadar kendi başına süren döngü. Tasarım: [`../mimari/MIMARI.md`](../mimari/MIMARI.md).
 Python 3.11+, **yalnız standart kütüphane** (ofise ek paket kurulmaz).
 
-Durum (9 Aralık 2026): 36 test sahte model + sahte programla geçiyor. Gerçek model, gerçek Luca/ETA ve canlı ofiste **denenmedi**.
+Durum (9 Aralık 2026): 61 test sahte model + sahte programla geçiyor. Gerçek model, gerçek Luca/ETA ve canlı ofiste **denenmedi**. Sahte araç testi müşteri işinin yapıldığına kanıt değildir.
+
+Araç, köprü ve panel bu çekirdeğe [`../mimari/ARAC-SOZLESMESI.md`](../mimari/ARAC-SOZLESMESI.md) ile takılır.
 
 ## Parçalar
 | Dosya | Ne |
 |---|---|
 | `kaos_cekirdek/depo.py` | SQLite iş deposu: görev, kalem, adım, yazma niyeti, soru, karar, gelen/giden mesaj, kullanım |
 | `kaos_cekirdek/model.py` | Model sözleşmesi + sürücüler: `OpenAIUyumlu` (OpenAI, DeepSeek, Gemini OpenAI ucu, OpenRouter, Groq, Ollama), `Anthropic`, test için `SahteModel`. Yedek zinciri; onaysız yedek yazamaz |
-| `kaos_cekirdek/araclar.py` | Araç sözleşmesi; yazma = niyet → mükerrer kontrolü → yürüt → geri oku; açılışta yarım niyetleri programdan okuyup kapatma |
+| `kaos_cekirdek/araclar.py` | Araç sözleşmesi; sonucun beş hâli (`Suruyor`, `TekrarDenenebilir`, `Engellendi`, `SonucBelirsiz`); girdi şema denetimi; yazma = niyet → mükerrer kontrolü → sahiplik kontrolü → yürüt → geri oku; açılışta yarım niyetleri programdan okuyup kapatma |
+| `kaos_cekirdek/recete.py` | Bilinen iş sırasını kodun yürüttüğü reçeteler. İçindeki e-fatura reçetesi **deneme**dir (`canli=False`), gerçek ofiste eşleşmez |
 | `kaos_cekirdek/kapi.py` | Yetki (boş liste = kimse), tekilleştirme, dur/beklet/iptal/devam, ek toplama, iş/sohbet/cevap ayrımı, tek kabul |
-| `kaos_cekirdek/dongu.py` | İşçi: sahiplen, tur, checkpoint, "bitti" ölçütü (kural 11'in 6 sınıfı), ilerlemesizlik ve tavanlar, dış bekleme |
+| `kaos_cekirdek/dongu.py` | İşçi: sahiplen, tur (reçete / modelsiz yoklama / model), checkpoint, "bitti" ölçütü (kural 11'in 6 sınıfı), program kilidi ve nesli, firma doğrulaması, ilerlemesizlik ve tavanlar, dış bekleme |
 | `kaos_cekirdek/kurallar.py` | Görev türüne göre kural bölümü seçimi + hash |
 | `kaos_cekirdek/belge.py`, `standart.py` | Deterministik e-fatura (UBL-TR) okuyucu ve aracı |
-| `kaos_cekirdek/cekirdek.py` | Hepsini birleştiren servis, outbox gönderimi, kullanım raporu |
-| `tests/` | Kabul testleri (mimari 13.2), değerlendirme önerileri, sürücü HTTP testleri |
+| `kaos_cekirdek/cekirdek.py` | Hepsini birleştiren servis, outbox gönderimi ve teslim durumları, tek süreç kilidi, kullanım raporu |
+| `tests/` | `test_kabul` (mimari 13.2), `test_degerlendirme` (dış değerlendirme, sürücü HTTP), `test_saha` (Ediz incelemesinin istediği senaryolar) |
 | `deneme_gercek_model.py` | Gerçek model + sahte programla uçtan uca deneme |
 
 ## Test
 ```
 cd cekirdek/tests
-python -B -m unittest test_kabul test_degerlendirme
+python -B -m unittest test_kabul test_degerlendirme test_saha
 ```
 
 ## Gerçek modelle deneme (program sahte, Luca/ETA'ya dokunmaz)
@@ -37,6 +40,8 @@ python cekirdek/deneme_gercek_model.py
 ```
 
 ## Sırada (Ediz tarafı ile)
-- Gerçek Luca/ETA araçları bu sözleşmeyle yazılır (`AracTanimi`: yazma araçlarında `anahtar`, `ara`, `geri_oku` zorunlu).
+- Sözleşme Ediz'in araç envanterine göre düzeltilir; gerçek Luca/ETA araçları ondan sonra bağlanır.
+- Hizmet ile masaüstü yürütücü arasındaki haberleşme (Alaz tarafı).
+- Modele fotoğraf/PDF gönderme ve sürücü yetenek matrisi.
 - WhatsApp köprüsünün gelen/giden klasörleri `calistir_sonsuz` içindeki `gelen_oku` / `gonder` fonksiyonlarına bağlanır.
 - Gate (panel) bağlantısı, kalp atışı, acil dur.

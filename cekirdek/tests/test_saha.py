@@ -470,6 +470,30 @@ class TeslimTestleri(unittest.TestCase):
         self.assertEqual(c.depo.q1("SELECT answer FROM questions")["answer"], "770")
 
 
+    def test_iki_iste_acik_soru_varken_referanssiz_cevap_korlemesine_uygulanmaz(self):
+        def sor(istek):
+            return Cevap(cagrilar=[cagri("kalem_ekle", kalem="f1", baslik="Fatura", tur="yazma"),
+                                   cagri("soru_sor", soru=f"{gorev_no(istek)}: hangi hesaba?", kalemler=["f1"])])
+
+        c, _ = kur(SahteModel(sor), ek_penceresi_sn=0)
+        a = c.kapi.gelen("m1", YETKILI, "Ekteki faturayı işle", ["f1.pdf"])["gorev"]
+        c.isci().bir_kez()
+        b = c.kapi.gelen("m2", YETKILI, "", ["f2.pdf"])["gorev"]   # yalnız ek: yeni iş
+        c.isci().bir_kez()
+        self.assertEqual({c.depo.gorev(a)["status"], c.depo.gorev(b)["status"]}, {D.WAITING_INFORMATION})
+        c.outbox_gonder(lambda kanal, alici, metin, anahtar: "wamid-" + anahtar)
+        r = c.kapi.gelen("m3", YETKILI, "770")
+        self.assertEqual(r["karar"], "netlestirme")
+        self.assertEqual(c.depo.q1("SELECT COUNT(*) c FROM questions WHERE answer IS NOT NULL")["c"], 0)
+        self.assertEqual([k for k, _ in outbox(c)][-1], "netlestirme")
+        # ilgili soruyu alıntılayarak cevap verince yalnız o işe bağlanır
+        soru_a = c.depo.q1("SELECT remote_id FROM outbox WHERE kind='soru' AND task_id=?", a)["remote_id"]
+        r = c.kapi.gelen("m4", YETKILI, "770", yanit_id=soru_a)
+        self.assertEqual((r["karar"], r["gorev"]), ("cevap", a))
+        self.assertEqual(c.depo.q1("SELECT COUNT(*) c FROM questions WHERE answer IS NOT NULL")["c"], 1)
+        self.assertEqual(c.depo.gorev(b)["status"], D.WAITING_INFORMATION)
+
+
 # =========================================================================== karar hafızası
 class KararTestleri(unittest.TestCase):
     def test_duzeltilen_karar_eskisinin_yerine_gecer(self):
@@ -549,7 +573,8 @@ class SatirliProgram:
 
     def arac(self) -> AracTanimi:
         satir = {"type": "object", "properties": {"sira": {"type": "string"}, "urun": {"type": "string"},
-                                                  "hesap": {"type": "string"}, "tutar": {"type": "string"}},
+                                                  "hesap": {"type": "string"}, "tutar": {"type": "string"},
+                                                  "miktar": {"type": "string"}, "dayanak": {"type": "string"}},
                  "required": ["sira", "hesap", "tutar"]}
         return AracTanimi(
             ad="fis_kaydet", aciklama="Faturayı satır satır fişe kaydeder.",
@@ -579,10 +604,12 @@ class ReceteTestleri(unittest.TestCase):
         araclar = standart_araclar(klasor) + [p.arac()]
         if emsal:
             araclar.append(AracTanimi(ad="emsal_ara", aciklama="Aynı satıcının aynı satırı için önceki kayıtlar.",
-                                      sema={"type": "object", "properties": {"satici": {"type": "string"},
-                                                                             "urun": {"type": "string"}},
-                                            "required": ["satici", "urun"]},
-                                      yan_etki="okuma", yurut=lambda g: {"hesaplar": emsal.get(g["urun"], {})}))
+                                      sema={"type": "object", "properties": {"mukellef": {"type": "string"},
+                                                                             "satici": {"type": "string"},
+                                                                             "urun": {"type": "string"},
+                                                                             "yon": {"type": "string"}},
+                                            "required": ["mukellef", "satici", "urun", "yon"]},
+                                      yan_etki="okuma", yurut=lambda g: emsal.get(g["urun"], {"kapsam_tam": True, "emsaller": []})))
         ayar.setdefault("deneme_receteleri", True)
         c = kur2(model, AracKaydi(araclar), receteler=[efatura_recetesi()], calisma_klasoru=klasor, **ayar)
         return c, p
@@ -614,7 +641,7 @@ class ReceteTestleri(unittest.TestCase):
         self.assertEqual(g["model_calls"], 2)                  # yalnız iki dar soru; adımları kod yürüttü
         fis = p.fisler["00000000-0000-0000-0000-000000000001"]
         self.assertEqual([(s["sira"], s["hesap"], s["tutar"]) for s in fis["satirlar"]],
-                         [("1", "770", "1234.555875"), ("2", "770", "30.30")])
+                         [("1", "770", "1234.555875"), ("2", "770", "30.30")])   # ondalık metin, float değil
         kosullar = sorted(r["condition"] for r in c.depo.q("SELECT condition FROM decisions WHERE replaced_at IS NULL"))
         self.assertEqual(kosullar, [satir_kosulu("0000000000", "Ornek urun A"), satir_kosulu("0000000000", "Ornek urun B")])
         self.assertIn("recete:efatura@2/", c.depo.q1("SELECT model FROM steps WHERE task_id=?", tid)["model"])
@@ -632,7 +659,11 @@ class ReceteTestleri(unittest.TestCase):
 
     def test_emsal_yalniz_ayni_satir_icin_ve_tek_anlamliysa_kullanilir(self):
         m = SahteModel(emin_degil)
-        c, p = self._kur(m, emsal={"Ornek urun A": {"153": 4}, "Ornek urun B": {"770": 2, "740": 1}})
+        kayit = lambda hesap, fis: {"hesap": hesap, "kaynak_fis": fis, "satir": "1", "tarih": "2026-11-03",
+                                    "gerekce": "ticari mal alışı"}
+        c, p = self._kur(m, emsal={
+            "Ornek urun A": {"kapsam_tam": True, "emsaller": [kayit("153", "F0101"), kayit("153", "F0140")]},
+            "Ornek urun B": {"kapsam_tam": True, "emsaller": [kayit("770", "F0102"), kayit("740", "F0150")]}})
         tid = c.kapi.gelen("m1", YETKILI, "Faturayı işle", ["f1.xml"])["gorev"]
         c.isci().bir_kez()
         self.assertEqual(c.depo.gorev(tid)["status"], D.WAITING_INFORMATION)
@@ -645,9 +676,25 @@ class ReceteTestleri(unittest.TestCase):
         self.assertEqual(c.depo.gorev(tid)["status"], D.COMPLETED)
         fis = p.fisler["00000000-0000-0000-0000-000000000001"]
         self.assertEqual([s["hesap"] for s in fis["satirlar"]], ["153", "740"])
+        self.assertIn("emsal: fiş F0101", fis["satirlar"][0]["dayanak"])   # emsalin kaynak fişi kayıtta duruyor
+        self.assertEqual(fis["satirlar"][0]["miktar"], "1.125")            # satır ayrıntısı işlem planında kaybolmuyor
         # emsalden gelen hesap kalıcı karar yapılmaz; karar yalnız yetkilinin cevabından doğar
         self.assertEqual([r["condition"] for r in c.depo.q("SELECT condition FROM decisions")],
                          [satir_kosulu("0000000000", "Ornek urun B")])
+
+
+    def test_eksik_kapsamli_ya_da_kaynaksiz_emsal_kullanilmaz(self):
+        m = SahteModel(emin_degil)
+        c, p = self._kur(m, emsal={
+            "Ornek urun A": {"kapsam_tam": False, "emsaller": [{"hesap": "153", "kaynak_fis": "F0101"}]},  # ilk sayfa
+            "Ornek urun B": {"kapsam_tam": True, "emsaller": [{"hesap": "770"}]}})                          # kaynak fiş yok
+        tid = c.kapi.gelen("m1", YETKILI, "Faturayı işle", ["f1.xml"])["gorev"]
+        c.isci().bir_kez()
+        self.assertEqual(c.depo.gorev(tid)["status"], D.WAITING_INFORMATION)
+        soru = [t for k, t in outbox(c) if k == "soru"][0]
+        self.assertIn("Ornek urun A", soru)
+        self.assertIn("Ornek urun B", soru)
+        self.assertEqual(p.yazma_sayisi, 0)
 
 
 if __name__ == "__main__":

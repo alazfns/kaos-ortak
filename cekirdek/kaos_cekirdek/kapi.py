@@ -101,6 +101,15 @@ class Kapi:
             self._iz(msg_id, sender, channel, "kapsam_disi")
             return {"karar": "kapsam_disi"}  # sessizlik: hiçbir mesaj yok
         if tur == "cevap" and acik_sorular:
+            # Cevap, gönderilmiş TEK bir soru mesajına verilir. Aynı yetkilinin birden fazla işinde açık soru
+            # varsa ve mesaj hangisini yanıtladığını söylemiyorsa cevap hiçbirine körlemesine uygulanmaz.
+            sorulu = self.depo.q(
+                "SELECT DISTINCT q.task_id FROM questions q JOIN tasks t ON t.id=q.task_id "
+                "WHERE t.sender=? AND q.sent=1 AND q.answer IS NULL AND t.status NOT IN (?,?,?)", sender, *D.KAPALI)
+            if len(sorulu) > 1:
+                self.depo.outbox_ekle(f"netlestirme:{msg_id}", None, sender, channel, "netlestirme", M.netlestirme())
+                self._iz(msg_id, sender, channel, "netlestirme")
+                return {"karar": "netlestirme"}
             return self._cevap(msg_id, sender, channel, aktif, metin, ekler, acik_sorular)
 
         # 6. yeni görev

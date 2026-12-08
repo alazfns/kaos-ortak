@@ -47,3 +47,8 @@ def beklet() -> str:
 
 def devam() -> str:
     return "Devam ediyorum."
+
+
+def netlestirme() -> str:
+    return ("Birden fazla işte cevabınızı bekleyen soru var; hangisine cevap verdiğinizi ayıramadım. "
+            "İlgili soru mesajını yanıtlayarak (alıntılayarak) yazar mısınız?")

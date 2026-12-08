@@ -416,9 +416,9 @@ class Isci:
                     if not hedef:
                         return {"hata": "Önce hedef_belirle ile firmayı (ve dönemi) belirle; bu araç firma belli olmadan çalışmaz.",
                                 "hal": ENGELLENDI}
-                    if k.hedef_oku() != hedef:
+                    if not k.uyuyor(hedef):
                         k.hedef_sec(hedef)
-                        if k.hedef_oku() != hedef:
+                        if not k.uyuyor(hedef):
                             return {"hata": f"Programda hedef seçilemedi: {hedef}. Kayıt yapılmadı.", "hal": ENGELLENDI}
                     on_ek = f"{hedef.get('firma')}|{hedef.get('donem', '')}:"
             if not self.depo.kalem(tid, kalem):
