@@ -27,6 +27,15 @@ function ekle(el, cocuklar) {
   }
 }
 
+/** Bir düğümün çocuklarını h() ile aynı kuralla değiştirir (null/false atlanır, dizi açılır).
+ *  Tarayıcının kendi replaceChildren'ı null'u "null" yazısı olarak basar; koşullu çocuk varsa bu kullanılır. */
+export function doldur(el, ...cocuklar) {
+  const parca = document.createDocumentFragment();
+  ekle(parca, cocuklar);
+  el.replaceChildren(parca);
+  return el;
+}
+
 /** Satır içi SVG simge (ikonlar.svg içindeki sembol). Süs simgesi: ekran okuyucudan gizli. */
 export function ik(ad, sinif = '') {
   const s = document.createElementNS(SVG, 'svg');
@@ -224,10 +233,25 @@ export function onayla({baslik, metin, onay = 'Onayla', vazgec = 'Vazgeç', tehl
         ),
       ),
     );
-    d.addEventListener('close', () => {
-      coz(d.returnValue === 'evet');
+    // Karar düğme tıklanır tıklanmaz verilir. Chromium `close` olayını bir sonraki çizim karesinde
+    // yollar; kare üretilmeyen (gizli, örtülü) pencerede yalnız ona güvenilirse onay askıda kalır.
+    let bitti = false;
+    const bitir = evet => {
+      if (bitti) return;
+      bitti = true;
+      if (d.open) d.close();
       d.remove();
+      coz(evet);
+    };
+    d.querySelector('form').addEventListener('submit', e => {
+      e.preventDefault();
+      bitir(e.submitter?.value === 'evet');
     });
+    d.addEventListener('cancel', e => {
+      e.preventDefault();
+      bitir(false);
+    });
+    d.addEventListener('close', () => bitir(d.returnValue === 'evet'));
     document.body.append(d);
     d.showModal();
   });

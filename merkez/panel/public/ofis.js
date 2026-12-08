@@ -4,7 +4,7 @@
 import {api, hataMetni, ApiHatasi} from './api.js';
 import {KapiIstemcisi} from './kapi.js';
 import {
-  h, ik, rozet, goreliZaman, gecenSure, sayi, saat, kisaSaat, tarihSaat, gunAdi, simdi,
+  h, doldur, ik, rozet, goreliZaman, gecenSure, sayi, saat, kisaSaat, tarihSaat, gunAdi, simdi,
   gorevDurum, aracHal, GOREV_DURUM, BITMIS, KALEM, KAYNAK, PROGRAM, KOMUT_ADI, KOMUT_DURUM, ISLEM_ADI,
   onayla, duyur, hataKutusu, bosDurum, yukleniyor, sekmeKlavyesi, kalanSure, odakKoru,
 } from './ui.js';
@@ -27,15 +27,17 @@ const KAPI_DURUM = {
   kopuk: {metin: 'Kapı bağlantısı koptu', ton: 'kotu', ik: 'kopuk'},
   yok: {metin: 'Kapı yapılandırılmadı', ton: 'bilinmiyor', ik: 'kopuk'},
 };
-// Sohbet teslim sırası: geri gitmez.
+// Sohbet teslim sırası: geri gitmez. Bu, MESAJIN akıbetidir; işin güncel durumu değildir (o, görev satırında ve
+// canlı çalışmada görünür). Bu yüzden etiket mesaj için kalıcı olarak doğru kalan bir söz olmalı: iş sonradan
+// takılsa ya da bitse de mesajın altında "Çalışıyor" yazısı kalmamalı.
 const TESLIM = {
   yerel: {sira: 0, metin: 'Gönderiliyor', ik: 'saat'},
   queued: {sira: 1, metin: 'Sırada', ik: 'saat'},
   sent: {sira: 2, metin: 'İletildi', ik: 'tik'},
   received: {sira: 3, metin: 'Ofis aldı', ik: 'tik2'},
-  accepted: {sira: 4, metin: 'Çalışıyor', ik: 'canli'},
-  running: {sira: 4, metin: 'Çalışıyor', ik: 'canli'},
-  waiting: {sira: 4, metin: 'Çalışıyor (bekliyor)', ik: 'canli'},
+  accepted: {sira: 4, metin: 'İşleme alındı', ik: 'tik2'},
+  running: {sira: 4, metin: 'İşleme alındı', ik: 'tik2'},
+  waiting: {sira: 4, metin: 'İşleme alındı (bekliyor)', ik: 'tik2'},
   yanitlandi: {sira: 5, metin: 'Yanıtlandı', ik: 'tik2'},
   basarisiz: {sira: 5, metin: 'Yanıtlanamadı', ik: 'uyari'},
 };
@@ -49,6 +51,39 @@ const MESAJ_TUR = {
   paused_by_user: 'Bekletildi', cancelled: 'İptal edildi',
 };
 const SORUNLU_MESAJ = new Set(['hata', 'takildi']);
+// Kalp atışıyla gelen sayaçların adı (ofis/kaos_ofis/servis.py, sayilar()). Listede olmayan ham adıyla gösterilir.
+const SAYAC_ADI = {
+  outbox_bekleyen: 'Gönderilmeyi bekleyen mesaj',
+  teslim_belirsiz: 'Teslimi belirsiz mesaj',
+  acik_yazma_niyeti: 'Doğrulanmamış program kaydı (0 olmalı)',
+  olay_kuyrugu: 'Merkeze gidecek olay',
+  mesaj_kuyrugu: 'Merkeze gidecek sohbet satırı',
+};
+const sayacAdi = k => SAYAC_ADI[k] ?? (k.startsWith('gorev.') ? `Görev: ${gorevDurum(k.slice(6)).ad}` : k.replace(/_/g, ' '));
+// Tanı özeti (ofis/kaos_ofis/tani.py, ozet()): denetim adı → evet/hayır/sayı. Açıklama metni merkeze gelmez (dosya
+// yolu, firma adı taşımasın diye); bu yüzden her denetimin okunur adı ve değerin anlamı burada tutulur.
+// Listede olmayan denetim ham adı ve değeriyle gösterilir: yeni sürüm ofis eski panelde de okunur kalsın.
+const PROGRAM_HAL = {hazir: 'Hazır', oturum_yok: 'Oturum açık değil', bilinmiyor: 'Bilinmiyor'};
+const TANI = {
+  surum: ['Yazılım sürümü', v => String(v)],
+  oturum: ['Windows oturumu', v => (v === 0 ? 'Servis oturumu (0): masaüstü için yürütücü gerekir' : v === null ? 'Bilinmiyor' : `Kullanıcı oturumu ${v}`)],
+  veri_klasoru: ['Veri klasörü', v => (v === null ? 'Yazılamıyor' : `Yazılabilir, ${sayi(v)} GB boş`)],
+  is_deposu: ['İş deposu', v => (v === null ? 'Henüz yok ya da açılamadı' : v ? 'Bütünlük tamam' : 'Bozuk')],
+  esleme: ['Eşleştirme', v => (v === null ? 'Eşleştirilmemiş' : `Kimlik var, nesil ${v}`)],
+  panel: ['Panel', v => (v ? 'Ulaşılıyor' : 'Ulaşılamıyor')],
+  model_gecidi: ['Model geçidi', v => (v ? 'Kimliği kabul etti' : 'Kimliği kabul etmedi ya da ulaşılamıyor')],
+  kapi: ['Kapı', v => (v ? 'Bağlı' : 'Bağlı değil')],
+  saat: ['Sunucuyla saat farkı', v => (v === null ? 'Bilinmiyor' : `${sayi(v)} sn`)],
+  eklentiler: ['Araç eklentileri', v => (v === null ? 'Bilinmiyor' : `${sayi(v)} araç`)],
+  masaustu: ['Masaüstü', v => (v ? 'Kullanılabilir' : 'Kullanılamıyor')],
+  whatsapp: ['WhatsApp', v => ({hazir: 'Köprü hazır', qr: 'QR / eşleştirme bekliyor', kapali: 'Köprü çalışmıyor ya da bağlı değil', yok: 'Bağlayıcı kapalı'}[v] ?? String(v))],
+  yetkililer: ['Yetkili listesi', () => 'Boş: hiçbir mesaj kabul edilmez'],
+};
+const taniSatiri = (k, v) => {
+  if (TANI[k]) return [TANI[k][0], TANI[k][1](v ?? null)];
+  if (k.startsWith('program_')) return [`Muhasebe programı (${k.slice(8)})`, PROGRAM_HAL[v] ?? String(v ?? 'Bilinmiyor')];
+  return [k.replace(/_/g, ' '), typeof v === 'boolean' ? (v ? 'evet' : 'hayır') : v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)];
+};
 
 export function ofisEkrani(ofisId, ilkBolum) {
   const S = {
@@ -72,6 +107,17 @@ export function ofisEkrani(ofisId, ilkBolum) {
     mobil: 'sohbet',
     kullanimGun: '14',
     gorulenOlay: new Set(),
+    // Belirteç sayacı = panelin toplamı (belirtecTaban) + panelin henüz saymadığı, kapıdan gelen kullanım olayları.
+    // sayilan: panelin o toplama kattığı olay kimlikleri; null ise henüz bilinmiyor (ayrıntı yüklenmedi), ekleme yapılmaz.
+    kullanimOlay: new Map(),
+    belirtecTaban: null,
+    sayilan: null,
+    kimliksiz: 0,
+    // Bu sekmede kapıdan özeti gelmiş görevler. Kapı anlıktır, panel kaydı toplu gider: yeni başlayan iş panelde
+    // birkaç saniye "yok" görünebilir; o sırada hata değil, kapıdan gelen bilgi gösterilir.
+    canliGorev: new Set(),
+    // Seçili görevi kullanıcı listeden kendi mi seçti? Öyleyse yeni iş başlayınca ekranı değiştirilmez.
+    eliyle: false,
     kapali: false,
     kopuktan: false,
   };
@@ -105,7 +151,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
 
   const bolumler = {
     calisma: h('div', {class: 'bolum', id: 'bolum-calisma', role: 'tabpanel', 'aria-labelledby': 't-calisma'},
-      el.uyari, mobilListe, h('div', {class: 'calisma-izgara'}, el.gorevPanel, el.canliPanel, el.sohbetPanel)),
+      mobilListe, h('div', {class: 'calisma-izgara'}, el.gorevPanel, el.canliPanel, el.sohbetPanel)),
     kullanim: h('div', {class: 'bolum', id: 'bolum-kullanim', role: 'tabpanel', 'aria-labelledby': 't-kullanim'}, el.kullanim),
     cihaz: h('div', {class: 'bolum', id: 'bolum-cihaz', role: 'tabpanel', 'aria-labelledby': 't-cihaz'}, el.cihaz),
   };
@@ -120,6 +166,8 @@ export function ofisEkrani(ofisId, ilkBolum) {
     ),
     el.serit,
     h('div', {class: 'ust-cubuk'}, bolumListe, el.acil),
+    // Uyarılar bölümlerin üstünde durur: cihaz ve kullanım bölümündeki bir işlemin hatası da görünsün.
+    el.uyari,
     Object.values(bolumler),
   );
 
@@ -159,6 +207,10 @@ export function ofisEkrani(ofisId, ilkBolum) {
       if (g.some(x => x.isIntersecting) && S.mesajSonraki && !S.mesajYukleniyor) eskiMesajlar();
     }, {root: el.mesajKutu}).observe(el.eskiMesaj);
   }
+
+  // Açık eşleştirme penceresi ({pen, nesil}: açıldığı andaki kimlik nesliyle) ve varlık haberi sonrası tek okuma.
+  let eslemeAcik = null;
+  let varlikZaman = null;
 
   const kapi = new KapiIstemcisi({ofis: ofisId, olay: kapiOlayi, durum: d => {
     if (d === 'kopuk' || d === 'yeniden') S.kopuktan = true;
@@ -219,6 +271,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
       mesajlariEkle(m.mesajlar, 'sona');
       if (!S.mesajSonraki && m.sonraki) S.mesajSonraki = m.sonraki;
       cizHepsi();
+      eslemeDenetle();
       if (S.secili) await gorevYukle(S.secili, {sessiz: true});
       if (S.bolum === 'kullanim') cizKullanim();
       if (elle) duyur('Ofis bilgileri yenilendi');
@@ -284,13 +337,17 @@ export function ofisEkrani(ofisId, ilkBolum) {
 
   function etkinAlt(d) {
     const c = d.durum_sayilari ?? {};
-    const calisan = (c.running ?? 0) + (c.accepted ?? 0);
+    // Sıradaki iş "çalışıyor" sayılmaz (personel durdurulmuşken kabul edilen iş başlamaz); bekletilen iş de
+    // sayıya dahildir, yoksa "1 etkin iş" yanında "bitmemiş görev yok" yazabilir.
+    const sirada = (c.received ?? 0) + (c.accepted ?? 0);
     const bekleyen = (c.waiting_information ?? 0) + (c.waiting_external ?? 0) + (c.verification_required ?? 0);
     const parca = [];
-    if (calisan) parca.push(`${calisan} çalışıyor`);
+    if (c.running) parca.push(`${c.running} çalışıyor`);
+    if (sirada) parca.push(`${sirada} sırada`);
     if (bekleyen) parca.push(`${bekleyen} bekliyor`);
+    if (c.paused_by_user) parca.push(`${c.paused_by_user} bekletildi`);
     if (c.stuck) parca.push(`${c.stuck} takıldı`);
-    return parca.join(' · ') || 'bitmemiş görev yok';
+    return parca.join(' · ') || (d.etkin_is ? 'ayrıntı için görevlere bakın' : 'bitmemiş görev yok');
   }
 
   function cizKapi() {
@@ -327,9 +384,10 @@ export function ofisEkrani(ofisId, ilkBolum) {
     el.uyari.hidden = parca.length === 0;
   }
 
-  function uyariGoster(metin) {
+  /** Geçici satır: sonraki çizimde silinir. Varsayılan hata; `ton: 'iyi'` olumlu sonuç bildirir. */
+  function uyariGoster(metin, ton = 'kotu') {
     el.uyari.hidden = false;
-    el.uyari.prepend(h('div', {class: 'uyari-satir ton-kotu', role: 'alert'}, ik('uyari'), h('span', {text: metin})));
+    el.uyari.prepend(h('div', {class: `uyari-satir ton-${ton}`, role: ton === 'kotu' ? 'alert' : 'status'}, ik(ton === 'kotu' ? 'uyari' : 'tik2'), h('span', {text: metin})));
   }
 
   function sonKomut(adlar, gorev = null) {
@@ -442,12 +500,20 @@ export function ofisEkrani(ofisId, ilkBolum) {
         for (const c of e.cmds ?? []) if (c && typeof c === 'object') kapiOlayi({t: 'cmd-status', ...c});
         cizSerit();
         return;
-      case 'presence':
+      case 'presence': {
+        const onceki = S.ofisKapida;
         S.ofisKapida = !!e.online;
+        // Bağlı ofis kapalı olamaz: `closed` taşımayan bir "bağlandı" haberi de kapalı bilgisini siler.
         if (typeof e.closed === 'boolean') S.kapiKapali = e.closed;
+        else if (e.online) S.kapiKapali = false;
         cizSerit();
-        duyur(e.online ? 'Ofis kapıya bağlandı' : 'Ofis kapıdan koptu');
+        // Askının kalkması gibi durumu değiştirmeyen haberler "koptu" diye duyurulmaz.
+        if (onceki !== S.ofisKapida) {
+          duyur(e.online ? 'Ofis kapıya bağlandı' : 'Ofis kapıdan koptu');
+          varlikYenile();
+        }
         return;
+      }
       case 'status':
         if (e.state === 'duplicate') return;
         teslimGuncelle(e.id, e.state);
@@ -485,6 +551,28 @@ export function ofisEkrani(ofisId, ilkBolum) {
     }
   }
 
+  /**
+   * Ofisin kapıya bağlanması ya da kopması panelde de bir şeyin değiştiğini gösterir (yeni eşleşme, cihaz
+   * iptali, servisin yeniden başlaması). Panel bir kez okunur: yoklama değil, olay başına tek istek.
+   * Kısa bekleme, ofisin ilk kalp atışının panele varmasına yer bırakır.
+   */
+  function varlikYenile() {
+    clearTimeout(varlikZaman);
+    varlikZaman = setTimeout(() => { if (!S.kapali) yenile(false); }, 1500);
+  }
+
+  /** Eşleştirme penceresi açıkken kimlik nesli değiştiyse kod kullanılmıştır: pencere kapanır, sonuç söylenir. */
+  function eslemeDenetle() {
+    const a = eslemeAcik;
+    if (!a || !S.detay?.cihaz) return;
+    if (S.detay.nesil === a.nesil || S.detay.nesil < S.detay.nesil_min) return;
+    eslemeAcik = null;
+    a.pen.close();
+    const mesaj = `Cihaz eşleşti: ${S.detay.cihaz.ad ?? 'ofis bilgisayarı'}`;
+    duyur(mesaj);
+    uyariGoster(mesaj, 'iyi');
+  }
+
   /** Canlı olay. `v` panele giden olayla aynı biçimdeyse ({id,zaman,tur,gorev,veri}) o, değilse doğrudan veri kabul edilir. */
   function canliOlay(tur, v) {
     if (!v || typeof v !== 'object') return;
@@ -497,9 +585,12 @@ export function ofisEkrani(ofisId, ilkBolum) {
     }
     const t = simdi();
     if (S.detay && (tur === 'adim' || tur === 'gorev')) {
-      S.detay.durum = {...(S.detay.durum ?? {}), son_hareket: t};
+      // Olayın kendi zamanı kullanılır: kapının yeniden oynattığı eski olay "şimdi olmuş" sayılmaz.
+      const z = Number.isFinite(v.zaman) ? Math.floor(v.zaman) : t;
+      S.detay.durum = {...(S.detay.durum ?? {}), son_hareket: Math.max(S.detay.durum?.son_hareket ?? 0, z)};
     }
     if (tur === 'gorev' && gorev) {
+      S.canliGorev.add(gorev);
       const eski = S.gorevler.find(g => g.id === gorev);
       const alanlar = Object.fromEntries(Object.entries({
         durum: veri.durum, kanal: veri.kanal, tur: veri.tur, olusturma: veri.olusturma, guncelleme: veri.guncelleme ?? t,
@@ -513,7 +604,10 @@ export function ofisEkrani(ofisId, ilkBolum) {
       if (S.secili === gorev) {
         S.gorev = {...S.gorev, ...alanlar};
         canliUstGuncelle();
-      } else if (!S.secili) {
+      } else if (!S.secili || (!eski && (BITMIS.has(S.gorev?.durum) || (!S.eliyle && S.gorev?.durum !== 'running')))) {
+        // Yeni iş başlayınca canlı çalışma ona geçer: seçili görev yoksa, bitmişse ya da (takılmış, bekleyen
+        // gibi) ilerlemiyorsa. Süren bir işi izleyen ya da görevi listeden kendi seçmiş kullanıcının ekranı
+        // kendiliğinden değiştirilmez.
         gorevSec(gorev, {odak: false});
       }
       cizGorevler();
@@ -531,17 +625,25 @@ export function ofisEkrani(ofisId, ilkBolum) {
       cizSerit();
       return;
     }
-    if (tur === 'kullanim' && gorev && S.secili === gorev && S.gorev) {
-      const b = S.gorev.belirtec ?? {giris: 0, onbellek: 0, cikis: 0, cagri: 0, bilinmeyen: 0};
-      const bilinmiyor = !Number.isFinite(veri.giris) || !Number.isFinite(veri.cikis);
-      S.gorev.belirtec = {
-        giris: b.giris + (Number.isFinite(veri.giris) ? veri.giris : 0),
-        onbellek: b.onbellek + (Number.isFinite(veri.onbellek) ? veri.onbellek : 0),
-        cikis: b.cikis + (Number.isFinite(veri.cikis) ? veri.cikis : 0),
-        cagri: b.cagri + 1,
-        bilinmeyen: b.bilinmeyen + (bilinmiyor ? 1 : 0),
-      };
-      cizSayaclar();
+    if (tur === 'kullanim' && gorev) {
+      // Olay, görev seçili olmasa da saklanır: görev sonradan seçildiğinde panel bu çağrıyı henüz almadıysa
+      // kaybolmaz, aldıysa (sayilan) ikinci kez toplanmaz. Kapının yeniden oynattığı olay da böylece çift sayılmaz.
+      let m = S.kullanimOlay.get(gorev);
+      if (!m) {
+        if (S.kullanimOlay.size >= 40) S.kullanimOlay.delete(S.kullanimOlay.keys().next().value);
+        S.kullanimOlay.set(gorev, m = new Map());
+      }
+      if (m.size >= 500) m.delete(m.keys().next().value);
+      m.set(v.id ?? `kimliksiz:${++S.kimliksiz}`, {
+        giris: Number.isFinite(veri.giris) ? veri.giris : 0,
+        onbellek: Number.isFinite(veri.onbellek) ? veri.onbellek : 0,
+        cikis: Number.isFinite(veri.cikis) ? veri.cikis : 0,
+        bilinmiyor: !Number.isFinite(veri.giris) || !Number.isFinite(veri.cikis),
+      });
+      if (S.secili === gorev && S.gorev) {
+        belirtecHesapla();
+        cizSayaclar();
+      }
       return;
     }
     if (tur === 'komut' && veri.id) {
@@ -643,7 +745,10 @@ export function ofisEkrani(ofisId, ilkBolum) {
 
   async function gorevSec(id, {odak = true} = {}) {
     S.secili = id;
-    S.gorev = S.gorevler.find(g => g.id === id) ?? {id};
+    S.eliyle = odak;
+    S.gorev = {...(S.gorevler.find(g => g.id === id) ?? {id})};
+    S.belirtecTaban = S.gorev.belirtec ?? null;
+    S.sayilan = null;
     S.adimlar = [];
     S.adimDahaEski = null;
     cizGorevler();
@@ -652,17 +757,52 @@ export function ofisEkrani(ofisId, ilkBolum) {
     await gorevYukle(id);
   }
 
+  /** Seçili görevin belirteç sayacı: panelin toplamı + panelin henüz saymadığı (kapıdan gelen) kullanım olayları. */
+  function belirtecHesapla() {
+    if (!S.gorev) return;
+    const t = {giris: 0, onbellek: 0, cikis: 0, cagri: 0, bilinmeyen: 0, ...(S.belirtecTaban ?? {})};
+    if (S.sayilan) {
+      for (const [id, k] of S.kullanimOlay.get(S.gorev.id) ?? []) {
+        if (S.sayilan.has(id)) continue;
+        t.giris += k.giris;
+        t.onbellek += k.onbellek;
+        t.cikis += k.cikis;
+        t.cagri += 1;
+        t.bilinmeyen += k.bilinmiyor ? 1 : 0;
+      }
+    }
+    S.gorev.belirtec = t;
+  }
+
   async function gorevYukle(id, {sessiz = false} = {}) {
     try {
       const r = await api(`/ofisler/${ofisId}/gorevler/${encodeURIComponent(id)}`);
       if (S.secili !== id || S.kapali) return;
+      // İstek yoldayken kapıdan gelmiş, panele henüz ulaşmamış adımlar korunur (yoksa bir sonraki yenilemeye
+      // kadar listede boşluk kalır).
+      const sonN = r.adimlar.length ? r.adimlar[r.adimlar.length - 1].n : -1;
+      const canli = S.adimlar.filter(a => a.n > sonN);
       S.gorev = r.gorev;
-      S.adimlar = r.adimlar;
+      S.belirtecTaban = r.gorev.belirtec ?? null;
+      S.sayilan = new Set(r.sayilan_kullanim ?? []);
+      belirtecHesapla();
+      S.adimlar = [...r.adimlar, ...canli];
+      if (canli.length) S.gorev.son_adim = Math.max(S.gorev.son_adim ?? -1, canli[canli.length - 1].n);
       S.adimDahaEski = r.daha_eski;
       cizCanli();
       adimAlta(true);
     } catch (e) {
       if (S.secili !== id) return;
+      if (e instanceof ApiHatasi && e.durum === 404 && S.canliGorev.has(id)) {
+        // Panel bu görevi henüz almadı (süren işin olayları toplu gider): hata değildir. Hiçbir kullanım
+        // sayılmamıştır; özet, adımlar ve sayaç kapıdan gelenlerle gösterilir.
+        S.belirtecTaban = null;
+        S.sayilan = new Set();
+        belirtecHesapla();
+        cizCanli();
+        adimAlta(true);
+        return;
+      }
       if (!sessiz) {
         S.gorev = {...S.gorev, _hata: e instanceof ApiHatasi && e.durum === 404 ? 'Bu görev panel kaydında yok (saklama sınırı nedeniyle silinmiş olabilir).' : hataMetni(e)};
         cizCanli();
@@ -759,7 +899,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
     const g = S.gorev;
     const b = g.belirtec ?? {};
     const oge = (ad, deger, ipucu) => h('div', {class: 'sayac', title: ipucu}, h('dt', {text: ad}), h('dd', {class: 'sayi', text: sayi(deger)}));
-    el.sayaclar.replaceChildren(
+    doldur(el.sayaclar,
       oge('Model çağrısı', g.model_cagri),
       oge('Araç çağrısı', g.arac_cagri),
       oge('Giriş belirteci', b.giris),
@@ -783,7 +923,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
       p.style.setProperty('--oran', String(k[s] / toplam));
       cubuk.append(p);
     }
-    el.kalem.replaceChildren(
+    doldur(el.kalem,
       h('div', {class: 'kalem-ust'}, h('h3', {class: 'kucuk-baslik', text: 'Kalemler'}), h('span', {class: 'soluk kucuk sayi', text: `toplam ${sayi(toplam)}`})),
       toplam ? cubuk : null,
       h('ul', {class: 'kalem-liste'}, KALEM.map(([s, ad]) =>
@@ -948,6 +1088,8 @@ export function ofisEkrani(ofisId, ilkBolum) {
     const id = crypto.randomUUID();
     mesajlariEkle([{anahtar: id, yon: 'gelen', tur: 'yetkili', metin, zaman: simdi(), teslim: 'yerel'}], 'sona');
     kapi.gonder(metin, id);
+    // Mesajı yazan kişi sonucunu görmek ister: bu mesajdan doğan iş canlı çalışmaya gelsin.
+    S.eliyle = false;
     el.yazi.value = '';
     el.yazi.focus();
   }
@@ -1024,7 +1166,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
     let gecit;
     if (r.gecit === null) gecit = h('p', {class: 'soluk kucuk', text: 'Model geçidinin kendi sayacı bu panele bağlı değil (yönetim adresi yapılandırılmadı).'});
     else if (r.gecit.hata) gecit = h('p', {class: 'kucuk ton-kotu-metin', text: `Model geçidinin sayacı okunamadı: ${r.gecit.hata}`});
-    else gecit = h('div', {}, h('p', {class: 'soluk kucuk', text: 'Model geçidinin kendi kaydı (karşılaştırma için):'}), h('pre', {class: 'ham-veri', text: JSON.stringify(r.gecit.veri, null, 2).slice(0, 4000)}));
+    else gecit = gecitOzeti(r.gecit.veri);
     el.kullanim.replaceChildren(h('section', {class: 'panel genis-panel'},
       ust,
       h('div', {class: 'ozet-izgara'},
@@ -1035,9 +1177,42 @@ export function ofisEkrani(ofisId, ilkBolum) {
         ozetKart('Kullanımı bilinmeyen çağrı', toplam.bilinmeyen, 'sıfır sayılmadı')),
       tablo,
       h('p', {class: 'soluk kucuk', text: `Kaynak: ofisin bildirdiği kullanım olayları (${r.bas} – ${r.bit}, Türkiye saati). Fiyat bilgisi tanımlı olmadığı için tutar gösterilmez.`}),
-      h('h3', {class: 'kucuk-baslik', text: 'Model geçidi'}),
+      h('h3', {class: 'kucuk-baslik', text: 'Model geçidinin sayacı'}),
       gecit,
     ));
+  }
+
+  /** Model geçidinin kendi sayacı (merkez/model, `/v1/yonetim/kullanim` cevabı). Tanınmayan biçim ham gösterilir:
+   *  geçit panelden önce güncellenirse veri saklanmış olmaz. */
+  function gecitOzeti(v) {
+    if (!v || typeof v !== 'object' || !Array.isArray(v.gunluk) || !Array.isArray(v.son30)) {
+      return h('pre', {class: 'ham-veri', text: JSON.stringify(v, null, 2).slice(0, 4000)});
+    }
+    const a = v.ayar ?? {};
+    const sutunlar = [['cagri', 'Çağrı'], ['giris', 'Giriş'], ['cikis', 'Çıkış'], ['bilinmeyen', 'Kullanımı bilinmeyen'], ['hata', 'Hatalı çağrı']];
+    const tablo = (etiket, ilk, satirlar, hucre) => h('div', {class: 'tablo-kutu', tabindex: '0', role: 'region', 'aria-label': etiket},
+      h('table', {class: 'tablo'},
+        h('thead', {}, h('tr', {}, ilk.map(b => h('th', {scope: 'col', text: b})), sutunlar.map(([, b]) => h('th', {scope: 'col', class: 'sag', text: b})))),
+        h('tbody', {}, satirlar.map(s => h('tr', {}, hucre(s), sutunlar.map(([k]) => h('td', {class: 'sag sayi', text: sayi(s[k])})))))));
+    const oge = (ad, deger) => h('div', {}, h('dt', {text: ad}), h('dd', {}, deger));
+    const gun = typeof v.gun === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.gun) ? v.gun : null;
+    return h('div', {class: 'gecit'},
+      h('p', {class: 'soluk kucuk', text: 'Merkezdeki model geçidinin kendi kaydıdır; ofisin bildirdiğinden bağımsız tutulur. İş açılmadan yapılan çağrılar (gelen mesajın sınıflandırılması gibi) yalnız burada görünür. Geçidin günü UTC ile döner: Türkiye saatiyle 03:00.'}),
+      h('dl', {class: 'gecit-ozet'},
+        oge('Bugün kullanılan belirteç', h('span', {class: 'sayi', text: sayi(v.bugun_toplam)})),
+        oge('Günlük tavan', a.gunluk_tavan > 0 ? h('span', {class: 'sayi', text: `${sayi(a.gunluk_tavan)} belirteç`}) : 'Tanımlı değil'),
+        oge('Geçitte ofis', a.askida ? rozet('Askıda', 'uyari') : rozet('Etkin', 'iyi'))),
+      v.gunluk.length
+        ? [h('p', {class: 'kucuk', text: `${gun ? gunAdi(gun) + ' günü (UTC)' : 'Seçili gün'}, takma ad ve model bazında:`}),
+           tablo('Geçit sayacı, gün içi', ['Takma ad', 'Model'], v.gunluk,
+             s => [h('td', {}, h('code', {text: s.takma})), h('td', {}, h('code', {text: s.model}))])]
+        : h('p', {class: 'soluk kucuk', text: `${gun ? gunAdi(gun) + ' günü (UTC)' : 'Seçili gün'} için geçitte çağrı kaydı yok.`}),
+      v.son30.length
+        ? h('details', {class: 'gecit-gecmis'},
+            h('summary', {text: `Geçidin son ${sayi(v.son30.length)} günü`}),
+            tablo('Geçit sayacı, gün toplamları', ['Gün (UTC)'], v.son30, s => [h('td', {class: 'sayi', text: /^\d{4}-\d{2}-\d{2}$/.test(s.gun ?? '') ? gunAdi(s.gun) : String(s.gun ?? '—')})]))
+        : null,
+    );
   }
 
   // ---------------------------------------------------------------- cihaz
@@ -1063,8 +1238,8 @@ export function ofisEkrani(ofisId, ilkBolum) {
             satir('Son kalp atışı', d.son_kalp ? goreliZaman(d.son_kalp) : 'yok'),
             c.iptal ? satir('İptal', tarihSaat(c.iptal)) : null)
         : bosDurum('anahtar', 'Bu ofiste eşleşmiş cihaz yok', 'Eşleştirme kodu üretip ofis bilgisayarında kurulum komutunu çalıştırın.'),
-      d.esleme_bitis ? h('p', {class: 'bilgi-satir'}, ik('saat'), 'Bekleyen bir eşleştirme kodu var, kalan ',
-        kalanSure(d.esleme_bitis), '. Kod güvenlik için yalnız üretildiğinde gösterilir.') : null,
+      d.esleme_bitis ? h('p', {class: 'bilgi-satir'}, ik('saat'),
+        h('span', {}, 'Bekleyen bir eşleştirme kodu var, kalan süre ', kalanSure(d.esleme_bitis), '. Kod güvenlik için yalnız üretildiğinde gösterilir.')) : null,
       h('div', {class: 'dugme-grup'},
         h('button', {type: 'button', class: 'dugme birincil', dataset: {odak: 'kod'}, on: {click: yeniKod}}, ik('anahtar'), c ? 'Yeniden eşleştir' : 'Eşleştirme kodu üret'),
         c && !iptalEdildi ? h('button', {type: 'button', class: 'dugme tehlike-cizgi', dataset: {odak: 'iptal'}, on: {click: cihazIptal}}, ik('engel'), 'Cihazı iptal et') : null,
@@ -1082,24 +1257,31 @@ export function ofisEkrani(ofisId, ilkBolum) {
       h('div', {class: 'panel-ust'}, h('h2', {text: 'Kapı ve model geçidine bildirim'})),
       h('p', {class: 'soluk kucuk', text: 'Eşleştirme, cihaz iptali ve askı kapıya ve model geçidine bildirilir. Ulaşmayan bildirim gizlenmez, kendiliğinden yeniden denenir; "Yenile" de bir deneme yapar.'}),
       d.islemler?.length
-        ? h('ul', {class: 'islem-listesi'}, d.islemler.map(i => h('li', {class: 'islem'},
+        ? h('ul', {class: 'islem-listesi', tabindex: '0', 'aria-label': 'Bildirim geçmişi, en yenisi üstte'}, d.islemler.map(i => h('li', {class: 'islem'},
             h('div', {class: 'islem-ust'}, h('strong', {text: ISLEM_ADI[i.tur] ?? i.tur}), h('time', {class: 'soluk kucuk sayi', text: tarihSaat(i.zaman)})),
             hedefHal('Kapı', i.kapi, d.yonetim?.kapi), hedefHal('Model geçidi', i.model, d.yonetim?.model))))
         : h('p', {class: 'soluk', text: 'Henüz yönetim işlemi yok.'}),
     );
 
-    const tani = d.tani && typeof d.tani === 'object' ? Object.entries(d.tani) : [];
+    const taniVeri = d.tani && typeof d.tani === 'object' ? d.tani : {};
+    const tani = Object.entries(taniVeri).filter(([k]) => !['kotu', 'uyari', 'toplam'].includes(k));
+    const taniSonuc = Number.isFinite(taniVeri.toplam)
+      ? rozet(`${sayi(taniVeri.toplam)} denetim: ${sayi(taniVeri.kotu ?? 0)} sorun, ${sayi(taniVeri.uyari ?? 0)} uyarı`,
+          taniVeri.kotu ? 'kotu' : taniVeri.uyari ? 'uyari' : 'iyi')
+      : null;
     const taniKart = h('section', {class: 'panel kart'},
       h('div', {class: 'panel-ust'}, h('h2', {text: 'Tanı'}),
         h('button', {type: 'button', class: 'dugme ikincil', dataset: {odak: 'tani'}, on: {click: () => komutGonder('tani')}}, ik('tani'), 'Tanı çalıştır')),
       komutRozeti(sonKomut(['tani'])),
-      tani.length
-        ? h('dl', {class: 'tanim-listesi'}, tani.map(([k, v]) => satir(k.replace(/_/g, ' '), typeof v === 'boolean' ? (v ? 'evet' : 'hayır') : typeof v === 'object' ? JSON.stringify(v) : String(v))),
-            satir('Zaman', d.tani_zaman ? tarihSaat(d.tani_zaman) : null))
+      tani.length || taniSonuc
+        ? [taniSonuc ? h('div', {}, taniSonuc) : null,
+           h('dl', {class: 'tanim-listesi'}, tani.map(([k, v]) => satir(...taniSatiri(k, v))),
+             satir('Son tanı', d.tani_zaman ? tarihSaat(d.tani_zaman) : null)),
+           h('p', {class: 'soluk kucuk', text: 'Her satır ayrı bir denetimdir; biri ötekinin kanıtı sayılmaz. Model geçidinin kimliği kabul etmesi, modelin cevap verdiğini göstermez.'})]
         : h('p', {class: 'soluk', text: 'Tanı özeti yok. "Tanı çalıştır" salt-okur bir denetim başlatır; sonuç olay olarak gelir.'}),
       d.sayilar && Object.keys(d.sayilar).length
         ? h('div', {}, h('h3', {class: 'kucuk-baslik', text: 'Son kalp atışındaki sayılar'}),
-            h('dl', {class: 'tanim-listesi'}, Object.entries(d.sayilar).map(([k, v]) => satir(k.replace(/_/g, ' '), h('span', {class: 'sayi', text: sayi(v)})))))
+            h('dl', {class: 'tanim-listesi'}, Object.entries(d.sayilar).map(([k, v]) => satir(sayacAdi(k), h('span', {class: 'sayi', text: sayi(v)})))))
         : null,
     );
 
@@ -1138,7 +1320,14 @@ export function ofisEkrani(ofisId, ilkBolum) {
       const e = await api(`/ofisler/${ofisId}/esleme-kodu`, {yontem: 'POST'});
       S.detay.esleme_bitis = e.bitis;
       cizCihaz();
-      eslemeGoster(e, d.ofis.ad);
+      const pen = eslemeGoster(e, d.ofis.ad);
+      eslemeAcik = {pen, nesil: d.nesil};
+      // Pencereyi kullanıcı kapattıysa komutu çalıştırmış olabilir: sonuç görünsün diye panel bir kez okunur.
+      pen.addEventListener('close', () => {
+        if (eslemeAcik?.pen !== pen) return;
+        eslemeAcik = null;
+        if (!S.kapali) yenile(false);
+      });
     } catch (er) {
       uyariGoster(`Kod üretilemedi: ${hataMetni(er)}`);
       cizCihaz();
@@ -1184,6 +1373,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
   // ---------------------------------------------------------------- bölüm ve sekmeler
 
   function bolumGoster(ad) {
+    const onceki = S.bolum;
     S.bolum = BOLUMLER.some(b => b[0] === ad) ? ad : 'calisma';
     for (const [k] of BOLUMLER) {
       const secili = k === S.bolum;
@@ -1196,6 +1386,11 @@ export function ofisEkrani(ofisId, ilkBolum) {
     }
     if (S.bolum === 'kullanim') cizKullanim();
     if (S.bolum === 'cihaz') cizCihaz();
+    // Gizli bölümün kaydırma konumu tutulmaz: çalışma bölümüne dönüşte sohbet ve adımlar en sondan açılır.
+    if (S.bolum === 'calisma' && onceki !== 'calisma') {
+      kaydirAlta(true);
+      adimAlta(true);
+    }
   }
 
   function mobilSec(ad) {
@@ -1223,6 +1418,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
     bolum: bolumGoster,
     kapat() {
       S.kapali = true;
+      clearTimeout(varlikZaman);
       kapi.durdur();
     },
   };
