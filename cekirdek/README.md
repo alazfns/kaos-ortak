@@ -3,7 +3,7 @@
 Modelden bağımsız, iş bitene kadar kendi başına süren döngü. Tasarım: [`../mimari/MIMARI.md`](../mimari/MIMARI.md).
 Python 3.11+, **yalnız standart kütüphane** (ofise ek paket kurulmaz).
 
-Durum (9 Aralık 2026): 61 test sahte model + sahte programla geçiyor. Gerçek model, gerçek Luca/ETA ve canlı ofiste **denenmedi**. Sahte araç testi müşteri işinin yapıldığına kanıt değildir.
+Durum (9 Aralık 2026): 102 test sahte model + sahte programla geçiyor. Gerçek modelle (Workers AI, merkezdeki model geçidi üzerinden) sınama defterinde bir okuma işi uçtan uca tamamlandı; ayrıntı `../mimari/MIMARI.md` bölüm 20. Gerçek Luca/ETA ve canlı ofiste **denenmedi**. Sahte araç testi müşteri işinin yapıldığına kanıt değildir.
 
 Araç, köprü ve panel bu çekirdeğe [`../mimari/ARAC-SOZLESMESI.md`](../mimari/ARAC-SOZLESMESI.md) ile takılır.
 
@@ -12,7 +12,7 @@ Araç, köprü ve panel bu çekirdeğe [`../mimari/ARAC-SOZLESMESI.md`](../mimar
 |---|---|
 | `kaos_cekirdek/depo.py` | SQLite iş deposu: görev, kalem, adım, yazma niyeti, soru, karar, gelen/giden mesaj, kullanım |
 | `kaos_cekirdek/model.py` | Model sözleşmesi + sürücüler: `OpenAIUyumlu` (OpenAI, DeepSeek, Gemini OpenAI ucu, OpenRouter, Groq, Ollama), `Anthropic`, test için `SahteModel`. Yedek zinciri; onaysız yedek yazamaz |
-| `kaos_cekirdek/araclar.py` | Araç sözleşmesi; sonucun beş hâli (`Suruyor`, `TekrarDenenebilir`, `Engellendi`, `SonucBelirsiz`); girdi şema denetimi; yazma = niyet → mükerrer kontrolü → sahiplik kontrolü → yürüt → geri oku; açılışta yarım niyetleri programdan okuyup kapatma |
+| `kaos_cekirdek/araclar.py` | Araç sözleşmesi; sonucun beş hâli (`Suruyor`, `TekrarDenenebilir`, `Engellendi`, `SonucBelirsiz`); girdi şema denetimi (öncesinde kayıpsız tür çevrimi: `sema_uydur`); yazma = niyet → mükerrer kontrolü → sahiplik kontrolü → yürüt → geri oku; açılışta yarım niyetleri programdan okuyup kapatma |
 | `kaos_cekirdek/recete.py` | Bilinen iş sırasını kodun yürüttüğü reçeteler. İçindeki e-fatura reçetesi **deneme**dir (`canli=False`), gerçek ofiste eşleşmez |
 | `kaos_cekirdek/kapi.py` | Yetki (boş liste = kimse), tekilleştirme, dur/beklet/iptal/devam, ek toplama, iş/sohbet/cevap ayrımı, tek kabul |
 | `kaos_cekirdek/dongu.py` | İşçi: sahiplen, tur (reçete / modelsiz yoklama / model), checkpoint, "bitti" ölçütü (kural 11'in 6 sınıfı), program kilidi ve nesli, firma doğrulaması, ilerlemesizlik ve tavanlar, dış bekleme |

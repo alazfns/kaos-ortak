@@ -23,7 +23,7 @@ Her araç çekirdeğe şu alanlarla tanıtılır (`AracTanimi`):
 | Alan | Zorunlu | Anlamı |
 |---|---|---|
 | `ad`, `aciklama` | evet | Modelin gördüğü ad ve kısa metin |
-| `sema` | evet | Girdinin JSON şeması. Şemaya uymayan girdiyle araç **çalıştırılmaz** [kodda] |
+| `sema` | evet | Girdinin JSON şeması. Şemaya uymayan girdiyle araç **çalıştırılmaz** [kodda]. Denetimden önce yalnız kayıpsız ve tek anlamlı tür çevrimi yapılır: şemada `integer` / `number` / `boolean` olan alana metin gelmişse (`"5"`, `"12.50"`, `"true"`) türe çevrilir; `"beş"`, `"5.0"` (tam sayı alanında), `"1.234,50"`, `"5 TL"` çevrilmez ve reddedilir. Araç her zaman şemadaki türde girdi görür [kodda: `sema_uydur`] |
 | `yan_etki` | evet | `okuma` ya da `yazma` |
 | `yurut(girdi)` | evet | İşi yapar. Sonuç bölüm 3'teki beş hâlden biridir |
 | `kaynak` | programa dokunuyorsa | Tek oturumlu programın adı (`luca`, `eta`). Kilit ve firma doğrulaması buna bağlıdır |

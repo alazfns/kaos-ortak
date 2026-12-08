@@ -92,16 +92,68 @@ işlenmez; sayaçlar çift artmaz. Bilinmeyen tür kaydedilir ama işlenmez. Ge�
 ## Yönetim bildirimi (kapı + model geçidi)
 
 Eşleştirme, cihaz iptali ve askı, kapıya (`POST /v1/admin/office {"office","gen_min","closed"}`) ve model geçidine
-(`POST /v1/yonetim/ofis {"ofis","nesil_min","askida"}`) `X-KAOS-Yonetim` imzasıyla bildirilir. Yol: service binding
-(`GATE` / `MODEL`) varsa o, yoksa `GATE_YONETIM_URL` / `MODEL_YONETIM_URL` + yol. Bildirim her zaman o anki tam
+(`POST /v1/yonetim/ofis {"ofis","nesil_min","askida"}`) `X-KAOS-Yonetim` imzasıyla bildirilir. Yol: `GATE_YONETIM_URL` /
+`MODEL_YONETIM_URL` doluysa o adres + yol (yerel), boşsa service binding (`GATE` / `MODEL`; yayın). Bildirim her zaman o anki tam
 durumdur (idempotent). Ulaşmazsa işlem kaydı "iletilemedi" kalır, arayüzde hata ve sonraki deneme zamanıyla görünür;
 alarm 1 dk, 5 dk, 15 dk, 1 sa, sonra 6 saatte bir yeniden dener; ofis ayrıntısı her açıldığında da (en sık 5 sn'de bir) denenir.
 
+## Yerel zincir (üç Worker + gerçek ofis servisi)
+
+Arayüzü elle denemek için üç Worker ayrı pencerelerde çalışır; `.dev.vars` içindeki adresler bu kapılara bakar ve
+`*_YONETIM_URL` doludur (yerelde service binding yoktur):
+
+```
+cd merkez
+npx --no-install wrangler dev -c gate/wrangler.jsonc        --port 8789 --ip 127.0.0.1
+npx --no-install wrangler dev -c model/wrangler.yerel.jsonc --port 8788 --ip 127.0.0.1
+npx --no-install wrangler dev -c panel/wrangler.jsonc       --port 8787 --ip 127.0.0.1
+```
+
+```
+PANEL_URL=http://127.0.0.1:8787
+GATE_URL=ws://127.0.0.1:8789
+MODEL_URL=http://127.0.0.1:8788
+GATE_YONETIM_URL=http://127.0.0.1:8789
+MODEL_YONETIM_URL=http://127.0.0.1:8788
+```
+
+Tarayıcı `PANEL_URL` ile **aynı kökenden** açılmalıdır (`http://127.0.0.1:8787`; `localhost` yazılırsa durum
+değiştiren istekler köken denetiminden 403 alır). Ofis tarafı: panelde ofis açılır, sonra `ofis/` klasöründen
+`python -m kaos_ofis esle --panel http://127.0.0.1:8787 --kod <kod> --dizin <boş klasör>` ve `calistir`.
+Yeniden eşleştirme sırası `kapat` → `esle` → `calistir` (servis çalışırken `esle` reddedilir).
+Yerelde model sahtedir: işler birkaç adımda "takıldı"ya düşer, tamamlanan iş görülmez.
+
+Gerçek modelle denemek için yerel panel yayındaki kapıya ve model geçidine bağlanabilir: `.dev.vars` içinde
+`GATE_URL` (wss), `MODEL_URL`, iki `*_YONETIM_URL` ve iki sır geçici olarak yayındaki değerlerle değiştirilir, deneme
+bitince geri alınır. Bu, yayındaki kapıda ve geçitte deneme ofisi kaydı bırakır.
+
 ## Yayın (elle)
 
-1. Sırlar: `wrangler secret put PANEL_SECRET` (≥32 rastgele karakter), `GATE_SECRET` (kaos-gate ile aynı),
-   `MODEL_SECRET` (kaos-model ile aynı), `KURULUM_KODU`.
-2. `wrangler.jsonc` → `vars`: `PANEL_URL` (https), `GATE_URL` (wss), `MODEL_URL` (https).
-3. `services` bloğunu açın (`GATE` → kaos-gate, `MODEL` → kaos-model). Açılmazsa `*_YONETIM_URL` doldurulmalı.
+Sıra: `kaos-gate` → `kaos-model` → `kaos-panel`. Panelin service binding'leri (`GATE`, `MODEL`) hedef Worker'lar
+var olmadan yayınlanamaz.
+
+1. **Sırlar** git dışı bir JSON dosyasında tutulur ve yayın komutuna oradan verilir; sohbete, repoya, komut
+   satırına yazılmaz:
+   `{"PANEL_SECRET": "…", "GATE_SECRET": "…", "MODEL_SECRET": "…", "KURULUM_KODU": "…"}`
+   `PANEL_SECRET` en az 32 rastgele karakter (yoksa API 503 verir), `GATE_SECRET` kaos-gate ile, `MODEL_SECRET`
+   kaos-model ile aynı, `KURULUM_KODU` en az 8 karakter.
+2. **Adresler repoya yazılmaz**, yayın komutunda verilir. `wrangler.jsonc` içindeki `vars` boş kalır:
+
+   ```
+   cd merkez
+   npx wrangler deploy -c panel/wrangler.jsonc --secrets-file <git dışı dosya>      --var PANEL_URL:https://kaos-panel.<hesap>.workers.dev      --var GATE_URL:wss://kaos-gate.<hesap>.workers.dev      --var MODEL_URL:https://kaos-model.<hesap>.workers.dev
+   ```
+
+   `--var` değerleri her yayında yeniden verilmelidir; verilmezse sonraki yayın `wrangler.jsonc` içindeki boş değerlere
+   döner ve panel kendi kökenini tanımaz (durum değiştiren her istek 403 alır).
+3. `GATE_YONETIM_URL` ve `MODEL_YONETIM_URL` yayında **boş** kalır: panel kapıya ve model geçidine service binding
+   ile ulaşır. Doluysa adres önceliklidir (yerel deneme ve test bunu kullanır).
 4. `TEST_KISA_SURE` yayında TANIMLANMAZ.
-5. İlk girişte kurulum kodu ile sahip hesabı açılır; sonra `KURULUM_KODU` işlevsizdir.
+5. Yayından sonra hesapsız yoklama: `/` 200, `GET /api/ben` → `{"kurulu":false,…}`, `GET /api/ofisler` 401,
+   kökensiz `POST /api/giris` 403, cevap başlıklarında CSP (`connect-src` içinde kapının wss kökeni), HSTS, nosniff.
+6. İlk sahip hesabını sahip kendisi açar: panel adresine girer, kurulum kodunu ve seçtiği kullanıcı adı ile parolayı
+   yazar. Hesap açılınca `KURULUM_KODU` işlevsizdir. Parola kimseyle paylaşılmaz, bir yere yazılmaz.
+7. Sahip girdikten sonra denenecekler: ofis açma (kapıya ve geçide yönetim bildirimi "iletildi" olmalı), eşleştirme,
+   bir iş, askı, cihaz iptali.
+
+Panelin testi (`test/e2e.mjs`) yayındaki panele karşı koşulmaz: taze durum ve kurulum kodu ister.

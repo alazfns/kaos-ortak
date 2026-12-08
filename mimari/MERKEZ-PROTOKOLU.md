@@ -43,7 +43,7 @@ Sırlar Worker sırrıdır, repoya girmez: `GATE_SECRET` (gate + panel), `MODEL_
 | Sahip bileti | `ofis+"."+bitis+"."+H(GATE_SECRET, "owner:"+ofis+"."+bitis)`, `bitis` = unix sn | sekme → gate |
 | Model anahtarı | `H(MODEL_SECRET, "model:"+ofis+":"+nesil)`; belirteç `ofis+"."+nesil+"."+anahtar` | ofis → model |
 | Cihaz panel anahtarı | `H(PANEL_SECRET, "cihaz:"+ofis+":"+nesil)` | ofis → panel |
-| Yönetim imzası | `zaman+"."+H(sır, "admin:"+zaman+"."+sha256hex(gövde))`, başlık `X-KAOS-Yonetim` | panel → gate, panel → model |
+| Yönetim imzası | `zaman+"."+H(sır, "admin:"+zaman+"."+sha256hex(imzalanan))`, başlık `X-KAOS-Yonetim`. `imzalanan`: POST'ta gövde, GET'te `yol + sorgu` (ör. `/v1/yonetim/kullanim?ofis=…&gun=…`) | panel → gate, panel → model |
 
 **İptal:** her servis ofis başına `nesil_min` tutar; `nesil < nesil_min` olan kimlik reddedilir. Panel "cihazı iptal et"
 dediğinde nesli bir artırır ve gate ile modele yönetim çağrısıyla bildirir. Bildirim ulaşmazsa panel bunu gizlemez
@@ -51,6 +51,10 @@ dediğinde nesli bir artırır ve gate ile modele yönetim çağrısıyla bildir
 
 **Saat:** imzalı her istek zaman taşır. Ofis, saat farkını sunucunun `Date` başlığından ölçer ve imzada düzeltilmiş
 zamanı kullanır; ofis bilgisayarının saati yanlış diye bağlantı kesilmez. Kabul penceresi: kapı ±120 sn, panel ±300 sn.
+
+**İstemci adı:** ofisten merkeze giden her HTTP ve WebSocket isteği bir `User-Agent` taşır (`kaos-ofis/1`,
+`kaos-cekirdek/1`). Cloudflare, Python'un varsayılan istemci adını Worker'a ulaşmadan 403 (`error code: 1010`) ile
+reddeder; bu cevap Worker'ın kendi 403 `iptal` cevabıyla karıştırılmamalıdır (gövdesi JSON değildir).
 
 ## 3. Kapı (`kaos-gate`)
 
@@ -67,10 +71,24 @@ Bağlantılar: `GET /v1/office?office=&gen=&ts=&sig=` (ofis; `sig = H(ofis anaht
 | ofis → kapı | `{"t":"cmd-ack","id","ok":bool,"sonuc":"kısa metin"}` | Komut uygulandı ya da reddedildi. |
 | ofis → kapı | `{"t":"evt","k":tür,"v":{...}}` (≤ 8 KB) | Canlı olay (bölüm 6). Açık sekmelere yayılır; son 40'ı tutulur. |
 | ofis → kapı | `{"t":"say","id":uuid,"tur","gorev","text"}` | Ofisin kendiliğinden yazdığı mesaj (kabul, soru, sonuç). |
-| kapı → sekme | `hello` (`online`, `pending`, `recent`, `events`, `cmds`) · `presence` · `status` · `reply` · `cmd-status` (`queued\|sent\|applied\|rejected\|duplicate`) · `evt` · `say` · `error` | |
+| kapı → sekme | `hello` (`online`, `closed`, `pending`, `recent`, `events`, `cmds`) · `presence` (`online`, `closed`) · `status` · `reply` · `cmd-status` (`queued\|sent\|applied\|rejected\|duplicate`) · `evt` · `say` · `error` | |
 
 Yönetim: `POST /v1/admin/office` gövde `{"office","gen_min","closed"}` + `X-KAOS-Yonetim` (sır `GATE_SECRET`).
-`closed:true` ya da düşük nesil bağlantıları kapatır ve yenilerini 404 ile reddeder.
+`closed:true` ya da düşük nesil, açık ofis bağlantısını 4403 `revoked` ile kapatır ve yenilerini 404 ile reddeder.
+
+**Varlık (`presence`):** ofis bağlanınca `{"online":true,"closed":false}`, kopunca `{"online":false}`, ofis kapatılınca
+`{"online":false,"closed":true}`, yeniden açılınca `{"online":<o anki>,"closed":false}` açık sekmelere duyurulur.
+Sekme "kapı bu ofisi kapattı" bilgisini sayfa yenilemeden alır ve bırakır. `closed` alanı olmayan bir `presence`
+kapalılık hakkında bir şey söylemez.
+
+**Yeniden oynatma:** yeni bağlanan sekme `hello` içinde son 40 canlı olayı (`events`) alır. Bu olaylar panelin kalıcı
+kaydına çoktan girmiş olabilir; arayüz aynı kullanım olayını iki kez toplamamak için bölüm 5.2'deki `sayilan_kullanim`
+listesine bakar.
+
+**Mesaj teslim durumu** mesajın akıbetidir, işin güncel durumu değildir ve geri gitmez: `queued` (ofis bağlı değil,
+kapıda bekliyor) → `sent` (ofise iletildi) → ofis `ack` → `accepted` / `running` / `waiting` (iş açıldı) → `reply`
+(`answered` ya da `failed`). Arayüz bunları "Sırada", "İletildi", "Ofis aldı", "İşleme alındı", "Yanıtlandı" /
+"Yanıtlanamadı" diye gösterir; iş sonradan takılsa da mesajın etiketi "İşleme alındı" kalır.
 
 ## 4. Model geçidi (`kaos-model`)
 
@@ -87,6 +105,12 @@ Yönetim: `POST /v1/admin/office` gövde `{"office","gen_min","closed"}` + `X-KA
 - Sağlayıcı türleri: `workers-ai` (hesabın kendi AI bağı, anahtar yok) ve `openai` (OpenAI uyumlu her uç; anahtar Worker sırrı).
 - Cevap OpenAI biçimidir: `choices[0].message.{content,tool_calls[]}`, `usage.{prompt_tokens,completion_tokens}`.
 - İçerik saklanmaz. Sayaç yalnız sayı tutar: gün, takma ad, model, çağrı, giriş/çıkış belirteci, hata. Bilinmeyen kullanım sıfır yazılmaz, `bilinmiyor` sayılır.
+- **Geçidin günü UTC ile döner** (Türkiye saatiyle 03:00); günlük tavan da bu güne göredir. Panelin kendi kullanım
+  kaydı Türkiye gününe göredir (bölüm 5.2). İki sayaç bağımsızdır ve aynı sayıyı göstermek zorunda değildir:
+  iş açılmadan yapılan çağrılar (gelen mesajın sınıflandırılması) yalnız geçidin sayacında görünür.
+- **Araç girdisi türleri:** bazı modeller (Workers AI'daki Llama 3.3) şemada tam sayı olan alanı metin olarak verir
+  (`"sinif": "5"`). Geçit cevabı değiştirmez; çevrim çekirdekte, şema denetiminden önce yapılır
+  ([ARAC-SOZLESMESI.md](ARAC-SOZLESMESI.md) bölüm 2).
 
 | HTTP | `error.code` | Çekirdekte karşılığı |
 | --- | --- | --- |
@@ -144,7 +168,21 @@ ve `X-KAOS: 1` başlığı ister; `Origin` panelin kendi adresi değilse reddedi
 | `POST /api/ofisler/{id}/komut` `{"id","ad","gorev"}` | Komutu kaydeder (durum `bekliyor`); sekme aynı `id` ile kapıdan da yollar |
 | `GET /api/ofisler/{id}/gorevler?durum=&once=` · `GET .../gorevler/{gid}` | Görev listesi (imleçli) · görev + adımlar |
 | `GET /api/ofisler/{id}/mesajlar?once=` | Sohbet geçmişi (imleçli) |
-| `GET /api/ofisler/{id}/kullanim?gun=` | Model kullanımı (model geçidinden) |
+| `GET /api/ofisler/{id}/kullanim?gun=` | Model kullanımı: ofisin bildirdiği kullanım olayları (gün sınırı Türkiye saati) ve ayrıca model geçidinin kendi sayacı (gün sınırı UTC) |
+
+`GET .../gorevler/{gid}` cevabı `{"gorev","adimlar","daha_eski","sayilan_kullanim"}` taşır. `sayilan_kullanim`, bu
+görevin toplamlarına zaten girmiş son 100 kullanım olayının kimliğidir; arayüz kapıdan yeniden oynatılan bir kullanım
+olayını bu listede görürse ikinci kez toplamaz.
+
+Hata cevapları JSON'dur: `{"hata":"<sınıf>","neden":"<alan ya da kısa kod>"}` (ör. 400 `{"hata":"istek","neden":"cihaz.ad"}`).
+Oturumsuz istek 401, köken ya da `X-KAOS` başlığı eksik durum değiştiren istek 403, sınır aşımı 429 (`Retry-After`),
+sırlar eksikse 503. Bilinmeyen yol ve yanlış / eski / kullanılmış eşleştirme kodu gövdesiz 404'tür.
+
+Komut ömürleri: kapı bekleyen komutu 15 dakika tutar (kapı yalnız anlık yoldur); panel komut kaydını kalp atışı
+cevabıyla 24 saat boyunca iletmeyi dener, ulaşmazsa kayıt "süresi doldu" olur (arayüzde "iletilemedi").
+
+Kapıya ve model geçidine yönetim çağrısının yolu: `GATE_YONETIM_URL` / `MODEL_YONETIM_URL` doluysa o adres (yerel
+deneme ve test), boşsa service binding (`GATE` / `MODEL`; yayın). İkisi de yoksa çağrı "iletilemedi" olarak kaydedilir.
 
 Liste uçları imleçlidir; hiçbir uç bütün geçmişi ya da bütün ofislerin ayrıntısını tek istekte döndürmez.
 Arayüz açık sekmede veriyi kapıdan gelen olayla günceller; saniyede bir yoklama yoktur.
@@ -153,7 +191,9 @@ Arayüz açık sekmede veriyi kapıdan gelen olayla günceller; saniyede bir yok
 
 Ofis servisi olayları çekirdeğin iş deposundan okur, kendi kuyruğuna yazar ve iki yoldan gönderir:
 kalıcı kayıt için panele (`/api/cihaz/olaylar`, tekilleştirilir, panel yokken yerelde birikir) ve canlı görünüm için
-kapıya (`evt`, en iyi çaba).
+kapıya (`evt`, en iyi çaba). Süren işin adım olayları panele toplu gider (varsayılan 10 saniyede bir,
+`olay_araligi_sn`); komut sonucu ve bir işin durması ya da bitmesi bekletilmez. Canlı görünüm bu yüzden kapıdan,
+kalıcı kayıt panelden gelir; kapı düşükken panel en çok bir aralık geriden gösterir.
 
 | `tur` | `veri` |
 | --- | --- |
@@ -198,3 +238,16 @@ uykudaki bağlantı süre harcamaz. Workers AI: günde 10.000 nöron, aşılınc
 
 Bu sayılar yük altında ölçülmedi. "Asla dolmaz" denmez: ofis başına kalp atışı 5 dakikada birdir (günde 288 istek),
 arayüz yoklama yapmaz, olaylar toplu gider. Gerçek ofis sayısıyla ölçüm kabul listesindedir.
+
+## 10. Yayın
+
+Sıra: `kaos-gate` → `kaos-model` → `kaos-panel` (panelin service binding hedefleri önce var olmalıdır). Sırlar git
+dışı bir dosyadan `wrangler deploy --secrets-file` ile verilir; yayın adresleri (`PANEL_URL`, `GATE_URL`, `MODEL_URL`)
+repoya yazılmaz, yayın komutunda `--var` ile verilir. Hesap kimliği ve gerçek adresler bu repoda yer almaz; belgelerde
+`https://kaos-panel.<hesap>.workers.dev` gibi yer tutucu kullanılır. Adım adım: `merkez/panel/README.md` "Yayın",
+`merkez/gate/README.md`, `merkez/model/README.md`.
+
+Yayından sonra doğrulama: `gate/test/e2e.mjs` (`GATE_URL`, `GATE_SECRET` ile), `model/test/e2e.mjs` (`MODEL_URL`,
+`MODEL_SECRET`, `MODEL_CANLI=1` ile; Workers AI'ya tek küçük gerçek çağrı ve araç çağrısı yoklaması yapar).
+Panelin testi yayındaki panele karşı koşulmaz (taze durum ve kurulum kodu ister); yayındaki panel hesapsız uçlarla
+yoklanır, gerisi sahibin kendi oturumuyla denenir.

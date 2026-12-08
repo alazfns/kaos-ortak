@@ -1,6 +1,6 @@
 # KAOS Dijital Personel: yeni mimari (taslak 3)
 
-9 Aralık 2026 · Alaz tarafı (Claude Code) yazdı · Durum: **A1 (ofis çekirdeği) yazıldı, `cekirdek/` klasöründe; 61 test sahte model ve sahte programla geçiyor. Gerçek model, gerçek Luca/ETA ve canlı ofiste denenmedi; sahte araç testi müşteri işinin yapıldığına kanıt değildir.** Bölüm 18: 8 Aralık dış değerlendirmesinden alınanlar. Bölüm 19: Ediz tarafının iki incelemesinden sonra değişenler. Araçların, köprünün ve panelin çekirdeğe nasıl takıldığı ayrı belgede: [`ARAC-SOZLESMESI.md`](ARAC-SOZLESMESI.md).
+9 Aralık 2026 · Alaz tarafı (Claude Code) yazdı · Durum: **Çekirdek (`cekirdek/`, 102 test), ofis servisi (`ofis/`, 34 test) ve merkezin üç Worker'ı (`merkez/`) yazıldı; merkez Cloudflare'de yayında ve zincir gerçek bir modelle (Workers AI) bir kez uçtan uca çalıştı (bölüm 20). Gerçek Luca/ETA ve canlı ofiste denenmedi; program hâlâ sınama defteridir ve bu, müşteri işinin yapıldığına kanıt değildir.** Bölüm 18: 8 Aralık dış değerlendirmesinden alınanlar. Bölüm 19: Ediz tarafının iki incelemesinden sonra değişenler. Araçların, köprünün ve panelin çekirdeğe nasıl takıldığı ayrı belgede: [`ARAC-SOZLESMESI.md`](ARAC-SOZLESMESI.md).
 
 **Geçiş ilkesi (Ediz, 9 Aralık):** Çalışan ofislerin köprüsü, WhatsApp oturumu, evrak asılları ve kanıtlı araçları korunur. Yeni çekirdek bunların çevresine kurulur; toplu sıfırlama yok. Sorunlu bir kurulumun davranışı bütün filoya genellenmez. Eski sistem ofis ofis, pilot kabulden sonra kapanır. Yeni bir bileşen ancak ölçülmüş bir ihtiyacı karşılıyorsa eklenir.
 Ediz'in devir rehberinin (8 Aralık, "Tam Devir Rehberi") hedeflerini ve eksiklerini temel alır. Rehberdeki ofis adları, sırlar ve müşteri bilgisi bu repoya bilerek alınmadı (repo herkese açık).
@@ -468,10 +468,37 @@ Kaynak: `degisiklikler/EDIZ.md` (`7d40d0e`, `33a9788`). Madde madde cevap: [`CEV
 | İş türüne göre tavan | Bugün genel | açık |
 | Kural sürümü iş sürerken değişirse | Adım sınırında uyumluluk kontrolü yok | açık |
 
+## 20. Merkez yayını ve gerçek modelle ilk çalıştırma (9 Aralık)
+
+Merkezin üç Worker'ı Cloudflare ücretsiz planda yayınlandı: `kaos-gate` (8 Aralık'taki deneme yayınının üstüne; o yayına
+gerçek bir ofis bağlı değildi), `kaos-model` ve `kaos-panel` (ilk yayın). Kalıcılık yalnız Durable Object SQLite;
+model sağlayıcısı Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`), anahtar gerektirmez. Sözleşme ve yayın
+adımları: [`MERKEZ-PROTOKOLU.md`](MERKEZ-PROTOKOLU.md) bölüm 10.
+
+Ne denendi, ne çıktı:
+
+- Yayındaki kapıya ve model geçidine karşı kendi uçtan uca testleri koştu. Yayındaki panel yalnız hesapsız uçlarla
+  yoklandı; ilk sahip hesabını Alaz açar.
+- Gerçek ofis servisi yayındaki kapıya ve model geçidine bağlanıp sınama defteriyle bir okuma işini gerçek modelle
+  tamamladı (4 model çağrısı, 9 saniye). Bu çalıştırmada panel yerelde koşuyordu; yayındaki panelin kapıya ve geçide
+  service binding ile ulaşması henüz denenmedi.
+- **Yerelde görünmeyen iki kusur yayında çıktı ve düzeltildi.** (1) Cloudflare, Python'un varsayılan istemci adını
+  Worker'a ulaşmadan 403 ile reddediyordu; çekirdeğin model çağrısı ve servisin tanı isteği istemci adı taşımıyordu.
+  Tanı bunu yanlışlıkla "cihaz kimliği iptal edilmiş" diye gösteriyordu. (2) Model, şemada tam sayı olan alanı metin
+  yolluyordu; şema denetimi doğru biçimde reddediyor, model aynı çağrıyı yineliyor, iş "takıldı"ya düşüyordu.
+  Çekirdek artık yalnız kayıpsız çevrimi yapıyor ([`ARAC-SOZLESMESI.md`](ARAC-SOZLESMESI.md) bölüm 2).
+- Ders: sahte model ve yerel zincir bu iki kusuru gösteremezdi. Yeni bir sağlayıcı ya da model bağlanırken gerçek
+  zincirde en az bir okuma ve bir yazma işi koşulmadan o model "destekleniyor" sayılmaz (K3 deneme setine eklenecek).
+
+Açık kalanlar: okuma işinin sonucu yetkiliye sabit bir cümleyle dönüyor ("1 kalem işlendi"), istenen bilginin kendisi
+(firma listesi) cevapta yok; iş başlığı sınıflandırmadan "banka,berat" diye geldi (istekle ilgisiz); model her işte
+dönemi kendiliğinden "2024" seçti. Üçü de çekirdek davranışıdır, merkezle ilgili değildir.
+
+---
 ## 17. Riskler
 
 - **Muhakeme kalitesi modele bağlı.** Mimari döngüyü ve doğrulamayı garanti eder, doğru hesap seçimini garanti etmez. Bu yüzden deneme seti ve "yorum/öneri → onay" kuralı (kural 7) kodda zorlanır: emsalsiz esaslı yorumla yazma aracı çağrılırsa çekirdek önce onay sorusuna yönlendirir.
 - **DENK-Luca'nın masaüstü arayüze bağlılığı.** Ekran ve oturum değişince araç kırılabilir; araç sağlık testi gözetmende düzenli koşar.
 - **Model maliyeti.** Uzun görevlerde çağrı sayısı artar. Görev başına tavan ve iş türüne göre makbuz baştan var.
 - **İki panelden geçiş.** Aynı ofis iki yerde kayıtlıysa çift iş riski; geçişte ofis başına tek yürütücü kuralı.
-- **Bu belge kâğıt üstünde.** Hiçbir parçası denenmedi. A1'in testleri geçmeden "çalışıyor" denmez.
+- **Denenen kısım dar.** Zincir yalnız sınama defteriyle, tek bir okuma işiyle ve tek bir modelle gerçek ortamda çalıştı (bölüm 20). Yazma işi, gerçek muhasebe programı, WhatsApp yolu ve yük altında davranış denenmedi; denenmeyene "çalışıyor" denmez.
