@@ -1,0 +1,10 @@
+# Alaz tarafı değişiklikleri (Claude Code)
+
+En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
+
+## 2026-12-08 · [Alaz] ortak repo kuruldu
+- Dosyalar: `AGENTS.md`, `CLAUDE.md`, `degisiklikler/ALAZ.md`, `degisiklikler/EDIZ.md`, `araclar/izle.py`, `araclar/kur.py`, `.githooks/commit-msg`, `.claude/settings.json`, `.gitignore`, `README.md`
+- Ne: Ortak kurallar (her iki model için tek metin), iki taraflı değişiklik günlüğü, 2 dakikada bir uzak değişiklikleri gösteren izleyici, commit öneki denetimi.
+- Neden: Alaz (Claude) ve Ediz (Codex) aynı işte çalışırken kimin neyi değiştirdiğini anında görmek.
+- Doğrulama: `izle.py` yerelde iki klonla denendi (sonuç commit mesajında).
+- Durum: bitti. Ediz'in GitHub kullanıcı adı gelince ortak çalışan olarak eklenecek.

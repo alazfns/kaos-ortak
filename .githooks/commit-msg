@@ -1,0 +1,16 @@
+#!/bin/sh
+# Commit mesajı [Alaz] ya da [Ediz] ile başlamalı; kurulumda seçilen tarafla uyuşmalı.
+ilk=$(head -n 1 "$1")
+taraf=$(git config --get kaos.taraf)
+case "$ilk" in
+  "[Alaz]"*|"[Ediz]"*) ;;
+  Merge*|"Revert"*) exit 0 ;;
+  *) echo "Commit mesajı [Alaz] ya da [Ediz] ile başlamalı. Örnek: [$taraf] gate: kısa açıklama" >&2; exit 1 ;;
+esac
+if [ -n "$taraf" ]; then
+  case "$ilk" in
+    "[$taraf]"*) ;;
+    *) echo "Bu klon '$taraf' tarafı; mesaj [$taraf] ile başlamalı." >&2; exit 1 ;;
+  esac
+fi
+exit 0

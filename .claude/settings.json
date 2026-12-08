@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python araclar/izle.py --bir-kez --cek",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

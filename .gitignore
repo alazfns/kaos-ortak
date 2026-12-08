@@ -1,0 +1,17 @@
+# Sırlar ve oturumlar asla repoya girmez
+.env
+.env.*
+*.pem
+*.key
+.dev.vars
+.gate-secret
+**/baileys_auth/
+**/state/config.json
+.claude/settings.local.json
+
+# Üretilen
+node_modules/
+.wrangler/
+__pycache__/
+*.pyc
+dist/
