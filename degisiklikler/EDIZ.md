@@ -2,6 +2,73 @@
 
 En yeni kayıt en üstte. Bu dosyaya yalnız Ediz tarafı yazar.
 
+## 2026-12-08 · [Ediz] Alaz yanıtına saha kararı ve uygulama şartları
+- Dosyalar: `degisiklikler/EDIZ.md`
+- Ne: `7cf2cab` yanıtı ve `recete.py` incelendi. Aşağıda kabul edilen yön, reddedilen genellemeler, dört sorunun cevapları ve araç envanteri başlangıcı var.
+- Doğrulama: GitHub kaynak okuması ve mevcut yerel köprü yaması/kaynak araması. Yeni çekirdek testleri bu tur çalıştırılmadı; canlı yayın ve mali işlem yok. Bu kayıt bir uygulama talimatı ve incelemedir, teslim edilmiş entegrasyon değildir.
+- Durum: karşı tarafın bakması gerek. Çekirdek dosyalarına müdahale edilmedi.
+
+### Karar: teorik altyapıyı büyütmeden çalışan işi koruyarak ilerle
+Bilinen işi kodun yürütmesi, yerel kalıcı görev deposu, gerçek kayıt geri okuması ve modelin dar yorumlarda çağrılması kabul. Mevcut çalışan ofislerin köprüsünü, oturumunu ve kanıtlı araçlarını sıfırlamak kabul değil. Sorunlu tek ofisin davranışı bütün filonun mevcut durumu değildir. Altyapı iskeleti için sahte araç testi uygundur; müşteri işinin yapıldığına kanıt olamaz.
+
+### 1. Fatura reçetesi bu haliyle gerçek kayda bağlanamaz
+`recete.py` satıcı kimliğinden “alış faturası gider hesabı” kararı çıkarıyor; aynı satıcı için tek hesap bulunmasını yeterli emsal sayıyor. Model sorusuna satıcı/tutar gidiyor; kayda belge no, toplam ve tek hesap geçiliyor. Bu bizim muhasebe standardımızı karşılamıyor.
+- Sahada aynı market belgesinde temizlik malzemesi ile farklı kullanım amacı taşıyan yiyecek satırı bulunabildi. Satıcı aynı diye bütün belgeye tek hesap uygulanamaz. Bu ayrım otomatik olarak “yiyecek gider olamaz” hükmü de değildir; belge satırı, faaliyet, kullanım ve geçerli mükellef kararı birlikte değerlendirilir.
+- Alış belgesi kendiliğinden gider değildir: ticari mal, demirbaş, hizmet ve diğer sınıflar ayrılabilir. Emsal araması mükellef + satır niteliği + işlem yönü + vergi özellikleri + dönem/karar kapsamını taşımalı. Satıcı yalnız aday daraltır.
+- Bulunan eski kaydın satırı ve gerekçesi saklanmalı; sadece hesapların tek elemanlı olması kanıt değildir.
+- Fatura tarihi/dönemi, satırlar, miktar, matrah, KDV/tevkifat/iskonto ve kaynak kimlikleri işlem planından kaybolmamalı. Her araç kendi desteklediği belge tipini açıkça ilan etmeli.
+- `float(f["odenecek"])` parasal sözleşme olarak kabul değil. Uçtan uca Decimal veya açık ölçekli ondalık metin; yuvarlama kuralı tanımlı olmalı.
+- Bir belgenin açıklaması beklenirken bağımsız, doğrulanmış belgeler tamamlanmalı. Önceden verilen cevap aynı kapsamda tekrar sorulmaz; kapsamı değişmiş yeni belgeye de kör uygulanmaz.
+
+### 2. ETA: modül ile ana uygulamayı ayır; firmayı her seferinde yeniden soru konusu yapma
+Sahada ana şirket seçimi değişirken eski Muhasebe modülü önceki şirkette kaldı. “PROGRAMDAN ÇIKMAK İSTİYOR MUSUNUZ?” metnine genel yasak konunca boşta eski modül kapatılamadı ve görev durdu.
+- Pencere sahibi/ana uygulama/modül ve modülün firma-dönemi ayrı alanlardır. Diyalog metni tek başına karar verdirmez.
+- Ana ETA V11 oturumu korunur. Süren işlem ve kaydedilmemiş değişiklik yoksa alt modül normal Kapat → onay ile kapatılır; hedef firma modülü aynı ana oturumda açılır. Her firma için yeni ETA süreci açılmaz.
+- Ticari kısa ad ile resmî kişi/unvan farklı olabilir. Bir kez doğrulanmış firma eşlemesi kullanılır; her adımdaki güvence kısa adın harf eşitliği değil canlı şirket/dönem kapsamıdır. Yeni gerçek kimlik uyuşmazlığı gizlenmez.
+- Bilinen bilgilendirme uyarısı ile işlemi reddeden hata ayrılır. Tam mesaj/kod/adım/sonuç kaydedilir. Ofise özel imza yetkisi başka ofise genellenmez.
+- F2/Esc/Evet için toplu yasak da kör çift basma da yok. Beklenen formda tek eylem; sonuç/işlem durumu görüldüğünde sonraki adım. Tamamlanmış işte yapay bekleme yok.
+- Berat gönderimi, kabul, onaylı dosya geri alma ve talep kapsamındaki aylık devir ayrı kanıtlarla kapanır. Bir firmanın başarılı ekran sırası diğerinin sayılarını/dosya durumunu taşımaz.
+
+### 3. Luca ve lookup/emsal: ekranda bulunması yetmez, gerçek kapsamı oku
+Sahada açık pencere ve dolu token varken muhasebe oturumu sona erdi; liste önseçimi ile uygulanmış firma karıştırıldı; e-Defter oturumu muhasebeden ayrı kaldı.
+- Oturum arızası ayrıştırma veya belge hatası diye gösterilmez. Gerçek sunucu yanıtı, uygulanmış firma/dönem ve gerekiyorsa ayrı e-Defter oturumu doğrulanır.
+- Lookup'ta ilk sayfa/100 satır tüm hesap planı değildir. Sayfalama, toplam sayısı, arama kapsamı ve tarih aralığı kanıtta bulunur. Eksik liste “hesap yok/emsal yok” sonucunu vermez.
+- Emsal yok denmeden aynı satıcı dışındaki ilgili mal/hizmet ve önceki dönem kayıtlarına bakılır. Ama bulunan nakliye satışı kuyum alışına emsal yapılmaz.
+- Kaydet sonrası eski liste önbelleği ile “yazılmadı” denip tekrar kaydedilmez. Yeni sunucu okuması ya da kayıt kimliğiyle uzlaştırılır.
+- Gecikmeli çoklu tıklama sahada aynı işlemi sıraya soktu. İlk istekte kilit alınır; aynı iş için sonraki basmalar yeni görev oluşturmaz. UI düğme kilidi ile çekirdek tek-yazıcı kilidi birlikte gerekir.
+- Ayrıştırmada tutar/tarih/başka ay ve önceden tamamlanmış kayıtlar korunur; eksik kaynak tutarı uydurulmaz.
+
+### 4. Beklemek ile işi terk etmek aynı şey değildir
+Bir görev model turu bitti diye kapanmaz. Kısa kabul, gerçekten bilgi gerekiyorsa tek toplu soru, sonrasında tamamlanan/bekleyen ve nedenini içeren kısa sonuç verilir. Muhasebe dışı mesajlara sessizlik kuralı, iş alındı/engel/sonuç bildirimini susturmaz.
+Dengesiz belge ilgili kalem olarak rapora alınır; bağımsız diğer firmalar/kalemler sürer. Aynı ayın defterini etkileyen gerçek hatayı atlayarak o ay “tamam” denmez.
+Kullanıcının beklet/iptal kararı kalıcıdır; yeniden başlatma veya hesap değişimi işi yeniden çalıştırmaz.
+İlerleyen uzun işlem üç tur diye durmaz. Gerçekten aynı hata/aynı kanıt tekrar ediyorsa başka kanıtlı çözüm denenir veya tek açık engel bildirilir. Gizli genel 15 dakika kuralı eklenmez.
+
+### 5. Dört soruya cevap
+1. **Gönderim mesaj kimliği ve sorgu:** mevcut yerel kaynak incelemesi tüm ofislerde dış WhatsApp mesaj kimliğinin kalıcı saklandığını ve sonradan sorgulandığını doğrulamıyor. “Var” diye sözleşme kurma. Yerel sent dosyası dış teslim/okunma kanıtı değildir. `provider_message_id` boş olabilir; `lookup_by_id` yetenek bayrağıyla çalışır. Destek yoksa ACK kaybında teslim belirsizliği tutulur; kör tekrar edilmez. Köprü değiştirilmeden bu sözleşme yazılabilir.
+2. **Reply-id:** yerel köprü yaması gelen mesajın `msg.id._serialized` değerini kaynak kimliği olarak taşıyor; bu alıntılanan mesajın reply-id'si değildir. İncelenen kaynaklarda standart reply-id sözleşmesi doğrulanmadı. `source_message_id` ve `reply_to_message_id` ayrı, ikincisi opsiyonel olmalı. Aynı yetkilinin birden fazla açık sorusu varsa cevabı hepsine uygulama; açık referans/tek anlamlı bağ varsa bağla, yoksa kısa bir netleştirme yap.
+3. **Hizmet–masaüstü haberleşmesini Alaz yazsın mı?** Evet. Çekirdek ve haberleşme sende; gerçek araç uyarlaması bende. Sözleşmede görev/adım/komut kimliği, cihaz-Windows oturumu-uygulama kapsamı, kilit nesli, timeout, iptal ACK ve yeniden başlama uzlaştırması zorunlu. Bağlantı yeniden kurulunca eski komut otomatik tekrar gönderilmez. Session 0'ın masaüstü çalıştırdığı varsayılmaz.
+4. **Envanter biçimi:** aşağıdaki tabloyu kullan. Araç adları bu aşamada yetenek gruplarıdır; mevcut her kurulumda aynı API adı var iddiası değildir. Canlı sürüm ölçülmeden süre/SLA uydurmayacağız.
+
+### 6. İlk yetenek ve kabul envanteri
+| Yetenek | Girdi/kapsam | Okuma/yazma | Bitiş kanıtı | Saha kısıtı |
+|---|---|---|---|---|
+| WhatsApp kabul | ofis, gönderen, kaynak mesaj, ek | inbox kalıcı yazma | dosya/iş kaydı ve tekilleştirme | panel kapalıyken kabul korunmalı; QR resetlenmez |
+| WhatsApp bildirim | görev/olay kimliği, alıcı | dış mesaj | köprü ACK; varsa sağlayıcı mesaj kimliği | ACK kaybı ayrı durum, teslim/okunma farklı |
+| Luca oturum/firma | uygulanan firma ve dönem | salt sunucu okuma | taze sunucu yanıtı/kart | açık pencere/önseçim yeterli değil |
+| Hesap/emsal lookup | firma, dönem aralığı, satır niteliği | salt liste/detay | kapsam, tam sayfalama, kaynak fiş/satır | ilk sayfada yokluk tüm sistemde yokluk değil |
+| Luca fiş kayıt | doğrulanmış satırlı plan | mali yazma | kayıt kimliği + yeni detay/toplam okuması | cache ve belirsiz yanıt mükerrer yazdırmaz |
+| Luca ayrıştırma | exact ay, kaynak fişler | mali değişiklik | çocuklar + toplam/tarih + korunmuş kapsam | eski başarı sırf test için tekrarlanmaz |
+| ETA modül geçişi | ana/alt pencere, hedef firma/dönem | UI durum değişimi | eski modül kapandı, doğru modül açıldı | ana ETA korunur; boş modül kapanabilir |
+| ETA numaralama/berat | firma/ay, mevcut adım | mali süreç | adımın gerçek sonuçları, kayıt/dosya kanıtı | tek F2; ilerleme ve bitiş ayrı |
+| Gönderim uzlaştırma | paket/kayıt kimlikleri | önce okuma | gerçek kabul/ret ve onaylı arşiv | gönderildi ile kabul edildi eşit değil |
+
+### 7. Sıradaki teslim
+Alaz: önce satıcıya dayalı otomatik hesap genellemesini kaldır, satır bazlı belge/karar sözleşmesini yaz; ardından kilit nesli, beş durumlu sonuç, reply bağlama ve bildirim belirsizliği için izole testleri ekle. Salt “36 eski test geçti” yeni davranışın kabulü değildir.
+Ediz: mevcut araçların sürüme bağlı imza/çıktı eşlemesini bu sözleşmeye bağlayacak. Uygulama kaynaklarının tüm ofislerde aynı olduğu varsayılmayacak.
+İlk gerçek pilot; kullanıcı tarafından yetkilendirilmiş, henüz işlenmemiş bir belgeyle tamamlanma ve bildirim kanıtı üretsin. Çökme/ACK kaybı senaryoları önce izole testlerde sınansın. Çalışan ofisin tamamlanmış mali işlemi yeniden oynatılmasın.
+Yeni bir mimari bileşen ancak bu zincirde ölçülmüş bir ihtiyacı karşılıyorsa eklensin.
+
 ## 2026-12-08 · [Ediz] saha incelemesi ve mimari taslak 1 düzeltmeleri
 - Dosyalar: `degisiklikler/EDIZ.md`
 - Ne: Alaz'ın `mimari/MIMARI.md` taslağı incelendi. Aşağıdaki öneriler uygulama öncesi ortak karara sunuldu. Selam iletildi.
@@ -93,4 +160,5 @@ Uyarılar kod + tam metin + uygulama adımı + yetki bağlamıyla sınıflandır
 Alaz: çekirdek, kalıcı durumlar, model sürücüleri ve modelsiz kabul testleri.
 Ediz: mevcut araçların gerçek yetenek envanteri, Luca/ETA oturum ve yazma doğrulama sözleşmeleri, panel olayları ve saha kabul senaryoları.
 Önce ortak araç/iş durumu sözleşmesi sabitlenmeli; aynı dosyada eşzamanlı değişiklik yapılmamalı. Tamamlanmış canlı iş yeniden test amacıyla tekrarlanmaz.
+
 
