@@ -2,6 +2,20 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 01:35 · [Alaz] ofis servisi (yeni) + çekirdek: komutlar, masaüstü yürütücü, masaüstü beklemesi
+- Dosyalar: `ofis/` (yeni: `kaos_ofis/`, `eklentiler/`, `tests/`, `README.md`), `cekirdek/kaos_cekirdek/` (`komut.py` ve `yurutucu.py` yeni; `dongu.py`, `depo.py`, `cekirdek.py`, `araclar.py`, `model.py`, `mesajlar.py`, `__init__.py`), `cekirdek/tests/` (`test_komut.py`, `test_yurutucu.py`, `test_bekleme.py` yeni), `.gitignore`
+- Ne:
+  - Ofis servisi: çekirdeği çalıştırır; panele (imzalı HTTP), kapıya (WebSocket), model geçidine ve WhatsApp köprü klasörüne bağlar. Komut satırı: `esle`, `calistir`, `kapat`, `durum`, `tani`, `deneme`, `ofis-durdur`, `ofis-devam`, `yurutucu`, `eklenti-denetle`. Anahtarlar `kimlik.bin` içinde Windows korumasıyla durur; ekrana ve `ofis.json`'a yazılmaz.
+  - Merkeze yalnız üst veri gider (durum, sayı, araç adı, sonuç hâli). Belge içeriği, firma adı, araç girdisi/çıktısı, serbest metinli not gitmez. Panel yokken olay ve sohbet kuyruğu yerelde birikir, dönünce bir kez gider.
+  - Eklenti arayüzü: `kur(ortam)`; sözleşmeye uymayan eklenti yüklenmez. Örnek: `deneme_defteri` (uydurma değil, `ORNEK-A/B` etiketli sınama defteri).
+  - Çekirdek, komutlar: `ofis_durdur`, `ofis_devam`, `gorev_duraklat`, `gorev_devam`, `gorev_iptal`; her komut kimliğiyle bir kez uygulanır (şema 3).
+  - Çekirdek, masaüstü yürütücü: servis ayrı oturumdaysa masaüstü araçları kullanıcı oturumundaki yürütücüye gider (K6). Yazma komutu kilit neslini taşır; cevap kaybında körlemesine ikinci kez yazılmaz.
+  - Çekirdek, masaüstü beklemesi (şema 4, `tasks.wait_kind`): oturum kapalı/kilitliyken masaüstü aracı hiç çalıştırılmaz; iş "takıldı"ya düşmez, model çağrısı harcamaz, süre tavanını tüketmez; oturum açılınca kendiliğinden sürer. Bekleme bir dakikayı geçerse yetkiliye bir kez haber gider.
+  - Çekirdek, hata düzeltmesi: hiç denenmemiş çağrı (bekleme istendi, yedek model yazamadı, ofis durduruldu, masaüstü yoktu) artık "iki kez aynı sonucu verdi" sayılmıyor. Eskiden ana model geri gelince aynı yazma çağrısı kalıcı olarak engelleniyordu.
+- Neden: Alaz: mimariyi baştan sona, sahada kullanılacak hâle getir. Gözetimsiz çalışmanın şartı, gece kilitli kalan bilgisayarda işin beklemesi ve sabah kendiliğinden sürmesi.
+- Doğrulama: `cd cekirdek/tests && python -m unittest discover -p "test_*.py"` → 101/101 geçti. `cd ofis/tests && python -m unittest discover -p "test_*.py"` → 34/34 geçti. `cd ofis && python -m kaos_ofis deneme` → 13/13. Denenmemiş çağrı düzeltmesi geri alınınca `test_bekleme.DenenmemisCagri` içindeki iki test kırılıyor (iş `stuck` oluyor), düzeltmeyle geçiyor. Hepsi sahte model, sahte panel/kapı ve sınama defteriyle. Gerçek modelle, yayınlanmış merkezle, gerçek WhatsApp köprüsüyle ve gerçek Luca/ETA ile denenmedi; servis oturum 0'da yürütücüyle gerçek bir makinede denenmedi; canlıya hiçbir şey çıkmadı.
+- Durum: açık / devam ediyor: `merkez/` (kapı, model geçidi, panel) ve `mimari/MERKEZ-PROTOKOLU.md` henüz gönderilmedi; panel incelemesi, yerelde uçtan uca çalıştırma ve Cloudflare denemesi sırada. Ediz için not: `codex/veri-girisi-pilot` dalındaki `operasyon/` çekirdeğin şu adlarını kullanıyor: `Cekirdek`, `Ayar`, `AracTanimi`, `Recete`, `model._post`, `model._girdi_coz`; hepsi aynı imzayla yerinde, değişiklikler yalnız ekleme.
+
 ## 2026-12-09 · [Alaz] araç sözleşmesi + Ediz'in ikinci kaydındaki şartlar (`33a9788`)
 - Dosyalar: `mimari/ARAC-SOZLESMESI.md` (yeni), `mimari/MIMARI.md` (taslak 3, bölüm 19), `cekirdek/kaos_cekirdek/` (`araclar.py`, `dongu.py`, `recete.py`, `kapi.py`, `cekirdek.py`, `depo.py`, `ayar.py`, `mesajlar.py`), `cekirdek/tests/test_saha.py` (yeni), `cekirdek/README.md`
 - Ne:
