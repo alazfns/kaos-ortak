@@ -10,6 +10,7 @@ bir görev firmayı değiştirmiş olsa bile kayıt yanlış firmaya düşmez.
 """
 from __future__ import annotations
 
+import re
 import contextvars
 import json
 import threading
@@ -79,6 +80,29 @@ class MasaustuYok(AracHatasi):
 class SahiplikKaybi(Exception):
     """Bu işçinin görev ya da kaynak kilidi artık başkasında. AracHatasi DEĞİL: işçi görevi hemen bırakır,
     hiçbir şey yazmaz, durumu değiştirmez."""
+
+
+def sema_uydur(sema: dict, deger):
+    """Modelin metin olarak yolladığı sayı ve mantık değerlerini şemadaki türe çevirir ("5" -> 5).
+    Yalnız kayıpsız ve tek anlamlı çevrimler yapılır; çevrilemeyen değer olduğu gibi kalır ve
+    `sema_hatasi` onu reddeder. Bazı modeller (Workers AI'daki Llama) araç girdisinde tam sayıyı
+    metin olarak verir; çevrilmezse aynı çağrıyı yineleyip işi "takıldı"ya düşürür."""
+    t = sema.get("type")
+    if isinstance(deger, str):
+        m = deger.strip()
+        if t == "integer" and re.fullmatch(r"-?\d{1,15}", m):
+            return int(m)
+        if t == "number" and re.fullmatch(r"-?\d{1,15}(\.\d{1,10})?", m):
+            return float(m) if "." in m else int(m)
+        if t == "boolean" and m in ("true", "false"):
+            return m == "true"
+        return deger
+    if isinstance(deger, dict) and isinstance(sema.get("properties"), dict):
+        return {k: (sema_uydur(sema["properties"][k], v) if k in sema["properties"] and v is not None else v)
+                for k, v in deger.items()}
+    if isinstance(deger, list) and isinstance(sema.get("items"), dict):
+        return [sema_uydur(sema["items"], v) for v in deger]
+    return deger
 
 
 def sema_hatasi(sema: dict, deger, yol: str = "") -> str | None:

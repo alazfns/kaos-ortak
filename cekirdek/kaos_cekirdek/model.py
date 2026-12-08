@@ -111,7 +111,8 @@ class ModelKatmani:
 def _post(url: str, govde: dict, basliklar: dict, zaman_asimi: float) -> dict:
     veri = json.dumps(govde).encode("utf-8")
     req = urllib.request.Request(url, data=veri, method="POST",
-                                 headers={"Content-Type": "application/json", **basliklar})
+                                 # İstemci adı şart: Cloudflare, Python'un varsayılan adını 403 (hata 1010) ile reddeder.
+                                 headers={"Content-Type": "application/json", "User-Agent": "kaos-cekirdek/1", **basliklar})
     try:
         with urllib.request.urlopen(req, timeout=zaman_asimi) as r:
             return json.loads(r.read().decode("utf-8"))

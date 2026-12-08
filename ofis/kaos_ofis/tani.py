@@ -27,7 +27,9 @@ def _satir(ad: str, hal: str, aciklama: str, deger=None) -> dict:
 
 def _http(url: str, basliklar: dict | None = None, zaman_asimi: float = 8.0) -> int | None:
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=basliklar or {}), timeout=zaman_asimi) as r:
+        # İstemci adı şart: Cloudflare, Python'un varsayılan adını 403 (hata 1010) ile reddeder.
+        istek = urllib.request.Request(url, headers={"User-Agent": "kaos-ofis/1", **(basliklar or {})})
+        with urllib.request.urlopen(istek, timeout=zaman_asimi) as r:
             return r.status
     except urllib.error.HTTPError as e:
         return e.code

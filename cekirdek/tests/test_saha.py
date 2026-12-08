@@ -17,7 +17,7 @@ from test_degerlendirme import ubl
 from kaos_cekirdek import (Ayar, AracKaydi, AracTanimi, BaskaSurecCalisiyor, Cekirdek, Kaynak, MasaustuYok,
                            ModelKatmani, SahteModel, Suruyor, TeslimBelirsiz)
 from kaos_cekirdek import depo as D
-from kaos_cekirdek.araclar import SahiplikKaybi, sema_hatasi
+from kaos_cekirdek.araclar import SahiplikKaybi, sema_hatasi, sema_uydur
 from kaos_cekirdek.model import KOTA, Cevap, ModelHatasi, cagri
 from kaos_cekirdek.recete import efatura_recetesi, satir_kosulu
 from kaos_cekirdek.standart import standart_araclar
@@ -393,6 +393,19 @@ class KaliciDurumTestleri(unittest.TestCase):
         self.assertEqual(c.depo.q1("SELECT COUNT(*) c FROM side_effects")["c"], 0)
         self.assertIsNone(sema_hatasi(FIS_SEMA, {"belge_no": "A", "tutar": 5, "hesap": "770"}))
         self.assertIn("sayı", sema_hatasi(FIS_SEMA, {"belge_no": "A", "tutar": True, "hesap": "770"}))
+
+    def test_metin_olarak_gelen_sayi_semaya_uydurulur(self):
+        # Workers AI'daki model tam sayıyı metin yolluyor ("5"); kayıpsız çevrim yapılır, belirsiz olan çevrilmez.
+        sema = {"type": "object", "properties": {"sinif": {"type": "integer"}, "tutar": {"type": "number"},
+                                                 "acik": {"type": "boolean"}, "ad": {"type": "string"},
+                                                 "liste": {"type": "array", "items": {"type": "integer"}}}}
+        g = sema_uydur(sema, {"sinif": "5", "tutar": "12.50", "acik": "true", "ad": "770", "liste": ["1", 2]})
+        self.assertEqual(g, {"sinif": 5, "tutar": 12.5, "acik": True, "ad": "770", "liste": [1, 2]})
+        self.assertIsNone(sema_hatasi(sema, g))
+        for bozuk in ("beş", "5.0", "1e3", "", "5 TL"):
+            self.assertEqual(sema_uydur(sema, {"sinif": bozuk}), {"sinif": bozuk})
+            self.assertIn("tam sayı", sema_hatasi(sema, sema_uydur(sema, {"sinif": bozuk})))
+        self.assertEqual(sema_uydur(sema, {"tutar": "1.234,50"}), {"tutar": "1.234,50"})
 
     def test_yetkilide_sinifi_cevapsiz_verilemez(self):
         m = SahteModel([Cevap(cagrilar=[cagri("kalem_ekle", kalem="f1", baslik="Fatura", tur="yazma"),

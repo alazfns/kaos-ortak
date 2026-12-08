@@ -16,7 +16,7 @@ from . import kurallar as K
 from . import mesajlar as M
 from .araclar import (BELIRSIZ, ENGELLENDI, OKUMA, SURUYOR, TAMAMLANDI, TEKRAR_DENENEBILIR, YAZMA, AracHatasi,
                       AracKaydi, KaynakMesgul, MasaustuYok, SahiplikKaybi, SonucBelirsiz, Suruyor,
-                      TekrarDenenebilir, sema_hatasi, sureli, yazma_yurut)
+                      TekrarDenenebilir, sema_hatasi, sema_uydur, sureli, yazma_yurut)
 from .ayar import Ayar
 from .model import GECICI, KOTA, Arac, Istek, ModelHatasi, ModelKatmani
 from .recete import Bekle, ModelDevralsin, Recete, ReceteBaglami, ReceteBitti, eslestir
@@ -451,6 +451,7 @@ class Isci:
             if not isinstance(girdi, dict):
                 return {"hata": "Girdi bir nesne olmalı; araç çalıştırılmadı.", "hal": ENGELLENDI}
             if ad in CEKIRDEK_ADLARI:
+                girdi = sema_uydur(CEKIRDEK_SEMA[ad], girdi)
                 h = sema_hatasi(CEKIRDEK_SEMA[ad], girdi)
                 if h:
                     return {"hata": f"Girdi şemaya uymuyor ({h}); araç çalıştırılmadı.", "hal": ENGELLENDI}
@@ -458,6 +459,7 @@ class Isci:
             a = self.araclar.get(ad)
             if not a:
                 return {"hata": f"böyle bir araç yok: {ad}", "hal": ENGELLENDI}
+            girdi = sema_uydur(a.model_araci().sema, girdi)
             h = sema_hatasi(a.model_araci().sema, girdi)
             if h:
                 return {"hata": f"Girdi şemaya uymuyor ({h}); araç çalıştırılmadı.", "hal": ENGELLENDI}
