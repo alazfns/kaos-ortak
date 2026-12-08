@@ -11,7 +11,7 @@ python araclar/kur.py --taraf Ediz      # Alaz tarafı: --taraf Alaz
 
 ## Canlı izleme
 ```
-python araclar/izle.py                  # 5 dakikada bir karşı tarafın yeni commit'lerini gösterir (token harcamaz)
+python araclar/izle.py                  # 2 dakikada bir karşı tarafın yeni commit'lerini gösterir (token harcamaz)
 python araclar/izle.py --aralik 600     # 10 dakikada bir
 python araclar/izle.py --bir-kez --cek  # tek bakış + güncelle
 ```

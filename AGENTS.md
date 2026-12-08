@@ -55,6 +55,6 @@ Hangi taraf için çalıştığını bilmiyorsan sor. Tahmin etme.
 - Proje klasörleri (ör. `kaos-gate/`, `panel/`, `adaptor/`) ihtiyaç oldukça eklenir. Her klasörün kısa bir `README.md`'si olur.
 
 ## Canlı izleme
-- Arka planda sürekli: `python araclar/izle.py` (varsayılan 5 dakikada bir bakar, `--aralik 600` ile değişir). Model değil, düz Python betiği: token harcamaz, yalnız açıp çalıştırdığın terminalde çalışır. Kimse başlatmazsa hiçbir şey otomatik yoklamaz.
+- Arka planda sürekli: `python araclar/izle.py` (varsayılan 2 dakikada bir bakar, `--aralik 600` ile değişir). Model değil, düz Python betiği: token harcamaz, yalnız açıp çalıştırdığın terminalde çalışır. Kimse başlatmazsa hiçbir şey otomatik yoklamaz.
   Yeni commit gelince kimin attığını, mesajını, değişen dosyaları ve ilgili günlük kaydını yazar.
 - Tek sefer: `python araclar/izle.py --bir-kez`. Çekip güncellemek için `--cek` ekle.
