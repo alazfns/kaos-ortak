@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 20:10 · [Alaz] panel: parola alanı her zaman görünür
+- Dosyalar: `merkez/panel/public/app.js`
+- Ne: Yönetici parolası sunucuda tanımlı değilken ayrı "ayarlanmadı" ekranı yerine normal giriş formu gösteriliyor, açıklamada uyarı var.
+- Neden: Alaz canlıda parola alanını göremedi, "giriş yeri yapılmamış" sandı.
+- Doğrulama: e2e 161/161; canlıya alındı (9b7f7f80), canlı app.js yeni metni içeriyor. Tarayıcıda görülmedi.
+- Durum: bitti.
+
 ## 2026-12-09 19:50 · [Alaz] panel: 30 günlük kod süresi okunur gösteriliyor
 - Dosyalar: `merkez/panel/public/ui.js`
 - Ne: Kalan süre 1 saatten uzunsa "29 gün 23 sa" / "5 sa 12 dk", son saatte dakika:saniye. Önceden "43199:59" görünüyordu (30 güne çıkınca ortaya çıktı).

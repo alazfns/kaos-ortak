@@ -54,7 +54,6 @@ async function benYukle() {
 function yonlendir() {
   if (!ben) return;
   ustCiz();
-  if (!ben.kurulu && !ben.giris) return parolaAyarsizEkrani();
   if (!ben.giris) return girisEkrani();
   const m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(kullanim|cihaz))?$/.exec(location.hash);
   if (m) {
@@ -106,14 +105,6 @@ function formEkrani({baslik, aciklama, alanlar, dugme, gonder}) {
       form));
 }
 
-function parolaAyarsizEkrani() {
-  goster(h('section', {class: 'giris-sayfa'},
-    h('div', {class: 'giris-kart'},
-      h('div', {class: 'giris-marka'}, ik('marka', 'marka-buyuk'), h('div', {}, h('div', {class: 'kucuk-baslik', text: 'KAOS Dijital Personel'}), h('h1', {text: 'Yönetici girişi'}))),
-      h('p', {class: 'soluk', text: 'Yönetici parolası henüz ayarlanmadı. Merkezi yayınlayan kişi parolayı Cloudflare sırrı olarak girer (YONETICI_PAROLASI, en az 12 karakter).'}))),
-    {baslik: 'Yönetici girişi'});
-}
-
 // DENK yönetici ekranı gibi: kullanıcı adı yok, tek alan "Yönetici parolası".
 function girisEkrani() {
   const parola = h('input', {id: 'parola', name: 'parola', type: 'password', autocomplete: 'current-password', required: true});
@@ -125,7 +116,9 @@ function girisEkrani() {
   }}});
   goster(formEkrani({
     baslik: 'Yönetici girişi',
-    aciklama: 'KAOS merkezine giriş yap. Uzak ofislerdeki dijital personeli ve harcamaları buradan yönetirsin.',
+    aciklama: ben?.kurulu === false
+      ? 'Yönetici parolası sunucuda henüz tanımlı değil; tanımlanana kadar giriş açılmaz.'
+      : 'KAOS merkezine giriş yap. Uzak ofislerdeki dijital personeli ve harcamaları buradan yönetirsin.',
     alanlar: [
       alan('parola', 'Yönetici parolası', h('div', {class: 'parola-alan'}, parola, goster_)),
     ],
