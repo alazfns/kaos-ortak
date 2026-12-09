@@ -2,6 +2,15 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 05:02 · [Alaz] panel: tek ofis hesabı kendi ofisinde tam yetkili; Ediz'in hesabı Ediz Deneme'ye bağlandı
+- Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/app.js`, `merkez/panel/public/ofis.js`, `merkez/panel/test/e2e.mjs`
+- Ne: ofise bağlı hesap artık kendi ofisinde ortakla aynı şeyi yapar (eşleştirme kodu, cihaz iptali, askı, davet). Tek sınır: başka ofisleri görmez,
+  yeni ofis açamaz, açtığı davet de kendi ofisine bağlı olur. Rozet "Tek ofis". Arayüzsüz `POST /api/yonetim/rol` ({kullanici, ofis} ya da boş gövdeyle liste; son ortak bağlanamaz).
+  Canlıda `ediz` hesabı Ediz Deneme ofisine bağlandı (Alaz'ın isteği; geri almak: aynı yol, `ofis: null`).
+- Neden: Alaz, Ediz'in panelde diğer ofisleri görmemesini ama kendi ofisinde yönetici gibi çalışmasını istedi.
+- Doğrulama: e2e 160/160, tsc temiz. Canlıda rol listesi ve bağlama 200 döndü. Ediz'in kendi ekranında denenmedi.
+- Durum: bitti.
+
 ## 2026-12-09 04:54 · [Alaz] panel: müşteri hesabı (yalnız kendi ofisi)
 - Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/app.js`, `merkez/panel/public/ofis.js`, `merkez/panel/test/e2e.mjs`
 - Ne: hesapların iki rolü var. Ortak (ofis boş): bütün ofisler ve yönetim. Müşteri (davet bir ofise bağlıysa): yalnız o ofis;

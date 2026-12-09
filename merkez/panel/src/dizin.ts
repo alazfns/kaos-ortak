@@ -207,8 +207,9 @@ export class Dizin extends DurableObject<Env> {
     // oturumOzeti null: panel sırrıyla imzalı yönetim isteği (index.ts doğrular); hesap açılmadan da davet üretilebilir.
     const o = oturumOzeti ? this.oturumBul(oturumOzeti) : {sahip: 'yonetim', ofis: null};
     if (!o) return {durum: 401, hata: 'oturum'};
-    if (o.ofis) return {durum: 403, hata: 'yetki'};
-    // ofis verilirse müşteri daveti: açılan hesap yalnız o ofisi görür.
+    // Ofise bağlı hesabın daveti de kendi ofisine bağlı olur (ortak hesabı açtıramaz).
+    if (o.ofis) ofis = o.ofis;
+    // ofis verilirse ofise bağlı davet: açılan hesap yalnız o ofisi görür.
     if (ofis !== null && ofis !== undefined && ofis !== '') {
       if (typeof ofis !== 'string' || !this.sql.exec('SELECT 1 FROM ofisler WHERE id = ?', ofis).toArray().length) return {durum: 400, hata: 'ofis'};
     } else ofis = null;
@@ -311,6 +312,25 @@ export class Dizin extends DurableObject<Env> {
     };
   }
 
+  /** Yönetim yolu: hesabın rolü. ofis uuid = müşteri (yalnız o ofis), null = ortak. Son ortak müşteri yapılamaz. */
+  async rolDegistir(kullanici: unknown, ofis: unknown): Promise<Sonuc> {
+    const liste = () => this.sql.exec<{kullanici: string; ofis: string | null}>('SELECT kullanici, ofis FROM sahipler ORDER BY olusturma').toArray()
+      .map(r => ({kullanici: r.kullanici, rol: r.ofis ? 'musteri' : 'ortak', ofis: r.ofis ?? null}));
+    if (kullanici === undefined || kullanici === null || kullanici === '') return {durum: 200, veri: {hesaplar: liste()}};
+    const k = typeof kullanici === 'string' ? kullanici.trim().toLowerCase() : '';
+    const s = this.sql.exec<{id: string; ofis: string | null}>('SELECT id, ofis FROM sahipler WHERE kullanici = ?', k).toArray()[0];
+    if (!s) return {durum: 404, hata: 'kullanici'};
+    let yeni: string | null = null;
+    if (ofis !== null && ofis !== undefined && ofis !== '') {
+      if (typeof ofis !== 'string' || !this.sql.exec('SELECT 1 FROM ofisler WHERE id = ?', ofis).toArray().length) return {durum: 400, hata: 'ofis'};
+      yeni = ofis;
+      const ortak = this.sql.exec<{n: number}>('SELECT COUNT(*) AS n FROM sahipler WHERE ofis IS NULL AND id != ?', s.id).one().n;
+      if (!ortak) return {durum: 409, hata: 'son_ortak'};
+    }
+    this.sql.exec('UPDATE sahipler SET ofis = ? WHERE id = ?', yeni, s.id);
+    return {durum: 200, veri: {kullanici: k, rol: yeni ? 'musteri' : 'ortak', ofis: yeni}};
+  }
+
   /** Yönetim yolu: ofisin muhasebe programı etiketini değiştirir (dizin + ofis nesnesi). Botun yeteneğini değiştirmez. */
   async programDegistir(ofis: unknown, program: unknown): Promise<Sonuc> {
     if (typeof ofis !== 'string' || !/^[0-9a-f-]{36}$/.test(ofis)) return {durum: 400, hata: 'ofis'};
@@ -344,7 +364,7 @@ export class Dizin extends DurableObject<Env> {
   async kodYenile(ozet: string, ofis: string, panelUrl: string, sure: unknown): Promise<Sonuc> {
     const ben = this.oturumBul(ozet);
     if (!ben) return {durum: 401, hata: 'oturum'};
-    if (ben.ofis) return {durum: 403, hata: 'yetki'};
+    if (ben.ofis && ben.ofis !== ofis) return {durum: 404};
     if (!this.sql.exec('SELECT 1 FROM ofisler WHERE id = ?', ofis).toArray().length) return {durum: 404};
     return {durum: 200, veri: await this.kodYaz(ofis, panelUrl, sure)};
   }

@@ -205,7 +205,7 @@ function durumDenetimi(req: Request, env: Env, url: URL): Response | null {
 }
 
 type Rota =
-  | {ad: 'ben' | 'kurulum' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'davet' | 'davetKabul' | 'davetYonetim' | 'programYonetim'}
+  | {ad: 'ben' | 'kurulum' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'davet' | 'davetKabul' | 'davetYonetim' | 'programYonetim' | 'rolYonetim'}
   | {ad: 'ofis' | 'kod' | 'iptal' | 'aski' | 'bilet' | 'komut' | 'gorevler' | 'mesajlar' | 'kullanim'; ofis: string}
   | {ad: 'gorev'; ofis: string; gorev: string};
 
@@ -220,6 +220,7 @@ function rotaBul(yontem: string, yol: string): Rota | null {
   if (yol === '/api/davet-kabul') return P ? {ad: 'davetKabul'} : null;
   if (yol === '/api/yonetim/davet') return P ? {ad: 'davetYonetim'} : null;
   if (yol === '/api/yonetim/program') return P ? {ad: 'programYonetim'} : null;
+  if (yol === '/api/yonetim/rol') return P ? {ad: 'rolYonetim'} : null;
   if (yol === '/api/ofisler') return G ? {ad: 'ofisler'} : P ? {ad: 'ofisAc'} : null;
   const m = /^\/api\/ofisler\/([0-9a-f-]{36})(?:\/([a-z-]+)(?:\/([A-Za-z0-9._:-]{1,64}))?)?$/.exec(yol);
   if (!m || !UUID_RE.test(m[1])) return null;
@@ -295,6 +296,14 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
       if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
       return sonucCevabi(await d.programDegistir(g.ofis, g.program));
     }
+    case 'rolYonetim': {
+      // Arayüzsüz: hesabın rolünü değiştirir. {kullanici, ofis: uuid} = müşteri, {kullanici, ofis: null} = ortak; kullanici yoksa liste.
+      const [z, imza] = (req.headers.get('X-KAOS-Yonetim') ?? '').split('.');
+      const zaman = Number(z);
+      const beklenen = await hmacHex(env.PANEL_SECRET!, `admin:${z}.rol`);
+      if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
+      return sonucCevabi(await d.rolDegistir(g.kullanici, g.ofis));
+    }
     case 'cikis':
       if (ozet) await d.cikis(ozet);
       return json({tamam: true}, 200, {'Set-Cookie': cerezYaz(env, url, '', 0)});
@@ -314,8 +323,7 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
   const o = await d.oturum(ozet, rota.ofis);
   if (!o) return hata(401, 'oturum');
   if (!o.ofis) return bos();
-  // Müşteri hesabı kendi ofisini izler, sohbet eder, personeli durdurup başlatır; cihaz ve askı yönetimi ortakta kalır.
-  if (o.musteri && (rota.ad === 'iptal' || rota.ad === 'aski')) return hata(403, 'yetki');
+  // Ofise bağlı hesap kendi ofisinde ortakla aynı yetkiye sahip; yalnız başka ofisleri görmez (oturum() bunu süzer).
   const ofis = ofisNesnesi(env, rota.ofis);
   const q = url.searchParams;
   const sonuc = (v: JsonNesne | null) => (v ? json(v) : bos());

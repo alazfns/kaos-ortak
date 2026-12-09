@@ -25,7 +25,7 @@ function ustCiz() {
     ben?.giris
       ? h('div', {class: 'kullanici'},
           h('span', {class: 'kullanici-ad'}, ik('anahtar'), h('span', {text: ben.kullanici})),
-          ben.rol === 'musteri' ? rozet('Müşteri', 'notr') : null,
+          ben.rol === 'musteri' ? rozet('Tek ofis', 'notr') : null,
           h('button', {type: 'button', class: 'dugme metin-dugme', on: {click: cikis}}, ik('cikis'), 'Çıkış'))
       : '',
   );

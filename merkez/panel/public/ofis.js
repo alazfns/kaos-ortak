@@ -1240,7 +1240,7 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
         : bosDurum('anahtar', 'Bu ofiste eşleşmiş cihaz yok', 'Eşleştirme kodu üretip ofis bilgisayarında kurulum komutunu çalıştırın.'),
       d.esleme_bitis ? h('p', {class: 'bilgi-satir'}, ik('saat'),
         h('span', {}, 'Bekleyen bir eşleştirme kodu var, kalan süre ', kalanSure(d.esleme_bitis), '. Kod güvenlik için yalnız üretildiğinde gösterilir.')) : null,
-      musteri ? h('p', {class: 'soluk kucuk', text: 'Cihaz eşleştirme, iptal ve askı işlemlerini hizmet sağlayıcınız yapar.'}) : h('div', {class: 'dugme-grup'},
+      h('div', {class: 'dugme-grup'},
         h('button', {type: 'button', class: 'dugme birincil', dataset: {odak: 'kod'}, on: {click: yeniKod}}, ik('anahtar'), c ? 'Yeniden eşleştir' : 'Eşleştirme kodu üret'),
         c && !iptalEdildi ? h('button', {type: 'button', class: 'dugme tehlike-cizgi', dataset: {odak: 'iptal'}, on: {click: cihazIptal}}, ik('engel'), 'Cihazı iptal et') : null,
         h('button', {type: 'button', class: `dugme ${d.ofis.askida ? 'ikincil' : 'tehlike-cizgi'}`, dataset: {odak: 'aski'}, on: {click: askiDegistir}}, ik(d.ofis.askida ? 'oynat' : 'beklet'), d.ofis.askida ? 'Askıdan çıkar' : 'Ofisi askıya al')),
