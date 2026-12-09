@@ -155,10 +155,12 @@ def main() -> int:
 
         baslik("Kurulum (KUR.cmd)")
         t0 = time.time()
-        cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", kod, *ek)
-        cikti = cikti.replace(kod, "****")
+        # Kod, sahada elle yazılacağı gibi verilir: küçük harf, 0 yerine o, 1 yerine l. Kurulum bunu panel gibi düzeltmeli.
+        yazilan = kod.lower().replace("0", "o").replace("1", "l")
+        cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", yazilan, *ek)
+        cikti = cikti.replace(kod, "****").replace(yazilan, "****")
         print("".join("    " + s + "\n" for s in cikti.splitlines() if s.strip()), end="", flush=True)
-        kuruldu = ok(f"kurulum bitti ({int(time.time() - t0)} sn), çıkış kodu 0", cikis == 0, cikti)
+        kuruldu = ok(f"elle yazılmış gibi verilen kodla (küçük harf, o ve l) kurulum bitti ({int(time.time() - t0)} sn), çıkış kodu 0", cikis == 0, cikti)
         if a.sakla and os.path.isdir(os.path.join(kok, "kurulum")):
             os.makedirs(a.sakla, exist_ok=True)
             for d in os.listdir(os.path.join(kok, "kurulum")):

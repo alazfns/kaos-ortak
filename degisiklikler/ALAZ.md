@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 23:50 · [Alaz] kurulum: kod girişi panelle aynı hoşgörüde (O/0, I/L/1, Türkçe Windows)
+- Dosyalar: `kurulum/paket/kurulum.ps1`, `kurulum/deneme/uctan_uca.py`
+- Ne: Alaz ilk saha denemesinde "kurulum kodu yanlış" hatası aldı. Kurulumun kod denetimi panelden katıydı: panel O'yu 0, I ve L'yi 1 sayarken kurulum bu kodları biçim hatası diye reddediyordu; ayrıca Türkçe Windows'ta büyük/küçük harf duyarsız eşleme "I" harfini harf saymıyordu. Kurulum artık panelle aynı düzeltmeyi yapıyor (harf duyarlı eşleme, İ dahil). Deneme betiği kodu elle yazılmış gibi (küçük harf, 0 yerine o, 1 yerine l) veriyor.
+- Neden: Kod sahada elle yazılıyor; panelin kabul edeceği kodu kurulum reddetmemeli.
+- Doğrulama: örnek girdilerle düzeltme denendi (tr-TR Windows); `uctan_uca.py` yerelde 23/23 (elle yazılmış gibi verilen kodla bağlandı). Alaz'ın aldığı hatanın sebebi bu mu, kesin değil: o bilgisayarın günlüğü görülmedi.
+- Durum: açık / devam ediyor
+
 ## 2026-12-09 23:25 · [Alaz] kurulum: temiz Windows'ta geçti, paket canlı panelde, Ediz'e haber
 - Dosyalar: `mimari/EDIZE-KURULUM-2026-12-09.md` (yeni), `mimari/ekran-2026-12-09/30..33`, `AGENTS.md` (haber satırı), `kurulum/README.md`
 - Ne: Temiz Windows denemesi geçti; ardından Alaz'ın isteğiyle ("panelin içine kurulum paketini de ekle") paket `82b0d4c` kaynağından yeniden üretilip kaos-panel yayınlandı (sürüm `decd49ab`): panelde tetikçi bölümü ve "Kurulum paketi" kutusu canlıda. Ediz için devir belgesi yazıldı ve haber satırı eklendi.

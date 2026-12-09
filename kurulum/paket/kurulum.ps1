@@ -179,8 +179,11 @@ function Yazilabilir([string]$klasor) {
 }
 
 function Kod-Duzelt([string]$k) {
-  $t = (($k.ToUpperInvariant()) -replace '[^0-9A-Z]', '')
-  if ($t -notmatch $KOD_RE) { return $null }
+  # Panelle aynı hoşgörü (merkez/panel/src/ortak.ts kodNormal): kodda O, I, L harfi yoktur; yazılmışsa 0 ve 1 kastedilmiştir.
+  $t = $k.ToUpperInvariant().Replace([string][char]0x130, 'I')
+  # -creplace: büyük/küçük harf duyarsız eşleme Türkçe Windows'ta "I" harfini harf saymaz (I'nın küçüğü ı olduğu için).
+  $t = ((($t -creplace '[^0-9A-Z]', '') -creplace '[IL]', '1') -creplace 'O', '0')
+  if ($t -cnotmatch $KOD_RE) { return $null }
   return ($t.Substring(0, 4) + '-' + $t.Substring(4, 4) + '-' + $t.Substring(8, 4))
 }
 
@@ -750,7 +753,7 @@ $dugme.Add_Click({
   $girilen = $kodKutu.Text.Trim()
   if ($girilen) {
     $D.Kod = Kod-Duzelt $girilen
-    if (-not $D.Kod) { [void][Windows.Forms.MessageBox]::Show($form, 'Kurulum kodu 12 karakterdir ve XXXX-XXXX-XXXX biçimindedir. Kodu panelden kopyalayıp yeniden girin.', $URUN, 'OK', 'Warning'); $kodKutu.Focus(); return }
+    if (-not $D.Kod) { [void][Windows.Forms.MessageBox]::Show($form, 'Kurulum kodu 12 karakter olmalı (XXXX-XXXX-XXXX). Eksik ya da fazla karakter var; kodu panelden kopyalayıp yapıştırın.', $URUN, 'OK', 'Warning'); $kodKutu.Focus(); return }
   } elseif (-not $D.Bagliydi) {
     [void][Windows.Forms.MessageBox]::Show($form, 'Kurulum kodunu girin. Kod, panelde ofisin sayfasındaki Cihaz bölümünden alınır.', $URUN, 'OK', 'Warning'); $kodKutu.Focus(); return
   }
