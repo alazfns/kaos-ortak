@@ -381,7 +381,7 @@ export class Dizin extends DurableObject<Env> {
     this.sql.exec('DELETE FROM esleme WHERE ofis = ? OR bitis < ?', ofis, simdi() - 86400);
     this.sql.exec('INSERT INTO esleme (ozet, ofis, bitis) VALUES (?, ?, ?)', ozet, ofis, bitis);
     const goster = kodGoster(kod);
-    return {kod: goster, bitis, sure: sn, komut: kurulumKomutu(panelUrl, goster)};
+    return {kod: goster, bitis, sure: sn, komut: kurulumKomutu(panelUrl, goster), indir: `${panelUrl}/kur/${goster}`};
   }
 
   /** Cihaz eşleştirme. Yanlış, süresi geçmiş ve kullanılmış kodun hepsi aynı 404'tür. */

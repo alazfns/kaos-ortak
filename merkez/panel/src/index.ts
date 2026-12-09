@@ -22,6 +22,7 @@ import {
 } from './ortak';
 import {type Dizin, OTURUM_MUTLAK_SN, type Sonuc} from './dizin';
 import {KOMUTLAR, type OfisKayit} from './ofis';
+import {kurulumDosyasi} from './kurulum-dosyasi';
 
 export {Dizin} from './dizin';
 export {OfisKayit} from './ofis';
@@ -104,6 +105,16 @@ async function yonlendir(req: Request, env: Env, url: URL): Promise<Response> {
   if (yol === '/' || yol === '/index.html') {
     if (yontem !== 'GET' && yontem !== 'HEAD') return bos();
     return env.ASSETS.fetch(new Request(new URL('/', url), {method: yontem}));
+  }
+  const kur = /^\/kur\/([A-Za-z0-9-]{14})$/.exec(yol);
+  if (kur) {
+    // Çift tıklanan kurulum dosyası: kod ve panel adresi gömülü. Kod tek kullanımlık ve 1 saatlik; geçerliliği eşlemede denetlenir.
+    if (yontem !== 'GET' && yontem !== 'HEAD') return bos();
+    const dosya = kurulumDosyasi(panelKoken(env, url), kur[1]);
+    if (!dosya) return bos();
+    return new Response(yontem === 'HEAD' ? null : dosya, {
+      headers: {'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="KAOS-Kurulum.cmd"'},
+    });
   }
   if (!yol.startsWith('/api/')) return bos();
   if (!env.PANEL_SECRET || env.PANEL_SECRET.length < 32) return hata(503, 'yapilandirma');

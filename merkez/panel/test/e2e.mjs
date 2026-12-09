@@ -342,6 +342,16 @@ try {
   // Bayrak adı ofis komut satırıyla aynı olmalı (ofis/kaos_ofis/__main__.py: esle --panel … --kod …).
   ok('kurulum komutu tek satır: indirir, eşler, başlatır', ofisA.veri.esleme.komut.includes(`python -m kaos_ofis esle --panel ${ORIGIN} --kod ${ofisA.veri.esleme.kod}`) && ofisA.veri.esleme.komut.includes('Invoke-WebRequest') && ofisA.veri.esleme.komut.includes('kaos_ofis calistir') && ofisA.veri.esleme.komut.includes('"$d/kaos-ortak-main/ofis"') && !/[\r\n]/.test(ofisA.veri.esleme.komut), ofisA.veri.esleme.komut);
   ok('kod 1 saat geçerli', Math.abs(ofisA.veri.esleme.bitis - simdi() - 3600) < 5);
+  {
+    const ind = ofisA.veri.esleme.indir;
+    ok('eşleştirmede kurulum dosyası bağlantısı var', ind === `${ORIGIN}/kur/${ofisA.veri.esleme.kod}`, ind);
+    const r = await fetch(TABAN + new URL(ind).pathname);
+    const t = await r.text();
+    ok('kurulum dosyası iner (.cmd, ek olarak)', r.status === 200 && /attachment; filename="KAOS-Kurulum\.cmd"/.test(r.headers.get('content-disposition') ?? ''));
+    ok('kurulum dosyasında kod ve panel gömülü, satırlar CRLF', t.includes(`$KOD = '${ofisA.veri.esleme.kod}'`) && t.includes(`$PANEL = '${ORIGIN}'`) && t.startsWith('@echo off\r\n') && !/[^\r]\n/.test(t));
+    ok('kurulum dosyası eşler ve açılışa ekler', t.includes('kaos_ofis esle --panel $PANEL --kod $KOD') && t.includes("GetFolderPath('Startup')") && t.includes('#PS-BASLA'));
+    ok('bozuk kodla kurulum dosyası gövdesiz 404', (await fetch(TABAN + '/kur/XXXX-XXXX-XXX!')).status === 404 && (await fetch(TABAN + '/kur/abc')).status === 404);
+  }
   const A = ofisA.veri.ofis.id;
   {
     const z = String(simdi());

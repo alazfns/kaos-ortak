@@ -45,12 +45,14 @@ export function gostergeler(o, t = simdi(), esik = CEVRIMICI_SN) {
 
 /** Eşleştirme kodu penceresi: kod, kalan süre, kopyalanabilir kurulum komutu. */
 export function eslemeGoster(esleme, ofisAd, {sonra} = {}) {
+  // Asıl yol: kodu gömülü kurulum dosyası. Bağlantı WhatsApp'tan ofise gönderilir; ofiste açılıp çift tıklanır.
+  const indirDugme = h('a', {class: 'dugme birincil', href: esleme.indir, download: 'KAOS-Kurulum.cmd'}, ik('asagi'), h('span', {class: 'etiket', text: 'Kurulum dosyasını indir'}));
+  const baglantiDugme = h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(esleme.indir, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Bağlantıyı kopyala'}));
   const komutKutusu = h('pre', {class: 'komut-satiri', tabindex: '0', 'aria-label': 'Kurulum komutu'}, h('code', {text: esleme.komut}));
-  const kopyaDugme = h('button', {type: 'button', class: 'dugme birincil', on: {click: e => kopyala(esleme.komut, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Komutu kopyala'}));
-  const kodDugme = h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(esleme.kod, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Yalnız kodu kopyala'}));
+  const kopyaDugme = h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(esleme.komut, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Komutu kopyala'}));
   const govde = h('div', {class: 'esleme'},
-    h('p', {class: 'soluk', text: `${ofisAd} için ofis bilgisayarında PowerShell'i açıp bu tek satırı yapıştırın. Kodu indirir, ofisi eşler ve servisi başlatır; pencere açık kaldıkça servis çalışır. Gereken tek şey Python 3.11+.`}),
-    komutKutusu,
+    h('p', {class: 'soluk', text: `${ofisAd} için: bağlantıyı ofisteki bilgisayara gönderin (WhatsApp yeterli). Orada bağlantı açılır, inen KAOS-Kurulum dosyasına çift tıklanır. Python yoksa kurar, programı indirir, ofisi bağlar ve bilgisayar her açıldığında kendiliğinden başlar.`}),
+    h('div', {class: 'pencere-dugmeler'}, baglantiDugme, indirDugme),
     h('div', {class: 'esleme-kod-satiri'},
       h('div', {},
         h('div', {class: 'kucuk-baslik', text: 'Eşleştirme kodu'}),
@@ -62,13 +64,16 @@ export function eslemeGoster(esleme, ofisAd, {sonra} = {}) {
       ),
     ),
     h('ul', {class: 'bilgi-listesi'},
-      h('li', {text: 'Kod bir kez kullanılır ve 1 saat geçerlidir. Bu pencere kapanınca kod bir daha gösterilmez.'}),
-      h('li', {text: 'Yeni kod üretilirse bu kod geçersiz olur.'}),
-      h('li', {text: 'Bu kod WhatsApp QR kodu değildir.'}),
+      h('li', {text: 'Bağlantı ve kod bir kez kullanılır, 1 saat geçerlidir. Bu pencere kapanınca bir daha gösterilmez.'}),
+      h('li', {text: 'Tarayıcı ya da Windows "bu dosya zararlı olabilir / Windows bilgisayarınızı korudu" diyebilir: "Sakla" ve "Ek bilgi → Yine de çalıştır" seçilir.'}),
+      h('li', {text: 'Yeni kod üretilirse bu bağlantı geçersiz olur.'}),
     ),
-    h('div', {class: 'pencere-dugmeler'}, kodDugme, kopyaDugme),
+    h('details', {class: 'esleme-elle'},
+      h('summary', {text: 'Bilen biri için: PowerShell komutu'}),
+      komutKutusu,
+      h('div', {class: 'pencere-dugmeler'}, kopyaDugme)),
   );
-  const d = pencere('Eşleştirme kodu', govde, {genis: true});
+  const d = pencere('Ofisi bağla', govde, {genis: true});
   if (sonra) d.addEventListener('close', sonra);
   return d;
 }

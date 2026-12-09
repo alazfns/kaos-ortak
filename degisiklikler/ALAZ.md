@@ -2,6 +2,16 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 05:32 · [Alaz] panel: çift tıklık kurulum dosyası (/kur/<KOD>)
+- Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts` (yeni), `merkez/panel/src/index.ts`, `merkez/panel/src/dizin.ts`, `merkez/panel/public/durum.js`, `merkez/panel/test/e2e.mjs`
+- Ne: eşleştirme cevabına `indir` bağlantısı; `GET /kur/<KOD>` kodu ve panel adresi gömülü `KAOS-Kurulum.cmd` verir (cmd + PowerShell).
+  Dosya: Python 3.11+ yoksa kullanıcıya kurar (winget, yoksa python.org 3.12.8) → GitHub'dan kodu indirir → eşler → Başlangıç klasörüne
+  kısayol (açılışta kendiliğinden başlar) → servisi başlatır. Yönetici yetkisi istemez. Panelde pencere "Ofisi bağla": bağlantıyı kopyala / dosyayı indir; PowerShell komutu "bilen biri için" altında.
+- Neden: Alaz: hiçbir şey bilmeyen biri dosyayı alıp iki tıkta kurabilmeli.
+- Doğrulama: e2e 185/185, tsc temiz. Bu bilgisayarda geçici ProgramData + geçici Başlangıç klasörüyle iki koşu: yanlış kodla anlaşılır hata; yerel paneldeki gerçek kodla eşleşti,
+  Başlangıç kısayolu yazıldı, servis başladı ve panele kalp attı (sonra kapatıldı). Python kurma dalı denenmedi (bu bilgisayarda Python var). Canlıda /kur/ adresi dosyayı veriyor.
+- Durum: bitti. Bilinen: tarayıcı ve Windows SmartScreen .cmd için uyarı gösterir (imzasız dosya); "Sakla" + "Yine de çalıştır" gerekir. Kaldırma (uninstall) yok.
+
 ## 2026-12-09 05:24 · [Alaz] paket: aylık tavan, yalnız izle kipi, 12 vakalık ölçüm düzeneği (+ token tesisatı yayını)
 - Dosyalar: `merkez/model/src/index.ts`, `merkez/model/test/*`, `cekirdek/kaos_cekirdek/{ayar,araclar,dongu,cekirdek,mesajlar}.py`, `ofis/kaos_ofis/ayarlar.py`, `cekirdek/tests/test_yalniz_izle.py`, `cekirdek/tests/test_belirsiz_yazma.py`, `olcum/` (yeni)
 - Ne: model geçidinde ofis başına aylık belirteç tavanı (`AYLIK_TAVAN` ya da `/v1/yonetim/ofis`; tanımsızsa yok, aşınca 429 `aylik_tavan`).
