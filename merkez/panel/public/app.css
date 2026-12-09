@@ -207,6 +207,8 @@ textarea { resize: vertical; width: 100%; }
 .alan { display: grid; gap: 6px; }
 .alan label, .alan legend { font-weight: 600; font-size: .9rem; }
 .alan input { width: 100%; }
+.parola-alan { display: flex; gap: 8px; align-items: center; }
+.parola-alan input { flex: 1; min-width: 0; }
 .ipucu { font-size: .8rem; color: var(--metin-soluk); }
 .form-hata { padding: 10px 12px; border-radius: 10px; color: var(--ton-kotu); background: color-mix(in srgb, var(--ton-kotu) 8%, var(--yuzey)); border: 1px solid color-mix(in srgb, var(--ton-kotu) 30%, transparent); font-weight: 550; }
 fieldset.secim { border: 0; padding: 0; margin: 0; display: flex; gap: 10px; flex-wrap: wrap; }

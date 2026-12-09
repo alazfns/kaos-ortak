@@ -24,7 +24,7 @@ function ustCiz() {
   ustSag.replaceChildren(
     ben?.giris
       ? h('div', {class: 'kullanici'},
-          h('span', {class: 'kullanici-ad'}, ik('anahtar'), h('span', {text: ben.kullanici})),
+          h('span', {class: 'kullanici-ad'}, ik('anahtar'), h('span', {text: 'Yönetici'})),
           h('button', {type: 'button', class: 'dugme metin-dugme', on: {click: cikis}}, ik('cikis'), 'Çıkış'))
       : '',
   );
@@ -36,7 +36,7 @@ async function cikis() {
   } catch {
     /* çerez sunucuda silinemese de istemci giriş ekranına döner */
   }
-  ben = {...ben, giris: false, kullanici: null};
+  ben = {...ben, giris: false};
   location.hash = '#/';
   yonlendir();
 }
@@ -54,8 +54,8 @@ async function benYukle() {
 function yonlendir() {
   if (!ben) return;
   ustCiz();
-  if (!ben.kurulu && !ben.giris) return location.hash === '#/davet' ? davetEkrani() : kurulumEkrani();
-  if (!ben.giris) return location.hash === '#/davet' ? davetEkrani() : girisEkrani();
+  if (!ben.kurulu && !ben.giris) return parolaAyarsizEkrani();
+  if (!ben.giris) return girisEkrani();
   const m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(kullanim|cihaz))?$/.exec(location.hash);
   if (m) {
     if (ekran?.ofisId === m[1]) {
@@ -106,110 +106,53 @@ function formEkrani({baslik, aciklama, alanlar, dugme, gonder}) {
       form));
 }
 
-function kurulumEkrani() {
-  goster(formEkrani({
-    baslik: 'İlk kurulum',
-    aciklama: 'Merkez panelinde henüz sahip hesabı yok. Kurulum kodu, panel yayınlanırken sunucuya girilen tek kullanımlık koddur.',
-    alanlar: [
-      alan('kod', 'Kurulum kodu', h('input', {id: 'kod', name: 'kod', type: 'password', autocomplete: 'off', required: true, spellcheck: 'false'})),
-      alan('kullanici', 'Kullanıcı adı', h('input', {id: 'kullanici', name: 'kullanici', autocomplete: 'username', required: true, minlength: '3', maxlength: '40', spellcheck: 'false', autocapitalize: 'none', 'aria-describedby': 'kullanici-ipucu'}), 'Küçük harf, rakam, nokta, tire, alt çizgi; 3-40 karakter.'),
-      alan('parola', 'Parola', h('input', {id: 'parola', name: 'parola', type: 'password', autocomplete: 'new-password', required: true, minlength: '10', 'aria-describedby': 'parola-ipucu'}), 'En az 10 karakter.'),
-      alan('parola2', 'Parola (tekrar)', h('input', {id: 'parola2', name: 'parola2', type: 'password', autocomplete: 'new-password', required: true})),
-      h('p', {class: 'soluk'}, h('a', {href: '#/davet', text: 'Davet kodum var'})),
-    ],
-    dugme: 'Hesabı aç',
-    gonder: async f => {
-      const kullanici = String(f.get('kullanici') ?? '').trim().toLowerCase();
-      const parola = String(f.get('parola') ?? '');
-      if (!/^[a-z0-9._-]{3,40}$/.test(kullanici)) throw 'Kullanıcı adı 3-40 karakter olmalı: küçük harf, rakam, nokta, tire, alt çizgi.';
-      if (parola.length < 10) throw 'Parola en az 10 karakter olmalı.';
-      if (parola !== f.get('parola2')) throw 'Parolalar aynı değil.';
-      const r = await api('/kurulum', {yontem: 'POST', govde: {kod: String(f.get('kod') ?? ''), kullanici, parola}});
-      ben = {kurulu: true, giris: true, kullanici: r.kullanici, rol: r.rol ?? 'ortak', ofis: r.ofis ?? null};
-      location.hash = '#/';
-      yonlendir();
-      duyur('Hesap açıldı');
-    },
-  }), {baslik: 'İlk kurulum'});
+function parolaAyarsizEkrani() {
+  goster(h('section', {class: 'giris-sayfa'},
+    h('div', {class: 'giris-kart'},
+      h('div', {class: 'giris-marka'}, ik('marka', 'marka-buyuk'), h('div', {}, h('div', {class: 'kucuk-baslik', text: 'KAOS Dijital Personel'}), h('h1', {text: 'Yönetici girişi'}))),
+      h('p', {class: 'soluk', text: 'Yönetici parolası henüz ayarlanmadı. Merkezi yayınlayan kişi parolayı Cloudflare sırrı olarak girer (YONETICI_PAROLASI, en az 12 karakter).'}))),
+    {baslik: 'Yönetici girişi'});
 }
 
-function davetEkrani() {
-  goster(formEkrani({
-    baslik: 'Davetle hesap aç',
-    aciklama: 'Panel sahibinin verdiği tek kullanımlık davet koduyla kendi kullanıcı adınızı ve parolanızı belirleyin. Parolanızı kimse görmez.',
-    alanlar: [
-      alan('kod', 'Davet kodu', h('input', {id: 'kod', name: 'kod', autocomplete: 'off', required: true, spellcheck: 'false', autocapitalize: 'characters'})),
-      alan('kullanici', 'Kullanıcı adı', h('input', {id: 'kullanici', name: 'kullanici', autocomplete: 'username', required: true, minlength: '3', maxlength: '40', spellcheck: 'false', autocapitalize: 'none', 'aria-describedby': 'kullanici-ipucu'}), 'Küçük harf, rakam, nokta, tire, alt çizgi; 3-40 karakter.'),
-      alan('parola', 'Parola', h('input', {id: 'parola', name: 'parola', type: 'password', autocomplete: 'new-password', required: true, minlength: '10', 'aria-describedby': 'parola-ipucu'}), 'En az 10 karakter.'),
-      alan('parola2', 'Parola (tekrar)', h('input', {id: 'parola2', name: 'parola2', type: 'password', autocomplete: 'new-password', required: true})),
-      h('p', {class: 'soluk'}, h('a', {href: '#/', text: 'Hesabım var, girişe dön'})),
-    ],
-    dugme: 'Hesabı aç',
-    gonder: async f => {
-      const kullanici = String(f.get('kullanici') ?? '').trim().toLowerCase();
-      const parola = String(f.get('parola') ?? '');
-      if (!/^[a-z0-9._-]{3,40}$/.test(kullanici)) throw 'Kullanıcı adı 3-40 karakter olmalı: küçük harf, rakam, nokta, tire, alt çizgi.';
-      if (parola.length < 10) throw 'Parola en az 10 karakter olmalı.';
-      if (parola !== f.get('parola2')) throw 'Parolalar aynı değil.';
-      const r = await api('/davet-kabul', {yontem: 'POST', govde: {kod: String(f.get('kod') ?? ''), kullanici, parola}});
-      ben = {kurulu: true, giris: true, kullanici: r.kullanici, rol: r.rol ?? 'ortak', ofis: r.ofis ?? null};
-      location.hash = '#/';
-      yonlendir();
-      duyur('Hesap açıldı');
-    },
-  }), {baslik: 'Davetle hesap aç'});
-  document.getElementById('kod')?.focus();
-}
-
-function davetVer() {
-  const govde = h('div', {class: 'pencere-form'}, yukleniyor('Davet kodu üretiliyor'));
-  const d = pencere('Ekibe kullanıcı ekle', govde);
-  api('/davet', {yontem: 'POST', govde: {}}).then(r => {
-    const adres = `${location.origin}/#/davet`;
-    govde.replaceChildren(
-      h('p', {text: 'Panel yalnız KAOS ekibi içindir; müşteriye kod vermeyin. Bu kodu ekip arkadaşınıza iletin. Kişi aşağıdaki adreste kendi kullanıcı adını ve parolasını belirler.'}),
-      h('div', {class: 'alan'}, h('div', {class: 'kucuk-baslik', text: 'Davet kodu'}), h('div', {class: 'esleme-kod sayi', text: r.kod})),
-      h('div', {class: 'alan'}, h('div', {class: 'kucuk-baslik', text: 'Adres'}), h('code', {text: adres})),
-      h('p', {class: 'soluk', text: 'Kod bir kez kullanılır ve 7 gün geçerlidir. Bu pencere kapanınca kod bir daha gösterilmez. Davet edilen kişi bütün ofisleri görür ve yönetir.'}),
-      h('div', {class: 'pencere-dugmeler'},
-        h('button', {type: 'button', class: 'dugme ikincil', text: 'Kodu kopyala', on: {click: () => navigator.clipboard?.writeText(r.kod).then(() => duyur('Kod kopyalandı'))}}),
-        h('button', {type: 'button', class: 'dugme birincil', text: 'Kapat', on: {click: () => d.close()}})));
-  }).catch(er => govde.replaceChildren(h('div', {class: 'form-hata', role: 'alert', text: hataMetni(er)})));
-}
-
+// DENK yönetici ekranı gibi: kullanıcı adı yok, tek alan "Yönetici parolası".
 function girisEkrani() {
+  const parola = h('input', {id: 'parola', name: 'parola', type: 'password', autocomplete: 'current-password', required: true});
+  const goster_ = h('button', {type: 'button', class: 'dugme metin-dugme', 'aria-pressed': 'false', text: 'Göster', on: {click: () => {
+    const acik = parola.type === 'password';
+    parola.type = acik ? 'text' : 'password';
+    goster_.textContent = acik ? 'Gizle' : 'Göster';
+    goster_.setAttribute('aria-pressed', String(acik));
+  }}});
   goster(formEkrani({
-    baslik: 'Giriş',
+    baslik: 'Yönetici girişi',
+    aciklama: 'KAOS merkezine giriş yap. Uzak ofislerdeki dijital personeli ve harcamaları buradan yönetirsin.',
     alanlar: [
-      alan('kullanici', 'Kullanıcı adı', h('input', {id: 'kullanici', name: 'kullanici', autocomplete: 'username', required: true, spellcheck: 'false', autocapitalize: 'none'})),
-      alan('parola', 'Parola', h('input', {id: 'parola', name: 'parola', type: 'password', autocomplete: 'current-password', required: true})),
-      h('p', {class: 'soluk'}, h('a', {href: '#/davet', text: 'Davet kodum var'})),
+      alan('parola', 'Yönetici parolası', h('div', {class: 'parola-alan'}, parola, goster_)),
     ],
-    dugme: 'Giriş yap',
+    dugme: 'Panele giriş yap',
     gonder: async f => {
-      const r = await api('/giris', {yontem: 'POST', govde: {kullanici: String(f.get('kullanici') ?? ''), parola: String(f.get('parola') ?? '')}});
-      ben = {kurulu: true, giris: true, kullanici: r.kullanici, rol: r.rol ?? 'ortak', ofis: r.ofis ?? null};
+      await api('/giris', {yontem: 'POST', govde: {parola: String(f.get('parola') ?? '')}});
+      ben = {kurulu: true, giris: true};
       yonlendir();
     },
-  }), {baslik: 'Giriş'});
-  document.getElementById('kullanici')?.focus();
+  }), {baslik: 'Yönetici girişi'});
+  parola.focus();
 }
 
 // ------------------------------------------------------------ ofis listesi
 
 function ofislerEkrani() {
-  const liste = h('div', {class: 'ofis-izgara', 'aria-live': 'polite', 'aria-busy': 'true'}, yukleniyor('Ofisler yükleniyor'));
+  const liste = h('div', {class: 'ofis-izgara', 'aria-live': 'polite', 'aria-busy': 'true'}, yukleniyor('Uzak ofisler yükleniyor'));
   const sayac = h('span', {class: 'soluk sayi'});
   const dahaFazla = h('div', {class: 'daha-fazla'});
   const kok = h('section', {class: 'sayfa'},
     h('div', {class: 'sayfa-ust'},
-      h('div', {}, h('h1', {text: 'Ofisler'}), sayac),
+      h('div', {}, h('h1', {text: 'Uzak ofisler'}), sayac),
       h('div', {class: 'dugme-sira'},
-        h('button', {type: 'button', class: 'dugme ikincil', on: {click: davetVer}}, 'Ekibe kullanıcı ekle'),
         h('button', {type: 'button', class: 'dugme birincil', on: {click: yeniOfis}}, ik('arti'), 'Yeni ofis'))),
     liste,
     dahaFazla);
-  goster(kok, {baslik: 'Ofisler'});
+  goster(kok, {baslik: 'Uzak ofisler'});
   const tumu = [];
 
   async function sayfa(once) {
@@ -300,7 +243,7 @@ function yeniOfis() {
 
 oturumOlayi.addEventListener('bitti', () => {
   if (!ben?.giris) return;
-  ben = {...ben, giris: false, kullanici: null};
+  ben = {...ben, giris: false};
   yonlendir();
   duyur('Oturum kapandı, yeniden giriş yapın');
 });

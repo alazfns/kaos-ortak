@@ -4,7 +4,7 @@
 //   node panel/test/e2e.mjs
 //
 // Test `wrangler dev`i geçici bir --persist-to klasörüyle kendisi başlatır ve sonunda kapatır.
-// panel/.dev.vars dosyasından yalnız SIRLAR okunur (PANEL_SECRET, GATE_SECRET, MODEL_SECRET, KURULUM_KODU).
+// panel/.dev.vars dosyasından yalnız SIRLAR okunur (PANEL_SECRET, GATE_SECRET, MODEL_SECRET).
 // Adresler ve test anahtarları bu dosyadadır (TEST_VARS) ve Worker'a geçici bir --env-file ile verilir; böylece
 // .dev.vars içindeki adresler (yerel zincir: kapı 8789, model 8788, panel 8787) teste karışmaz.
 // Kapı ve model geçidinin yönetim ucu yerine 8796'da sahte bir sunucu açılır; panelin yönetim imzasını
@@ -23,7 +23,7 @@ import {fileURLToPath} from 'node:url';
 const PANEL_DIR = fileURLToPath(new URL('..', import.meta.url));
 const MERKEZ_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const TABAN = 'http://127.0.0.1:8797';
-const SIR_ADLARI = ['PANEL_SECRET', 'GATE_SECRET', 'MODEL_SECRET', 'KURULUM_KODU'];
+const SIR_ADLARI = ['PANEL_SECRET', 'GATE_SECRET', 'MODEL_SECRET'];
 const dosyaVars = Object.fromEntries(
   readFileSync(join(PANEL_DIR, '.dev.vars'), 'utf8')
     .split(/\r?\n/)
@@ -43,6 +43,8 @@ const TEST_VARS = {
   MODEL_YONETIM_URL: 'http://127.0.0.1:8796/model',
   PBKDF2_TUR: '100000',
   TEST_KISA_SURE: '1',
+  // Yalnız test: her koşuda rastgele üretilen yönetici parolası (gerçek parola değil).
+  YONETICI_PAROLASI: 'test-yonetici-' + randomUUID(),
   // Örnek fiyatlar (gerçek fiyat değil, yalnız test). Biri bilerek geçersiz: panel bunu atlayıp hata olarak bildirmeli.
   FIYATLAR: JSON.stringify({
     'ornek/model-a': {giris: 1, cikis: 2, onbellek: 0.1},
@@ -223,11 +225,7 @@ const kimlikAl = v => ({ofis: v.ofis, nesil: v.nesil, panelAnahtar: v.panel.anah
 try {
   baslik('Başlangıç ve statik dosyalar');
   const ben0 = await istek('/api/ben', {oturum: false});
-  if (ben0.veri?.kurulu) {
-    console.error('\nBu panelde sahip zaten kurulu. Testi taze durumla çalıştırın: çalışan wrangler dev\'i kapatın, test kendisi başlatır.');
-    await kapat(2);
-  }
-  ok('GET /api/ben: kurulu değil', ben0.durum === 200 && ben0.veri.kurulu === false && ben0.veri.giris === false);
+  ok('GET /api/ben: parola ayarlı, giriş yok, kullanıcı alanı yok', ben0.durum === 200 && ben0.veri.kurulu === true && ben0.veri.giris === false && !('kullanici' in ben0.veri));
   const zaman = await istek('/api/zaman');
   ok('GET /api/zaman', zaman.durum === 200 && Math.abs(zaman.veri.zaman - simdi()) < 5);
   ok('güvenlik başlıkları (API)', ['x-content-type-options', 'referrer-policy', 'strict-transport-security', 'content-security-policy'].every(k => zaman.h.get(k)) && /frame-ancestors 'none'/.test(zaman.h.get('content-security-policy')));
@@ -246,29 +244,30 @@ try {
     ok(`bilinmeyen yol gövdesiz 404: ${y}`, r.durum === 404 && r.metin === '');
   }
 
-  baslik('Kurulum');
-  const sahip = {kullanici: 'sahip.test', parola: 'uzun-bir-test-parolasi-' + Date.now()};
-  let r = await post('/api/kurulum', {kod: 'yanlis-kod-123', ...sahip});
-  ok('yanlış kurulum kodu 403', r.durum === 403 && r.veri?.hata === 'kurulum_kodu');
-  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, ...sahip}, {basliklar: {'X-KAOS': '0'}});
+  baslik('Yönetici girişi (tek parola, kullanıcı adı yok)');
+  const P = vars.YONETICI_PAROLASI;
+  let r = await post('/api/giris', {parola: P}, {oturum: false, basliklar: {'X-KAOS': '0'}});
   ok('X-KAOS başlığı yoksa 403', r.durum === 403 && r.veri?.hata === 'koken');
-  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, ...sahip}, {basliklar: {Origin: 'https://saldirgan.example'}});
+  r = await post('/api/giris', {parola: P}, {oturum: false, basliklar: {Origin: 'https://saldirgan.example'}});
   ok('yabancı Origin 403', r.durum === 403 && r.veri?.hata === 'koken');
-  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, ...sahip}, {basliklar: {'Content-Type': 'text/plain'}});
+  r = await post('/api/giris', {parola: P}, {oturum: false, basliklar: {'Content-Type': 'text/plain'}});
   ok('Content-Type json değilse 415', r.durum === 415);
-  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, kullanici: 'sahip.test', parola: 'kisa'});
-  ok('kısa parola 400', r.durum === 400 && r.veri?.hata === 'parola');
-  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, ...sahip});
+  r = await post('/api/giris', {parola: 'yanlis-parola-xxx'}, {oturum: false});
+  ok('yanlış parola 401', r.durum === 401 && r.veri?.hata === 'giris');
+  r = await post('/api/giris', {}, {oturum: false});
+  ok('boş parola 401', r.durum === 401);
+  r = await post('/api/giris', {parola: P}, {oturum: false});
   const sc = r.h.get('set-cookie') ?? '';
-  ok('doğru kurulum 200 + çerez', r.durum === 200 && /HttpOnly/i.test(sc) && /SameSite=Strict/i.test(sc) && /Path=\/api/.test(sc), sc);
+  ok('doğru parola 200 + çerez', r.durum === 200 && /HttpOnly/i.test(sc) && /SameSite=Strict/i.test(sc) && /Path=\/api/.test(sc), sc);
   ok('http PANEL_URL için Secure atlanır', !/;\s*Secure/i.test(sc));
   cerez = cerezAl(r);
-  r = await post('/api/kurulum', {kod: vars.KURULUM_KODU, kullanici: 'ikinci', parola: 'baska-bir-parola-123'});
-  ok('ikinci kurulum gövdesiz 404', r.durum === 404 && r.metin === '');
   r = await istek('/api/ben');
-  ok('kurulumdan sonra oturum açık', r.veri?.kurulu === true && r.veri?.giris === true && r.veri?.kullanici === 'sahip.test');
+  ok('girişten sonra oturum açık', r.veri?.kurulu === true && r.veri?.giris === true);
+  for (const y of ['/api/kurulum', '/api/davet', '/api/davet-kabul', '/api/yonetim/davet', '/api/yonetim/hesap', '/api/yonetim/rol']) {
+    ok(`kaldırılan yol gövdesiz 404: ${y}`, (await post(y, {})).durum === 404);
+  }
 
-  baslik('Oturum, giriş, deneme sınırı, çıkış');
+  baslik('Oturum, deneme sınırı, çıkış');
   r = await istek('/api/ofisler', {oturum: false});
   ok('oturumsuz ofis listesi 401', r.durum === 401 && r.veri?.hata === 'oturum');
   r = await istek('/api/ofisler', {oturum: false, basliklar: {Cookie: 'kaos_oturum=' + 'A'.repeat(43)}});
@@ -279,58 +278,18 @@ try {
   ok('çıkış 200 + çerez silinir', r.durum === 200 && /Max-Age=0/.test(r.h.get('set-cookie') ?? ''));
   r = await istek('/api/ofisler');
   ok('çıkıştan sonra eski çerez 401', r.durum === 401);
-  r = await post('/api/giris', {kullanici: sahip.kullanici, parola: 'yanlis-parola-xxx'}, {oturum: false});
-  ok('yanlış parola 401', r.durum === 401 && r.veri?.hata === 'giris');
-  r = await post('/api/giris', sahip, {oturum: false, basliklar: {Origin: 'https://saldirgan.example'}});
-  ok('girişte de Origin denetimi', r.durum === 403);
-  r = await post('/api/giris', sahip, {oturum: false});
-  ok('doğru parola 200', r.durum === 200 && r.veri?.kullanici === 'sahip.test');
+  r = await post('/api/giris', {parola: P}, {oturum: false});
   cerez = cerezAl(r);
-  const sahteKullanici = 'yok' + Date.now();
-  const durumlar = [];
-  for (let i = 0; i < 6; i++) durumlar.push((await post('/api/giris', {kullanici: sahteKullanici, parola: 'yanlis-parola-' + i}, {oturum: false})).durum);
-  const altinci = await post('/api/giris', {kullanici: sahteKullanici, parola: 'yanlis-parola-x'}, {oturum: false});
-  ok('5 hatadan sonra 429 + Retry-After', durumlar.slice(0, 5).every(d => d === 401) && durumlar[5] === 429 && altinci.durum === 429 && Number(altinci.h.get('retry-after')) > 0, durumlar.join(','));
-  r = await post('/api/giris', sahip, {oturum: false});
-  ok('sınır kullanıcı+IP çiftine göre: gerçek sahip etkilenmez', r.durum === 200);
-  cerez = cerezAl(r);
-
-  baslik('Davet koduyla ikinci hesap');
+  ok('yeniden giriş 200', r.durum === 200 && !!cerez);
+  const ikinci = cerezAl(await post('/api/giris', {parola: P}, {oturum: false}));
+  ok('iki tarayıcı aynı anda açık kalır', (await istek('/api/ofisler', {oturum: false, basliklar: {Cookie: ikinci}})).durum === 200 && (await istek('/api/ofisler')).durum === 200);
   {
-    const z = String(simdi());
-    let y = await post('/api/yonetim/davet', {}, {oturum: false});
-    ok('imzasız yönetim daveti gövdesiz 404', y.durum === 404 && y.metin === '');
-    y = await post('/api/yonetim/davet', {}, {oturum: false, basliklar: {'X-KAOS-Yonetim': `${z}.${H('yanlis-sir-'.repeat(4), `admin:${z}.davet`)}`}});
-    ok('yanlış sırla yönetim daveti 404', y.durum === 404);
-    y = await post('/api/yonetim/davet', {}, {oturum: false, basliklar: {'X-KAOS-Yonetim': `${z}.${H(vars.PANEL_SECRET, `admin:${z}.davet`)}`}});
-    ok('panel sırrıyla hesapsız davet kodu üretilir', y.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-/.test(y.veri?.kod ?? ''));
-    y = await post('/api/davet-kabul', {kod: y.veri.kod, kullanici: 'yonetim.davetli', parola: 'yonetim-parola-123'}, {oturum: false});
-    ok('yönetim davetiyle hesap açılır', y.durum === 200 && y.veri?.kullanici === 'yonetim.davetli');
+    const d = [];
+    for (let i = 0; i < 9; i++) d.push((await post('/api/giris', {parola: 'yanlis-' + i}, {oturum: false})).durum);
+    const son = await post('/api/giris', {parola: P}, {oturum: false});
+    ok('8 hatalı denemeden sonra 429 (doğru parola da bekler)', d.slice(0, 8).every(x => x === 401) && d[8] === 429 && son.durum === 429 && Number(son.h.get('retry-after')) > 0, d.join(','));
+    ok('sınır açık oturumu etkilemez', (await istek('/api/ofisler')).durum === 200);
   }
-  r = await post('/api/davet', {}, {oturum: false});
-  ok('oturumsuz davet 401', r.durum === 401);
-  const davet = await post('/api/davet', {});
-  ok('davet kodu üretildi, 7 gün geçerli', davet.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(davet.veri?.kod ?? '') && Math.abs(davet.veri.bitis - simdi() - 7 * 86400) < 5);
-  const konuk = {kullanici: 'konuk.test', parola: 'konuk-parolasi-123'};
-  r = await post('/api/davet-kabul', {kod: 'AAAA-BBBB-CCCC', ...konuk}, {oturum: false});
-  ok('yanlış davet kodu 403', r.durum === 403 && r.veri?.hata === 'davet_kodu');
-  r = await post('/api/davet-kabul', {kod: davet.veri.kod, ...konuk}, {oturum: false, basliklar: {Origin: 'https://saldirgan.example'}});
-  ok('davet kabulünde Origin denetimi', r.durum === 403);
-  r = await post('/api/davet-kabul', {kod: davet.veri.kod, kullanici: sahip.kullanici, parola: konuk.parola}, {oturum: false});
-  ok('alınmış kullanıcı adı 409, kod yanmaz', r.durum === 409 && r.veri?.hata === 'kullanici_var');
-  r = await post('/api/davet-kabul', {kod: davet.veri.kod, kullanici: konuk.kullanici, parola: 'kisa'}, {oturum: false});
-  ok('kısa parola 400, kod yanmaz', r.durum === 400 && r.veri?.hata === 'parola');
-  r = await post('/api/davet-kabul', {kod: davet.veri.kod.toLowerCase(), ...konuk}, {oturum: false});
-  const konukCerez = cerezAl(r);
-  ok('doğru davet 200 + çerez', r.durum === 200 && r.veri?.kullanici === 'konuk.test' && !!konukCerez);
-  r = await istek('/api/ben', {oturum: false, basliklar: {Cookie: konukCerez}});
-  ok('davetli oturumu açık', r.veri?.giris === true && r.veri?.kullanici === 'konuk.test');
-  r = await post('/api/davet-kabul', {kod: davet.veri.kod, kullanici: 'ucuncu.test', parola: konuk.parola}, {oturum: false});
-  ok('kullanılmış davet kodu 403', r.durum === 403 && r.veri?.hata === 'davet_kodu');
-  r = await post('/api/giris', konuk, {oturum: false});
-  ok('davetli kendi parolasıyla girer', r.durum === 200 && r.veri?.kullanici === 'konuk.test');
-  r = await istek('/api/ofisler', {oturum: false, basliklar: {Cookie: cerezAl(r)}});
-  ok('davetli ofis listesini görür', r.durum === 200);
 
   baslik('Ofis açma ve listeleme');
   r = await post('/api/ofisler', {ad: 'Örnek Ofis A', program: 'excel'});
@@ -367,19 +326,6 @@ try {
   const ofisB = await post('/api/ofisler', {ad: 'Örnek Ofis B', program: 'eta'});
   const B = ofisB.veri.ofis.id;
   {
-    // Panel yalnız KAOS ekibinin: ofise bağlı (müşteri) hesap açılamaz.
-    const md = await post('/api/davet', {ofis: B});
-    ok('ofise bağlı (müşteri) davet açılamaz', md.durum === 400 && md.veri?.hata === 'musteri_hesabi_yok', JSON.stringify(md.veri));
-    const rolImza = () => { const z = String(simdi()); return {'X-KAOS-Yonetim': `${z}.${H(vars.PANEL_SECRET, `admin:${z}.rol`)}`}; };
-    ok('imzasız rol değişikliği 404', (await post('/api/yonetim/rol', {kullanici: 'yonetim.davetli', ofis: null}, {oturum: false})).durum === 404);
-    let rl = await post('/api/yonetim/rol', {}, {oturum: false, basliklar: rolImza()});
-    ok('rol listesi hesapları gösterir, hepsi ortak', rl.durum === 200 && rl.veri.hesaplar.length > 0 && rl.veri.hesaplar.every(x => x.rol === 'ortak'));
-    rl = await post('/api/yonetim/rol', {kullanici: 'yonetim.davetli', ofis: A}, {oturum: false, basliklar: rolImza()});
-    ok('hesap müşteri yapılamaz', rl.durum === 400 && rl.veri?.hata === 'musteri_hesabi_yok');
-    rl = await post('/api/yonetim/rol', {kullanici: 'yonetim.davetli', ofis: null}, {oturum: false, basliklar: rolImza()});
-    ok('hesap ortak yapılır', rl.durum === 200 && rl.veri.rol === 'ortak');
-    const benO = await istek('/api/ben');
-    ok('ortak /ben: rol ortak', benO.veri?.rol === 'ortak' && benO.veri?.ofis === null);
 
     // Claude/araç erişimi: çerezsiz, panel sırrıyla imzalı (X-KAOS-Api). Ortakla aynı yetki.
     const api = (yontem, yol, govde, {sir = vars.PANEL_SECRET, z = String(simdi()), imzaYol = yol} = {}) => {

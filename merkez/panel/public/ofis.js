@@ -162,7 +162,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
 
   const kok = h('section', {class: 'ofis-ekran'},
     h('div', {class: 'ofis-ust'},
-      h('a', {class: 'geri-bag', href: '#/'}, ik('geri'), 'Ofisler'),
+      h('a', {class: 'geri-bag', href: '#/'}, ik('geri'), 'Uzak ofisler'),
       h('div', {class: 'ofis-kimlik'}, el.baslik, el.program, el.aski),
       h('div', {class: 'ofis-eylem'}, el.kapi, yenileDugme),
     ),

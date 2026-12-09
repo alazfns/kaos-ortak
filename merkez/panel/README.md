@@ -36,7 +36,6 @@ node panel/test/e2e.mjs
 PANEL_SECRET=<en az 32 karakter>
 GATE_SECRET=...            # kaos-gate ile aynı
 MODEL_SECRET=...           # kaos-model ile aynı
-KURULUM_KODU=...           # ilk sahip hesabı için
 PANEL_URL=http://127.0.0.1:8797
 GATE_URL=ws://127.0.0.1:8799
 MODEL_URL=http://127.0.0.1:8798
@@ -54,18 +53,16 @@ bu değişken yayında tanımlanmazsa `sure_sn` yok sayılır (kod her zaman 1 s
 
 ## Güvenlik
 
-- **Parola:** PBKDF2-SHA256, `PBKDF2_TUR` (varsayılan ve üst sınır 100000: Workers WebCrypto daha fazlasını desteklemez),
-  kayıt `pbkdf2$sha256$tur$tuz$ozet` (base64url). Özet `Dizin` içinde hesaplanır (Worker'ın 10 ms sınırı dışında).
-  Olmayan kullanıcıda da aynı süre harcanır. Karşılaştırmalar sabit sürelidir.
-- **Deneme sınırı (15 dk pencere):** kullanıcı adı + IP çifti 5 hata → 429 (`Retry-After`); IP toplamı 20 hata → 429.
-  Başarılı giriş o çiftin ve IP'nin sayacını sıfırlar (sınır sahibi kilitlemek için kullanılamaz). Kurulum kodu: IP başına 5.
+- **Yönetici girişi (DENK yönetici ekranı gibi):** kullanıcı adı, hesap ve davet yok. Tek alan: yönetici parolası.
+  Parola Cloudflare sırrı `YONETICI_PAROLASI` (en az 12 karakter; yoksa giriş 503 `parola_ayarli_degil`). Karşılaştırma
+  iki tarafın SHA-256 özetiyle sabit sürede. Panel yalnız merkezin (biz); uzak ofisteki kimse panele girmez.
+- **Deneme sınırı (15 dk pencere):** IP başına 8 hatalı giriş → 429 (`Retry-After`); doğru giriş sayacı sıfırlar.
   Eşleştirme kodu: IP başına 10 yanlış; yanlış / süresi geçmiş / kullanılmış kodun hepsi aynı gövdesiz 404.
-- **Davet:** girişli kullanıcı "Kullanıcı davet et" ile tek kullanımlık kod üretir (7 gün). Davet edilen kişi
-  `<panel>/#/davet` adresinde kendi kullanıcı adını ve parolasını belirler; parolayı davet eden görmez. Yetki ayrımı
-  yoktur: her hesap bütün ofisleri görür ve yönetir. Hesap silme ve parola değiştirme ekranı henüz yok.
+- **Claude / araç erişimi:** `araclar/merkez.py` çerez ve parola kullanmaz; her isteği `PANEL_SECRET` ile imzalar
+  (`X-KAOS-Api: zaman.H(PANEL_SECRET, "api:"+zaman+" "+YÖNTEM+" "+yol?sorgu+" "+sha256(gövde))`, ±300 sn).
 - **Oturum:** 32 rastgele bayt (base64url) çerezde; depoda yalnız SHA-256 özeti. 12 saat hareketsizlik, 14 gün mutlak süre.
   Çerez `kaos_oturum; Path=/api; HttpOnly; SameSite=Strict; Secure` (`PANEL_URL` http ise yerel test için Secure atlanır).
-- **Durum değiştiren sahip isteği:** `Origin` = panelin kökeni, `X-KAOS: 1`, `Content-Type: application/json`. Giriş ve kurulum dahil.
+- **Durum değiştiren sahip isteği:** `Origin` = panelin kökeni, `X-KAOS: 1`, `Content-Type: application/json`. Giriş dahil.
 - **Cihaz uçları:** protokoldeki HMAC imzası, ±300 sn, `nesil` = güncel nesil ve `≥ nesil_min`; iptal edilmiş nesil 403 `iptal`.
 - **Başlıklar:** her cevapta nosniff, `Referrer-Policy: no-referrer`, HSTS, `frame-ancestors 'none'`, COOP/CORP.
   HTML kabuğunda `script-src 'self'; style-src 'self'` (satır içi betik/stil yok), `connect-src 'self' <GATE_URL kökeni>`.
@@ -173,9 +170,9 @@ var olmadan yayınlanamaz.
 
 1. **Sırlar** git dışı bir JSON dosyasında tutulur ve yayın komutuna oradan verilir; sohbete, repoya, komut
    satırına yazılmaz:
-   `{"PANEL_SECRET": "…", "GATE_SECRET": "…", "MODEL_SECRET": "…", "KURULUM_KODU": "…"}`
+   `{"PANEL_SECRET": "…", "GATE_SECRET": "…", "MODEL_SECRET": "…"}`
    `PANEL_SECRET` en az 32 rastgele karakter (yoksa API 503 verir), `GATE_SECRET` kaos-gate ile, `MODEL_SECRET`
-   kaos-model ile aynı, `KURULUM_KODU` en az 8 karakter.
+   kaos-model ile aynı. `YONETICI_PAROLASI` bu dosyaya girmez: Alaz kendisi `wrangler secret put` ile girer (adım 6).
 2. **Adresler repoya yazılmaz**, yayın komutunda verilir. `wrangler.jsonc` içindeki `vars` boş kalır:
 
    ```
@@ -188,11 +185,11 @@ var olmadan yayınlanamaz.
 3. `GATE_YONETIM_URL` ve `MODEL_YONETIM_URL` yayında **boş** kalır: panel kapıya ve model geçidine service binding
    ile ulaşır. Doluysa adres önceliklidir (yerel deneme ve test bunu kullanır).
 4. `TEST_KISA_SURE` yayında TANIMLANMAZ.
-5. Yayından sonra hesapsız yoklama: `/` 200, `GET /api/ben` → `{"kurulu":false,…}`, `GET /api/ofisler` 401,
+5. Yayından sonra hesapsız yoklama: `/` 200, `GET /api/ben` → `{"kurulu":…,"giris":false}`, `GET /api/ofisler` 401,
    kökensiz `POST /api/giris` 403, cevap başlıklarında CSP (`connect-src` içinde kapının wss kökeni), HSTS, nosniff.
-6. İlk sahip hesabını sahip kendisi açar: panel adresine girer, kurulum kodunu ve seçtiği kullanıcı adı ile parolayı
-   yazar. Hesap açılınca `KURULUM_KODU` işlevsizdir. Parola kimseyle paylaşılmaz, bir yere yazılmaz.
-7. Sahip girdikten sonra denenecekler: ofis açma (kapıya ve geçide yönetim bildirimi "iletildi" olmalı), eşleştirme,
+6. Yönetici parolasını Alaz kendisi girer (parola sohbete, repoya, komut satırına yazılmaz; komut sorar):
+   `npx wrangler secret put YONETICI_PAROLASI -c panel/wrangler.jsonc` (merkez klasöründen). En az 12 karakter.
+7. Yönetici girdikten sonra denenecekler: ofis açma (kapıya ve geçide yönetim bildirimi "iletildi" olmalı), eşleştirme,
    bir iş, askı, cihaz iptali.
 
-Panelin testi (`test/e2e.mjs`) yayındaki panele karşı koşulmaz: taze durum ve kurulum kodu ister.
+Panelin testi (`test/e2e.mjs`) yayındaki panele karşı koşulmaz: taze durum ister; yönetici parolasını her koşuda rastgele kendisi üretir.

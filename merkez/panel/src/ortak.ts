@@ -15,7 +15,8 @@ export interface Env {
   GATE_SECRET?: string;
   MODEL_SECRET?: string;
   PANEL_SECRET?: string;
-  KURULUM_KODU?: string;
+  /** Tek yönetici girişinin parolası (en az 12 karakter). `wrangler secret put YONETICI_PAROLASI` ile Alaz girer. */
+  YONETICI_PAROLASI?: string;
   // Değişkenler
   GATE_URL?: string;
   MODEL_URL?: string;

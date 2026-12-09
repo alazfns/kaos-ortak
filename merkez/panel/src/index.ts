@@ -216,7 +216,7 @@ function durumDenetimi(req: Request, env: Env, url: URL): Response | null {
 }
 
 type Rota =
-  | {ad: 'ben' | 'kurulum' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'davet' | 'davetKabul' | 'davetYonetim' | 'programYonetim' | 'rolYonetim'}
+  | {ad: 'ben' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'programYonetim'}
   | {ad: 'ofis' | 'kod' | 'iptal' | 'aski' | 'bilet' | 'komut' | 'gorevler' | 'mesajlar' | 'kullanim'; ofis: string}
   | {ad: 'gorev'; ofis: string; gorev: string};
 
@@ -224,14 +224,9 @@ function rotaBul(yontem: string, yol: string): Rota | null {
   const G = yontem === 'GET';
   const P = yontem === 'POST';
   if (yol === '/api/ben') return G ? {ad: 'ben'} : null;
-  if (yol === '/api/kurulum') return P ? {ad: 'kurulum'} : null;
   if (yol === '/api/giris') return P ? {ad: 'giris'} : null;
   if (yol === '/api/cikis') return P ? {ad: 'cikis'} : null;
-  if (yol === '/api/davet') return P ? {ad: 'davet'} : null;
-  if (yol === '/api/davet-kabul') return P ? {ad: 'davetKabul'} : null;
-  if (yol === '/api/yonetim/davet') return P ? {ad: 'davetYonetim'} : null;
   if (yol === '/api/yonetim/program') return P ? {ad: 'programYonetim'} : null;
-  if (yol === '/api/yonetim/rol') return P ? {ad: 'rolYonetim'} : null;
   if (yol === '/api/ofisler') return G ? {ad: 'ofisler'} : P ? {ad: 'ofisAc'} : null;
   const m = /^\/api\/ofisler\/([0-9a-f-]{36})(?:\/([a-z-]+)(?:\/([A-Za-z0-9._:-]{1,64}))?)?$/.exec(yol);
   if (!m || !UUID_RE.test(m[1])) return null;
@@ -258,7 +253,7 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
   const rota = rotaBul(req.method, url.pathname);
   if (!rota) return bos();
 
-  // Claude/araç erişimi (araclar/merkez.py): çerez yerine panel sırrıyla imzalı istek. Ortakla aynı yetki.
+  // Claude/araç erişimi (araclar/merkez.py): çerez yerine panel sırrıyla imzalı istek. Girişli kullanıcıyla aynı yetki.
   // Başlık X-KAOS-Api: `zaman.H(PANEL_SECRET, "api:" + zaman + " " + YÖNTEM + " " + yol?sorgu + " " + sha256(gövde))`.
   // İmza yöntem, yol ve gövdeye bağlı; 5 dakikadan eski imza geçmez. Yanlış imza: gövdesiz 404 (uç varlığı belli olmasın).
   const apiBasligi = req.headers.get('X-KAOS-Api');
@@ -281,7 +276,7 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
     const zaman = Number(z);
     const beklenen = await hmacHex(env.PANEL_SECRET!, `api:${z} ${req.method} ${url.pathname}${url.search} ${await sha256hex(govde ?? '')}`);
     if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
-    if (rota.ad === 'kurulum' || rota.ad === 'giris' || rota.ad === 'davetKabul' || rota.ad === 'cikis') return bos();
+    if (rota.ad === 'giris' || rota.ad === 'cikis') return bos();
     ozet = YONETIM_OZETI;
   } else {
     const ham = cerezOku(req, CEREZ);
@@ -294,26 +289,10 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
   switch (rota.ad) {
     case 'ben':
       return json(await d.durum(ozet));
-    case 'kurulum':
-    case 'davetKabul':
     case 'giris': {
       const belirtec = b64url(rastgele(32));
-      const yeni = await sha256hex(belirtec);
-      const s =
-        rota.ad === 'kurulum'
-          ? await d.kurulum(g.kod, g.kullanici, g.parola, ip, yeni)
-          : rota.ad === 'davetKabul'
-            ? await d.davetKabul(g.kod, g.kullanici, g.parola, ip, yeni)
-            : await d.giris(g.kullanici, g.parola, ip, yeni);
+      const s = await d.giris(g.parola, ip, await sha256hex(belirtec));
       return sonucCevabi(s, s.durum === 200 ? {'Set-Cookie': cerezYaz(env, url, belirtec, OTURUM_MUTLAK_SN)} : undefined);
-    }
-    case 'davetYonetim': {
-      // Panel sırrını elinde tutan (yayını yapan) hesapsız davet üretir: başlık `zaman.H(PANEL_SECRET, "admin:"+zaman+".davet")`.
-      const [z, imza] = (req.headers.get('X-KAOS-Yonetim') ?? '').split('.');
-      const zaman = Number(z);
-      const beklenen = await hmacHex(env.PANEL_SECRET!, `admin:${z}.davet`);
-      if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
-      return sonucCevabi(await d.davetAc(null, g.ofis));
     }
     case 'programYonetim': {
       // Arayüzde düğmesi yok: ofisin muhasebe programı etiketini yayını yapan kişi içeriden değiştirir.
@@ -323,14 +302,6 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
       const beklenen = await hmacHex(env.PANEL_SECRET!, `admin:${z}.program`);
       if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
       return sonucCevabi(await d.programDegistir(g.ofis, g.program));
-    }
-    case 'rolYonetim': {
-      // Arayüzsüz: {kullanici} hesabı ortak yapar; kullanici yoksa liste. Ofise bağlı (müşteri) hesap artık açılamaz.
-      const [z, imza] = (req.headers.get('X-KAOS-Yonetim') ?? '').split('.');
-      const zaman = Number(z);
-      const beklenen = await hmacHex(env.PANEL_SECRET!, `admin:${z}.rol`);
-      if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
-      return sonucCevabi(await d.rolDegistir(g.kullanici, g.ofis));
     }
     case 'cikis':
       if (ozet) await d.cikis(ozet);
@@ -342,7 +313,6 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
   if (rota.ad === 'ofisler') {
     return sonucCevabi(await d.ofisler(ozet, imlecSayi(url.searchParams.get('once')), sayiParam(url.searchParams.get('adet'), 50, 100)));
   }
-  if (rota.ad === 'davet') return sonucCevabi(await d.davetAc(ozet, g.ofis));
   if (rota.ad === 'ofisAc') return sonucCevabi(await d.ofisAc(ozet, g.ad, g.program, koken, g.sure_sn));
   if (rota.ad === 'kod') return sonucCevabi(await d.kodYenile(ozet, rota.ofis, koken, g.sure_sn));
 

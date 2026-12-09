@@ -7,8 +7,6 @@ import {
   type Json,
   type JsonNesne,
   b64url,
-  b64urlCoz,
-  enc,
   hmacHex,
   kodGoster,
   kodNormal,
@@ -17,6 +15,7 @@ import {
   metin,
   rastgele,
   sabitEsit,
+  sha256hex,
   simdi,
   type Uzak,
 } from './ortak';
@@ -36,54 +35,27 @@ CREATE INDEX IF NOT EXISTS denemeler_az ON denemeler(anahtar, zaman);
 export const OTURUM_HAREKETSIZ_SN = 12 * 3600;
 export const OTURUM_MUTLAK_SN = 14 * 24 * 3600;
 const PENCERE_SN = 15 * 60;
-const SINIR = {giris: 5, girisIp: 20, kurulum: 5, esle: 10, davet: 5};
+const SINIR = {giris: 8, esle: 10};
 /** Panel sırrıyla imzalı yönetim isteğinin oturum yerine geçen işareti (index.ts koyar). */
 export const YONETIM_OZETI = 'yonetim';
-export const DAVET_SURE_SN = 7 * 24 * 3600;
-export const ESLEME_SURE_SN = 30 * 24 * 3600;   // 30 gün: müşteriye gönderilen kurulum bağlantısı geç açılsa da çalışsın (Alaz, 9 Ara). Kod yine tek kullanımlık.
-const KULLANICI_RE = /^[a-z0-9._-]{3,40}$/;
+/** Tek yönetici girişinin oturum sahibi (sahipler tablosundaki satır; parolası Cloudflare sırrında). */
+const YONETICI = 'yonetici';
+export const ESLEME_SURE_SN = 30 * 24 * 3600;   // 30 gün: uzak ofise gönderilen kurulum bağlantısı geç açılsa da çalışsın (Alaz, 9 Ara). Kod yine tek kullanımlık.
 export const PROGRAMLAR = ['luca', 'eta'] as const;
 
 export type Sonuc = {durum: number; hata?: string; bekle?: number; veri?: JsonNesne};
 
-/** ofis: null = ortak (bütün ofisler, yönetim yetkisi); dolu = müşteri (yalnız o ofis, yönetim düğmeleri kapalı). */
+/** Yönetici oturumu. `ofis` eski sütundur, kullanılmaz. */
 type Oturum = {sahip: string; kullanici: string; ofis: string | null};
-
-function turSayisi(env: Env): number {
-  const n = Number(env.PBKDF2_TUR ?? 100000);
-  // Workers WebCrypto PBKDF2 için 100000 turun üstünü desteklemez.
-  return Number.isSafeInteger(n) ? Math.min(100000, Math.max(10000, n)) : 100000;
-}
-
-async function pbkdf2(parola: string, tuz: Uint8Array, tur: number): Promise<Uint8Array> {
-  const k = await crypto.subtle.importKey('raw', enc.encode(parola), 'PBKDF2', false, ['deriveBits']);
-  return new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: tuz, iterations: tur}, k, 256));
-}
-
-/** Kayıt biçimi: pbkdf2$sha256$tur$tuz$ozet (tuz ve özet base64url). */
-async function parolaOzetle(parola: string, tur: number): Promise<string> {
-  const tuz = rastgele(16);
-  return `pbkdf2$sha256$${tur}$${b64url(tuz)}$${b64url(await pbkdf2(parola, tuz, tur))}`;
-}
-
-async function parolaDogrula(parola: string, kayit: string): Promise<boolean> {
-  const p = kayit.split('$');
-  if (p.length !== 5 || p[0] !== 'pbkdf2' || p[1] !== 'sha256') return false;
-  const tur = Number(p[2]);
-  const tuz = b64urlCoz(p[3]);
-  if (!Number.isSafeInteger(tur) || tur < 1 || tur > 100000 || !tuz) return false;
-  return sabitEsit(b64url(await pbkdf2(parola, tuz, tur)), p[4]);
-}
 
 export class Dizin extends DurableObject<Env> {
   private sql: SqlStorage;
-  private sahipVarMi: boolean | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(SEMA);
-    // Sonradan eklenen sütunlar: ofis dolu = müşteri hesabı/daveti (yalnız o ofis).
+    // Sonradan eklenen sütunlar (eski tek-ofis hesabı denemesi). Artık kullanılmıyor: doluysa hesap/davet kapalı.
     for (const [t, c] of [['sahipler', 'ofis'], ['davetler', 'ofis']]) {
       const var_ = this.sql.exec<{name: string}>(`PRAGMA table_info(${t})`).toArray().some(r => r.name === c);
       if (!var_) this.sql.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
@@ -117,10 +89,6 @@ export class Dizin extends DurableObject<Env> {
 
   // ---------- sahip ve oturum ----------
 
-  private sahipVar(): boolean {
-    return (this.sahipVarMi ??= this.sql.exec('SELECT 1 FROM sahipler LIMIT 1').toArray().length > 0);
-  }
-
   private oturumBul(ozet: string): Oturum | null {
     // Panel sırrıyla imzalı yönetim isteği (index.ts doğrular): ortakla aynı yetki, hesapsız. Gerçek özet 64 hex olduğundan çakışmaz.
     if (ozet === YONETIM_OZETI) return {sahip: 'yonetim', kullanici: 'yonetim', ofis: null};
@@ -131,8 +99,8 @@ export class Dizin extends DurableObject<Env> {
       )
       .toArray()[0];
     if (!r) return null;
-    // Panel yalnız KAOS ekibinin (ortak). Ofise bağlı (eski müşteri) hesabın oturumu geçersiz.
-    if (r.ofis) return null;
+    // Yalnız yönetici oturumu geçer. Eski kullanıcı adı/parola hesaplarının oturumu artık geçersiz.
+    if (r.kullanici !== YONETICI) return null;
     const t = simdi();
     if (t - r.son > OTURUM_HAREKETSIZ_SN || t - r.olusturma > OTURUM_MUTLAK_SN) {
       this.sql.exec('DELETE FROM oturumlar WHERE ozet = ?', ozet);
@@ -153,110 +121,37 @@ export class Dizin extends DurableObject<Env> {
     this.sql.exec('INSERT INTO oturumlar (ozet, sahip, olusturma, son) VALUES (?, ?, ?, ?)', ozet, sahip, t, t);
   }
 
+  /** Yönetici parolası Cloudflare sırrıdır (YONETICI_PAROLASI, en az 12 karakter); koda ve depoya girmez. */
+  private parolaAyarli(): boolean {
+    return (this.env.YONETICI_PAROLASI ?? '').length >= 12;
+  }
+
   async durum(ozet: string | null): Promise<JsonNesne> {
     const o = ozet ? this.oturumBul(ozet) : null;
-    return {kurulu: this.sahipVar(), giris: !!o, kullanici: o?.kullanici ?? null, rol: o ? (o.ofis ? 'musteri' : 'ortak') : null, ofis: o?.ofis ?? null};
+    return {kurulu: this.parolaAyarli(), giris: !!o};
   }
 
-  async kurulum(kod: unknown, kullanici: unknown, parola: unknown, ip: string, oturumOzeti: string): Promise<Sonuc> {
-    if (this.sahipVar()) return {durum: 404};
-    const anahtar = `kurulum:${ip}`;
-    const bekle = this.sinirda(anahtar, SINIR.kurulum);
-    if (bekle) return {durum: 429, hata: 'deneme_siniri', bekle};
-    const gercek = this.env.KURULUM_KODU ?? '';
-    if (gercek.length < 8) return {durum: 503, hata: 'kurulum_kapali'};
-    if (typeof kod !== 'string' || !sabitEsit(kod.trim(), gercek)) {
-      this.hataYaz(anahtar);
-      return {durum: 403, hata: 'kurulum_kodu'};
-    }
-    const k = typeof kullanici === 'string' ? kullanici.trim().toLowerCase() : '';
-    if (!KULLANICI_RE.test(k)) return {durum: 400, hata: 'kullanici'};
-    if (typeof parola !== 'string' || parola.length < 10 || parola.length > 200) return {durum: 400, hata: 'parola'};
-    const kayit = await parolaOzetle(parola, turSayisi(this.env));
-    // Özetleme sırasında başka bir kurulum isteği bitmiş olabilir.
-    this.sahipVarMi = undefined;
-    if (this.sahipVar()) return {durum: 404};
-    const id = crypto.randomUUID();
-    this.sql.exec('INSERT INTO sahipler (id, kullanici, parola, olusturma) VALUES (?, ?, ?, ?)', id, k, kayit, simdi());
-    this.sahipVarMi = true;
-    this.temizle(anahtar);
-    this.oturumAc(id, oturumOzeti);
-    return {durum: 200, veri: {kullanici: k}};
-  }
-
-  async giris(kullanici: unknown, parola: unknown, ip: string, oturumOzeti: string): Promise<Sonuc> {
-    const k = typeof kullanici === 'string' ? kullanici.trim().toLowerCase().slice(0, 60) : '';
-    const cift = `giris:${k}|${ip}`;
+  /** Tek yönetici girişi (DENK yönetici ekranı gibi): kullanıcı adı yok, yalnız yönetici parolası. */
+  async giris(parola: unknown, ip: string, oturumOzeti: string): Promise<Sonuc> {
+    if (!this.parolaAyarli()) return {durum: 503, hata: 'parola_ayarli_degil'};
     const ipAnahtar = `girisip:${ip}`;
-    const bekle = Math.max(this.sinirda(cift, SINIR.giris), this.sinirda(ipAnahtar, SINIR.girisIp));
+    const bekle = this.sinirda(ipAnahtar, SINIR.giris);
     if (bekle) return {durum: 429, hata: 'deneme_siniri', bekle};
-    const p = typeof parola === 'string' && parola.length <= 200 ? parola : '';
-    const s = KULLANICI_RE.test(k)
-      ? this.sql
-          .exec<{id: string; parola: string; ofis: string | null}>('SELECT id, parola, ofis FROM sahipler WHERE kullanici = ?', k)
-          .toArray()[0]
-      : undefined;
-    // Kullanıcı yoksa da aynı süre harcanır: varlık zamanlamadan anlaşılmasın.
-    const kayit = s?.parola ?? `pbkdf2$sha256$${turSayisi(this.env)}$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
-    const dogru = (await parolaDogrula(p, kayit)) && !!s && p.length > 0;
-    if (!dogru || !s) {
-      this.hataYaz(cift, ipAnahtar);
+    const p = typeof parola === 'string' && parola.length <= 1024 ? parola : '';
+    // Uzunluk sızmasın: iki tarafın özeti sabit sürede karşılaştırılır.
+    const dogru = p.length > 0 && sabitEsit(await sha256hex(p), await sha256hex(this.env.YONETICI_PAROLASI!));
+    if (!dogru) {
+      this.hataYaz(ipAnahtar);
       return {durum: 401, hata: 'giris'};
     }
-    // Ofise bağlı (eski müşteri) hesap: panel yalnız ekibin; parolası doğru olsa da oturum açılmaz.
-    if (s.ofis) return {durum: 403, hata: 'hesap_kapali'};
-    this.temizle(cift, ipAnahtar);
-    this.oturumAc(s.id, oturumOzeti);
-    return {durum: 200, veri: {kullanici: k, rol: s.ofis ? 'musteri' : 'ortak', ofis: s.ofis ?? null}};
-  }
-
-  /** Girişli kullanıcı, bir kişinin kendi hesabını açabileceği tek kullanımlık kod üretir. Depoda yalnız HMAC özeti durur. */
-  async davetAc(oturumOzeti: string | null, ofis: unknown = null): Promise<Sonuc> {
-    // oturumOzeti null: panel sırrıyla imzalı yönetim isteği (index.ts doğrular); hesap açılmadan da davet üretilebilir.
-    const o = oturumOzeti ? this.oturumBul(oturumOzeti) : {sahip: 'yonetim', ofis: null};
-    if (!o) return {durum: 401, hata: 'oturum'};
-    // Panel yalnız ekibin: ofise bağlı (müşteri) davet yok.
-    if (o.ofis || (ofis !== null && ofis !== undefined && ofis !== '')) return {durum: 400, hata: 'musteri_hesabi_yok'};
-    ofis = null;
-    const kod = kodUret();
-    const ozet = await hmacHex(this.env.PANEL_SECRET!, `davet:${kod}`);
-    const bitis = simdi() + DAVET_SURE_SN;
-    this.sql.exec('DELETE FROM davetler WHERE bitis < ?', simdi() - 86400); // süresi geçeni bir gün sonra siler
-    this.sql.exec('INSERT INTO davetler (ozet, acan, bitis, ofis) VALUES (?, ?, ?, ?)', ozet, o.sahip, bitis, ofis as string | null);
-    return {durum: 201, veri: {kod: kodGoster(kod), bitis, sure: DAVET_SURE_SN, ofis: ofis as string | null}};
-  }
-
-  /** Davet koduyla yeni hesap. Yanlış, süresi geçmiş ve kullanılmış kodun hepsi aynı cevaptır. */
-  async davetKabul(kod: unknown, kullanici: unknown, parola: unknown, ip: string, oturumOzeti: string): Promise<Sonuc> {
-    const anahtar = `davet:${ip}`;
-    const bekle = this.sinirda(anahtar, SINIR.davet);
-    if (bekle) return {durum: 429, hata: 'deneme_siniri', bekle};
-    const kn = kodNormal(kod);
-    const ozet = kn ? await hmacHex(this.env.PANEL_SECRET!, `davet:${kn}`) : null;
-    const gecerli = () =>
-      !!ozet && this.sql.exec('SELECT 1 FROM davetler WHERE ozet = ? AND kullanildi = 0 AND bitis > ?', ozet, simdi()).toArray().length > 0;
-    if (!gecerli()) {
-      this.hataYaz(anahtar);
-      return {durum: 403, hata: 'davet_kodu'};
+    this.temizle(ipAnahtar);
+    let s = this.sql.exec<{id: string}>('SELECT id FROM sahipler WHERE kullanici = ?', YONETICI).toArray()[0];
+    if (!s) {
+      s = {id: crypto.randomUUID()};
+      this.sql.exec('INSERT INTO sahipler (id, kullanici, parola, olusturma) VALUES (?, ?, ?, ?)', s.id, YONETICI, '-', simdi());
     }
-    const k = typeof kullanici === 'string' ? kullanici.trim().toLowerCase() : '';
-    if (!KULLANICI_RE.test(k)) return {durum: 400, hata: 'kullanici'};
-    if (typeof parola !== 'string' || parola.length < 10 || parola.length > 200) return {durum: 400, hata: 'parola'};
-    const varMi = () => this.sql.exec('SELECT 1 FROM sahipler WHERE kullanici = ?', k).toArray().length > 0;
-    if (varMi()) return {durum: 409, hata: 'kullanici_var'};
-    const kayit = await parolaOzetle(parola, turSayisi(this.env));
-    // Özetleme sırasında kod kullanılmış ya da ad alınmış olabilir.
-    if (!gecerli()) return {durum: 403, hata: 'davet_kodu'};
-    if (varMi()) return {durum: 409, hata: 'kullanici_var'};
-    const davetOfis = this.sql.exec<{ofis: string | null}>('SELECT ofis FROM davetler WHERE ozet = ?', ozet).one().ofis ?? null;
-    if (davetOfis) return {durum: 403, hata: 'davet_kodu'}; // eski müşteri daveti: panel yalnız ekibin
-    this.sql.exec('UPDATE davetler SET kullanildi = 1 WHERE ozet = ?', ozet);
-    const id = crypto.randomUUID();
-    this.sql.exec('INSERT INTO sahipler (id, kullanici, parola, olusturma, ofis) VALUES (?, ?, ?, ?, ?)', id, k, kayit, simdi(), davetOfis);
-    this.sahipVarMi = true;
-    this.temizle(anahtar);
-    this.oturumAc(id, oturumOzeti);
-    return {durum: 200, veri: {kullanici: k, rol: davetOfis ? 'musteri' : 'ortak', ofis: davetOfis}};
+    this.oturumAc(s.id, oturumOzeti);
+    return {durum: 200, veri: {giris: true}};
   }
 
   async cikis(ozet: string): Promise<void> {
@@ -264,15 +159,14 @@ export class Dizin extends DurableObject<Env> {
   }
 
   /** Oturumu doğrular; `ofis` verilirse ofisin varlığını ve etkin eşleştirme kodunun bitişini de döndürür. */
-  async oturum(ozet: string, ofis?: string): Promise<{kullanici: string; ofis: JsonNesne | null; musteri: boolean} | null> {
+  async oturum(ozet: string, ofis?: string): Promise<{kullanici: string; ofis: JsonNesne | null} | null> {
     const o = this.oturumBul(ozet);
     if (!o) return null;
-    if (!ofis) return {kullanici: o.kullanici, ofis: null, musteri: !!o.ofis};
-    if (o.ofis && o.ofis !== ofis) return {kullanici: o.kullanici, ofis: null, musteri: true};
+    if (!ofis) return {kullanici: o.kullanici, ofis: null};
     const r = this.sql
       .exec<{id: string; ad: string; program: string}>('SELECT id, ad, program FROM ofisler WHERE id = ?', ofis)
       .toArray()[0];
-    return {kullanici: o.kullanici, ofis: r ? {...r, esleme_bitis: this.eslemeBitis(ofis)} : null, musteri: !!o.ofis};
+    return {kullanici: o.kullanici, ofis: r ? {...r, esleme_bitis: this.eslemeBitis(ofis)} : null};
   }
 
   private eslemeBitis(ofis: string): number | null {
@@ -316,21 +210,6 @@ export class Dizin extends DurableObject<Env> {
         sonraki: satirlar.length > adet ? String(sayfa[sayfa.length - 1].sira) : null,
       },
     };
-  }
-
-  /** Yönetim yolu: hesapları listeler ya da bir hesabı ortak yapar. Ofise bağlı hesap artık açılamaz. */
-  async rolDegistir(kullanici: unknown, ofis: unknown): Promise<Sonuc> {
-    const liste = () => this.sql.exec<{kullanici: string; ofis: string | null}>('SELECT kullanici, ofis FROM sahipler ORDER BY olusturma').toArray()
-      .map(r => ({kullanici: r.kullanici, rol: r.ofis ? 'musteri' : 'ortak', ofis: r.ofis ?? null}));
-    if (kullanici === undefined || kullanici === null || kullanici === '') return {durum: 200, veri: {hesaplar: liste()}};
-    const k = typeof kullanici === 'string' ? kullanici.trim().toLowerCase() : '';
-    const s = this.sql.exec<{id: string; ofis: string | null}>('SELECT id, ofis FROM sahipler WHERE kullanici = ?', k).toArray()[0];
-    if (!s) return {durum: 404, hata: 'kullanici'};
-    // Panel yalnız ekibin: hesap yalnız ortak yapılabilir (eski müşteri hesabı böyle açılır).
-    if (ofis !== null && ofis !== undefined && ofis !== '') return {durum: 400, hata: 'musteri_hesabi_yok'};
-    const yeni: string | null = null;
-    this.sql.exec('UPDATE sahipler SET ofis = ? WHERE id = ?', yeni, s.id);
-    return {durum: 200, veri: {kullanici: k, rol: yeni ? 'musteri' : 'ortak', ofis: yeni}};
   }
 
   /** Yönetim yolu: ofisin muhasebe programı etiketini değiştirir (dizin + ofis nesnesi). Botun yeteneğini değiştirmez. */
