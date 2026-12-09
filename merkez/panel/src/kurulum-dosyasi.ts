@@ -9,6 +9,7 @@ const CMD_BAS = [
   'chcp 65001 >nul',
   'title KAOS Dijital Personel kurulumu',
   'set "KAOS_KURULUM=%~f0"',
+  'set "KAOS_SAHIP=%~1"',
   'powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:KAOS_KURULUM,[Text.Encoding]::UTF8); $i=$s.IndexOf(\'#PS-\'+\'BASLA\'); Invoke-Expression $s.Substring($i)"',
   'echo.',
   'pause',
@@ -43,9 +44,31 @@ function PyBul {
   }
   return $null
 }
+function Yazilabilir($klasor) {
+  # Klasor yoksa sorun yok (olusturulacak). Varsa icine dosya yazilabiliyor mu; kilit dosyasi acilabiliyor mu.
+  if (-not (Test-Path -LiteralPath $klasor)) { return $true }
+  try {
+    $t = Join-Path $klasor ('.yazma-denemesi-' + [guid]::NewGuid().ToString('N'))
+    [IO.File]::WriteAllText($t, 'x'); Remove-Item -LiteralPath $t -Force
+    foreach ($f in (Get-ChildItem -LiteralPath $klasor -File -ErrorAction SilentlyContinue)) { $s = [IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'ReadWrite'); $s.Close() }
+    return $true
+  } catch { return $false }
+}
+$yonetici = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$sahip = $env:KAOS_SAHIP
+if (-not $sahip) { $sahip = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
 try {
   Write-Host ''
   Write-Host '  KAOS Dijital Personel kuruluyor. Bu pencereyi kapatmayin.' -ForegroundColor White
+  $veri = Join-Path $env:ProgramData 'KAOS'
+  if (-not $yonetici -and -not ((Yazilabilir (Join-Path $veri 'ofis')) -and (Yazilabilir (Join-Path $veri 'kod\kaos-ortak-main\ofis\kaos_ofis')))) {
+    # Onceki kurulum yonetici olarak yapilmis: dosyalar bu kullaniciya yazilamiyor. Bir kez yonetici izni istenir, izinler duzeltilir.
+    Write-Host ''
+    Write-Host '  Onceki kurulum yonetici olarak yapilmis. Izinleri duzeltmek icin Windows bir kez onay isteyecek: "Evet" deyin.' -ForegroundColor Yellow
+    try { Start-Process -FilePath $env:ComSpec -ArgumentList ('/c ""' + $env:KAOS_KURULUM + '" ' + $sahip + '"') -Verb RunAs } catch { throw 'Yonetici onayi verilmedi. Dosyayi yeniden calistirip "Evet" deyin.' }
+    Write-Host '  Kurulum yeni pencerede devam ediyor. Bu pencereyi kapatabilirsiniz.' -ForegroundColor Yellow
+    return
+  }
   Adim 'Python kontrol ediliyor'
   $py = PyBul
   if (-not $py) {
@@ -70,8 +93,12 @@ try {
   if (Test-Path -LiteralPath $ofis) {
     Adim 'Calisan eski surum durduruluyor'
     Push-Location $ofis
-    try { & $py -m kaos_ofis kapat 2>$null | Out-Null } catch {}
+    try { & $py -m kaos_ofis kapat --bekle 20 2>$null | Out-Null } catch {}
     Pop-Location
+    # Kapanmayan (ya da kilidi bozuk kalmis) eski servis zorla durdurulur.
+    Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -like '*kaos_ofis*calistir*' } |
+      ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }
   }
   Adim 'Program indiriliyor'
   $zip = Join-Path $kok 'kaos.zip'
@@ -88,10 +115,9 @@ try {
   if (-not $eslesti -and -not $kimlik) { throw 'Eslestirme yapilamadi. Kodun suresi dolmus olabilir: panelden yeni kurulum dosyasi alin.' }
   if (-not $eslesti) { Write-Host '    Kod daha once kullanilmis; bilgisayar zaten bagli gorunuyor, devam ediliyor.' -ForegroundColor Yellow }
 
-  $veri = Join-Path $env:ProgramData 'KAOS'
-  if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+  if ($yonetici) {
     # Yonetici olarak calistirildiysa dosyalar Administrators grubuna ait olur; acilista normal yetkiyle baslayan servis yazamaz.
-    & icacls $veri /grant ($env:USERDOMAIN + '\' + $env:USERNAME + ':(OI)(CI)M') /T /C /Q | Out-Null
+    & icacls $veri /grant ('*' + $sahip + ':(OI)(CI)M') /T /C /Q | Out-Null
   }
 
   Adim 'Acilista kendiliginden baslama ayarlaniyor'

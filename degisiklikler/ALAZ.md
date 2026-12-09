@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 06:15 · [Alaz] kurulum: yönetici kalıntısında kendini yükseltir, eski servisi zorla kapatır
+- Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts`
+- Ne: Önceki kurulum yönetici olarak yapıldıysa (veri/kod dosyaları kullanıcıya yazılamıyor) dosya bir kez UAC onayı isteyip kendini yönetici olarak yeniden başlatır ve izinleri asıl kullanıcının SID'ine verir. Eski servisi kapatma beklemesi 90 sn'den 20 sn'ye indi; kapanmayan `kaos_ofis calistir` süreçleri zorla durdurulur. İzin verme kullanıcı adı yerine SID ile.
+- Neden: Ediz'in ikinci kurulumu "Çalışan eski sürüm durduruluyor" adımında takıldı (ilk kurulum yönetici olarak yapılmıştı).
+- Doğrulama: yazılabilirlik denetimi yasaklı dosyayla False, normalde True. Eski servis açıkken Türkçe yoldan koşu: eski kapandı, yeni ayakta, 15 sn, TAMAM. Panel e2e 185/185. UAC dalı gerçekten tetiklenmedi (onay penceresi açacağı için).
+- Durum: bitti
+
 ## 2026-12-09 06:00 · [Alaz] kurulum: penceresiz servis + ayakta mı denetimi
 - Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts`, `ofis/kaos_ofis/__main__.py`
 - Ne: Servis artık pythonw ile penceresiz başlıyor (Başlangıç'ta .lnk kısayolu, eski .cmd siliniyor). Kurulum, servisin 10 sn sonra hâlâ ayakta olduğunu denetliyor; değilse başlangıç hatasını ve günlüğün sonunu ekrana basıp "tamamlanamadı" diyor. Dosya yolu ortam değişkeniyle okunuyor (Türkçe karakter, boşluk, parantez, tırnak sorun olmuyor). Yönetici olarak çalıştırılırsa veri klasörüne kullanıcıya yazma izni veriliyor. `calistir` çökerse sebebi `gunluk/baslangic-hata.log` dosyasına yazıyor.
