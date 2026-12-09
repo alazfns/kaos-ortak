@@ -1,5 +1,3 @@
-# KONUM: bu dosya `.github/workflows/kurulum-denemesi.yml` olarak durunca çalışır. Oraya `workflow` izni olan bir
-# GitHub oturumuyla taşınır (bkz. kurulum/README.md, "Temiz Windows denemesi"); o zamana dek burada bekler.
 # Kurulum paketinin temiz Windows'ta uçtan uca denemesi.
 # Her koşu sıfırdan açılan bir Windows makinesinde çalışır: paket üretilir, gerçek panel kodu makinenin içinde
 # rastgele sırlarla başlatılır, örnek ofis açılır, paket müşterideki gibi KUR.cmd ile gerçek konuma ve yönetici

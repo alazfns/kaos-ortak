@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 22:50 · [Alaz] kurulum: temiz Windows denemesi iş akışı devrede
+- Dosyalar: `.github/workflows/kurulum-denemesi.yml` (`kurulum/deneme/` altından taşındı), `kurulum/README.md`
+- Ne: Alaz GitHub oturumuna `workflow` iznini onayladı; iş akışı yerine taşındı. Her koşuda sıfırdan açılan Windows Server 2022 ve 2025 makinelerinde `uctan_uca.py --gercek` çalışır: paket üretilir, panel makinenin içinde rastgele sırlarla açılır, paket gerçek konuma ve yönetici izinleriyle kurulur, denetlenir, yeniden kurulur, kaldırılır.
+- Neden: Sahaya gitmeden önce paketi bu bilgisayarın dışında, temiz bir Windows'ta sıfırdan denemek.
+- Doğrulama: denenmedi (ilk koşu bu gönderimle başlar; sonucu bir sonraki kayıtta).
+- Durum: açık / devam ediyor
+
 ## 2026-12-09 22:35 · [Alaz] kurulum: tek seferlik kurulum paketi, panelden indirme, temiz Windows denemesi
 - Dosyalar: `kurulum/paket/` (`KUR.cmd`, `kurulum.ps1`, `sistem-hazirligi.ps1`, `KALDIR.cmd`, `kaldir.ps1`, `DURUM.cmd`, `OKU-BENI.txt`, `marka/`), `kurulum/paketle.py`, `kurulum/deneme/uctan_uca.py`, `kurulum/deneme/kurulum-denemesi.yml`, `kurulum/README.md`, `kurulum/gelistirici/`, `merkez/panel/README.md`, `merkez/panel/public/durum.js`, `ofis.js`, `merkez/panel/src/ofis.ts`, `merkez/panel/test/e2e.mjs`, `.gitignore`
 - Ne: Müşteri bilgisayarına tek seferde kurulum paketi. Kişiye özel değil: içinde kod, anahtar, müşteri verisi yok; ofisi kurulumda yazılan eşleştirme kodu belirler. Paket kendi çalışma ortamını (gömülü Python 3.12.10, özeti ve imzası doğrulanır) ve programı (`ofis` + `cekirdek`, denetçi ve tetikçi dahil) taşır, her dosyayı SHA-256 ile denetler, internetten başka bir şey indirmez. 8 adım: denetim, Windows izinleri (tek yönetici onayı: klasör izni, yalnız dışarı doğru güvenlik duvarı kuralı, oturum açılınca başlatma görevi, prizdeyken uyumama; isteğe bağlı Defender istisnası), çalışma ortamı, program, yerel sınama, ofise bağlama, otomatik başlatma, doğrulama. Onay verilmezse sınırlı kipte kurar. Yeniden çalıştırma güncellemedir (bağlantı ve veri korunur, eski sürüm saklanır). DENK K.A.O.S. marka kimliğinde pencere ve HTML raporu; `KALDIR.cmd` her şeyi geri alır. `paketle.py --panele` paketi panelin `/indir/` yoluna koyar; panelde eşleştirme ekranında ve Cihaz sekmesinde "Kurulum paketi" kutusu indirir. Panelde tetikçi durumu denetim cevabından okunur (sekme doğrudan açılınca "bilinmiyor" görünüyordu).

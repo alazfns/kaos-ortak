@@ -9,7 +9,7 @@ eşleştirme kodu belirler. Aynı paket her müşteride kullanılır.
 | `paket/` | Müşteriye giden dosyalar: `KUR.cmd`, `kurulum.ps1`, `sistem-hazirligi.ps1`, `KALDIR.cmd`, `kaldir.ps1`, `DURUM.cmd`, `OKU-BENI.txt`, `marka/` |
 | `paketle.py` | Paketi üretir: program kodu (`git archive HEAD ofis cekirdek`) + gömülü Python + `surum.json` (her dosyanın SHA-256'sı) → `dist/DENK-KAOS-Kurulum-<sürüm>.zip` |
 | `deneme/uctan_uca.py` | Paketin uçtan uca denemesi (üret, yerelde panel aç, kur, denetle, yeniden kur, kaldır) |
-| `deneme/kurulum-denemesi.yml` | Aynı denemeyi temiz Windows'ta (GitHub Actions) koşturan iş akışı |
+| `../.github/workflows/kurulum-denemesi.yml` | Aynı denemeyi temiz Windows'ta (GitHub Actions) koşturan iş akışı |
 | `gelistirici/` | Geliştirici / teknisyen bilgisayarı için araç denetimi (Git, GitHub CLI, Python, Node) |
 
 ## Sahada gidişat
@@ -86,17 +86,10 @@ Deneme canlı sisteme dokunmaz: paneli o makinede rastgele sırlarla başlatır,
 
 ### Temiz Windows denemesi
 
-`deneme/kurulum-denemesi.yml` aynı denemeyi `--gercek` kipinde, sıfırdan açılan Windows Server 2022 ve 2025 makinelerinde koşturur
-(gerçek konum, yönetici izinleri, güvenlik duvarı kuralı, uyku ayarı, kaldırma). Çalışması için dosyanın
-`.github/workflows/kurulum-denemesi.yml` konumunda durması gerekir; GitHub bu konuma yalnız `workflow` izni olan oturumdan
-gönderime izin verir:
-
-```
-gh auth refresh -h github.com -s workflow
-git mv kurulum/deneme/kurulum-denemesi.yml .github/workflows/kurulum-denemesi.yml
-```
-
-Sonra commit ve push; iş akışı kendiliğinden başlar, kurulum raporu ve günlüğü koşunun ekinde durur.
+`.github/workflows/kurulum-denemesi.yml` aynı denemeyi `--gercek` kipinde, sıfırdan açılan Windows Server 2022 ve 2025 makinelerinde koşturur
+(gerçek konum, yönetici izinleri, güvenlik duvarı kuralı, uyku ayarı, kaldırma). `kurulum/`, `ofis/` ya da `cekirdek/` değişip `main`'e
+gönderilince kendiliğinden, GitHub'da Actions sekmesinden de elle başlar. Kurulum raporu, günlüğü ve üretilen paket koşunun ekinde durur.
+İş akışı dosyasını değiştiren gönderim `workflow` izni olan GitHub oturumu ister (`gh auth refresh -h github.com -s workflow`).
 
 ## Ne denendi, ne denenmedi
 
