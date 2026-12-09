@@ -87,6 +87,9 @@ export function sure(f) {
 /** Geri sayım: "14:32". */
 export function geriSayim(f) {
   f = Math.max(0, Math.floor(f));
+  // Kurulum bağlantısı 30 gün geçerli: uzun sürede gün/saat, son saatte dakika:saniye.
+  if (f >= 86400) return `${Math.floor(f / 86400)} gün ${Math.floor((f % 86400) / 3600)} sa`;
+  if (f >= 3600) return `${Math.floor(f / 3600)} sa ${Math.floor((f % 3600) / 60)} dk`;
   return `${Math.floor(f / 60)}:${String(f % 60).padStart(2, '0')}`;
 }
 

@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 19:50 · [Alaz] panel: 30 günlük kod süresi okunur gösteriliyor
+- Dosyalar: `merkez/panel/public/ui.js`
+- Ne: Kalan süre 1 saatten uzunsa "29 gün 23 sa" / "5 sa 12 dk", son saatte dakika:saniye. Önceden "43199:59" görünüyordu (30 güne çıkınca ortaya çıktı).
+- Neden: Paneli baştan sona elle gezerken görüldü.
+- Doğrulama: yerelde tarayıcıda yönetici girişi (yerel deneme parolası), uzak ofisler, ofis açma, kurulum penceresi, ofis sayfası ve Çalışma/Kullanım/Cihaz sekmeleri gezildi; süre "29 gün 23 sa" göründü. e2e 161/161. Canlıya alındı (f52a45cf).
+- Durum: bitti.
+
 ## 2026-12-09 19:30 · [Alaz] panel: tek yönetici girişi (DENK gibi), rol ve hesap katmanı kalktı
 - Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/src/ortak.ts`, `merkez/panel/public/app.js`, `merkez/panel/public/ofis.js`, `merkez/panel/public/api.js`, `merkez/panel/public/app.css`, `merkez/panel/public/index.html`, `merkez/panel/test/e2e.mjs`, `merkez/panel/README.md`
 - Ne: Alaz'ın kararı: biz merkeziz (host), panel uzak ofislerdeki ajanı denetleme ve token/API harcamasını görme yeri; müşteri, rol, kullanıcı adı katmanı yok. Giriş artık DENK yönetici ekranı gibi tek alan: "Yönetici parolası" (Cloudflare sırrı `YONETICI_PAROLASI`, en az 12). Kaldırılanlar: ilk kurulum (`KURULUM_KODU`), davet ve davet kabulü, `/api/yonetim/davet`, `/api/yonetim/rol`/`hesap`, müşteri/ortak rolü, kullanıcı adı alanları, "Kullanıcı ekle" düğmesi. Eski kullanıcı hesaplarının oturumları geçersiz. Liste başlığı "Uzak ofisler". Claude erişimi (`X-KAOS-Api`, `araclar/merkez.py`) aynen duruyor.
