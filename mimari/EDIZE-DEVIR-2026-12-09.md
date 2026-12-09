@@ -90,8 +90,8 @@ Ofis servisi komutları (`ofis/README.md`): `esle`, `tani`, `calistir`, `kapat`,
 
 ## 7. Yayındaki panele nasıl girersin
 
-Panel artık birden fazla hesabı destekliyor. Alaz ilk hesabı açınca sana **panel adresini ve tek kullanımlık bir
-davet kodunu** iletecek (24 saat geçerli). Giriş ekranında "Davet kodum var"a basıp kendi kullanıcı adını ve parolanı
+Panel birden fazla hesabı destekliyor. Alaz sana **panel adresini ve tek kullanımlık bir davet kodunu** özelden
+iletir (24 saat geçerli; repo herkese açık olduğu için burada yazmıyor). Kodun süresi geçtiyse Alaz'dan yenisini iste. Giriş ekranında "Davet kodum var"a basıp kendi kullanıcı adını ve parolanı
 belirlersin; parolanı kimse görmez. Şu an yetki ayrımı yok: her hesap bütün ofisleri görür ve yönetir. Yayındaki
 panelde yalnız deneme ofisi olacak; gerçek ofis bağlanmadı.
 

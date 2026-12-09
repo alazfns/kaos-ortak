@@ -289,6 +289,17 @@ try {
   cerez = cerezAl(r);
 
   baslik('Davet koduyla ikinci hesap');
+  {
+    const z = String(simdi());
+    let y = await post('/api/yonetim/davet', {}, {oturum: false});
+    ok('imzasız yönetim daveti gövdesiz 404', y.durum === 404 && y.metin === '');
+    y = await post('/api/yonetim/davet', {}, {oturum: false, basliklar: {'X-KAOS-Yonetim': `${z}.${H('yanlis-sir-'.repeat(4), `admin:${z}.davet`)}`}});
+    ok('yanlış sırla yönetim daveti 404', y.durum === 404);
+    y = await post('/api/yonetim/davet', {}, {oturum: false, basliklar: {'X-KAOS-Yonetim': `${z}.${H(vars.PANEL_SECRET, `admin:${z}.davet`)}`}});
+    ok('panel sırrıyla hesapsız davet kodu üretilir', y.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-/.test(y.veri?.kod ?? ''));
+    y = await post('/api/davet-kabul', {kod: y.veri.kod, kullanici: 'yonetim.davetli', parola: 'yonetim-parola-123'}, {oturum: false});
+    ok('yönetim davetiyle hesap açılır', y.durum === 200 && y.veri?.kullanici === 'yonetim.davetli');
+  }
   r = await post('/api/davet', {}, {oturum: false});
   ok('oturumsuz davet 401', r.durum === 401);
   const davet = await post('/api/davet', {});

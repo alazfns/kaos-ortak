@@ -54,7 +54,7 @@ async function benYukle() {
 function yonlendir() {
   if (!ben) return;
   ustCiz();
-  if (!ben.kurulu) return kurulumEkrani();
+  if (!ben.kurulu && !ben.giris) return location.hash === '#/davet' ? davetEkrani() : kurulumEkrani();
   if (!ben.giris) return location.hash === '#/davet' ? davetEkrani() : girisEkrani();
   const m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(kullanim|cihaz))?$/.exec(location.hash);
   if (m) {
@@ -115,6 +115,7 @@ function kurulumEkrani() {
       alan('kullanici', 'Kullanıcı adı', h('input', {id: 'kullanici', name: 'kullanici', autocomplete: 'username', required: true, minlength: '3', maxlength: '40', spellcheck: 'false', autocapitalize: 'none', 'aria-describedby': 'kullanici-ipucu'}), 'Küçük harf, rakam, nokta, tire, alt çizgi; 3-40 karakter.'),
       alan('parola', 'Parola', h('input', {id: 'parola', name: 'parola', type: 'password', autocomplete: 'new-password', required: true, minlength: '10', 'aria-describedby': 'parola-ipucu'}), 'En az 10 karakter.'),
       alan('parola2', 'Parola (tekrar)', h('input', {id: 'parola2', name: 'parola2', type: 'password', autocomplete: 'new-password', required: true})),
+      h('p', {class: 'soluk'}, h('a', {href: '#/davet', text: 'Davet kodum var'})),
     ],
     dugme: 'Hesabı aç',
     gonder: async f => {

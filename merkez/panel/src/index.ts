@@ -11,6 +11,7 @@ import {
   bos,
   hata,
   hmacHex,
+  sabitEsit,
   json,
   metin,
   panelKoken,
@@ -204,7 +205,7 @@ function durumDenetimi(req: Request, env: Env, url: URL): Response | null {
 }
 
 type Rota =
-  | {ad: 'ben' | 'kurulum' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'davet' | 'davetKabul'}
+  | {ad: 'ben' | 'kurulum' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'davet' | 'davetKabul' | 'davetYonetim'}
   | {ad: 'ofis' | 'kod' | 'iptal' | 'aski' | 'bilet' | 'komut' | 'gorevler' | 'mesajlar' | 'kullanim'; ofis: string}
   | {ad: 'gorev'; ofis: string; gorev: string};
 
@@ -217,6 +218,7 @@ function rotaBul(yontem: string, yol: string): Rota | null {
   if (yol === '/api/cikis') return P ? {ad: 'cikis'} : null;
   if (yol === '/api/davet') return P ? {ad: 'davet'} : null;
   if (yol === '/api/davet-kabul') return P ? {ad: 'davetKabul'} : null;
+  if (yol === '/api/yonetim/davet') return P ? {ad: 'davetYonetim'} : null;
   if (yol === '/api/ofisler') return G ? {ad: 'ofisler'} : P ? {ad: 'ofisAc'} : null;
   const m = /^\/api\/ofisler\/([0-9a-f-]{36})(?:\/([a-z-]+)(?:\/([A-Za-z0-9._:-]{1,64}))?)?$/.exec(yol);
   if (!m || !UUID_RE.test(m[1])) return null;
@@ -274,6 +276,14 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
             ? await d.davetKabul(g.kod, g.kullanici, g.parola, ip, yeni)
             : await d.giris(g.kullanici, g.parola, ip, yeni);
       return sonucCevabi(s, s.durum === 200 ? {'Set-Cookie': cerezYaz(env, url, belirtec, OTURUM_MUTLAK_SN)} : undefined);
+    }
+    case 'davetYonetim': {
+      // Panel sırrını elinde tutan (yayını yapan) hesapsız davet üretir: başlık `zaman.H(PANEL_SECRET, "admin:"+zaman+".davet")`.
+      const [z, imza] = (req.headers.get('X-KAOS-Yonetim') ?? '').split('.');
+      const zaman = Number(z);
+      const beklenen = await hmacHex(env.PANEL_SECRET!, `admin:${z}.davet`);
+      if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
+      return sonucCevabi(await d.davetAc(null));
     }
     case 'cikis':
       if (ozet) await d.cikis(ozet);

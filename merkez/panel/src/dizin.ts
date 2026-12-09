@@ -197,20 +197,20 @@ export class Dizin extends DurableObject<Env> {
   }
 
   /** Girişli kullanıcı, bir kişinin kendi hesabını açabileceği tek kullanımlık kod üretir. Depoda yalnız HMAC özeti durur. */
-  async davetAc(oturumOzeti: string): Promise<Sonuc> {
-    const o = this.oturumBul(oturumOzeti);
+  async davetAc(oturumOzeti: string | null): Promise<Sonuc> {
+    // oturumOzeti null: panel sırrıyla imzalı yönetim isteği (index.ts doğrular); hesap açılmadan da davet üretilebilir.
+    const o = oturumOzeti ? this.oturumBul(oturumOzeti) : {sahip: 'yonetim'};
     if (!o) return {durum: 401, hata: 'oturum'};
     const kod = kodUret();
     const ozet = await hmacHex(this.env.PANEL_SECRET!, `davet:${kod}`);
     const bitis = simdi() + DAVET_SURE_SN;
-    this.sql.exec('DELETE FROM davetler WHERE bitis < ? OR kullanildi = 1', simdi());
+    this.sql.exec('DELETE FROM davetler WHERE bitis < ?', simdi() - 86400);
     this.sql.exec('INSERT INTO davetler (ozet, acan, bitis) VALUES (?, ?, ?)', ozet, o.sahip, bitis);
     return {durum: 201, veri: {kod: kodGoster(kod), bitis, sure: DAVET_SURE_SN}};
   }
 
   /** Davet koduyla yeni hesap. Yanlış, süresi geçmiş ve kullanılmış kodun hepsi aynı cevaptır. */
   async davetKabul(kod: unknown, kullanici: unknown, parola: unknown, ip: string, oturumOzeti: string): Promise<Sonuc> {
-    if (!this.sahipVar()) return {durum: 404};
     const anahtar = `davet:${ip}`;
     const bekle = this.sinirda(anahtar, SINIR.davet);
     if (bekle) return {durum: 429, hata: 'deneme_siniri', bekle};
@@ -234,6 +234,7 @@ export class Dizin extends DurableObject<Env> {
     this.sql.exec('UPDATE davetler SET kullanildi = 1 WHERE ozet = ?', ozet);
     const id = crypto.randomUUID();
     this.sql.exec('INSERT INTO sahipler (id, kullanici, parola, olusturma) VALUES (?, ?, ?, ?)', id, k, kayit, simdi());
+    this.sahipVarMi = true;
     this.temizle(anahtar);
     this.oturumAc(id, oturumOzeti);
     return {durum: 200, veri: {kullanici: k}};

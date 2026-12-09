@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 03:20 · [Alaz] panel: hesap açılmadan davet kodu (yayını yapan üretir)
+- Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/app.js`, `merkez/panel/test/e2e.mjs`, `mimari/MERKEZ-PROTOKOLU.md`, `mimari/EDIZE-DEVIR-2026-12-09.md`
+- Ne: `POST /api/yonetim/davet`: panel sırrıyla imzalı istek, hiçbir hesap yokken de tek kullanımlık davet kodu üretir. `davet-kabul` artık sahip yokken de çalışır (ilk hesap davetle açılabilir). Kurulum ekranına "Davet kodum var" bağlantısı. Panel yeniden yayınlandı; Alaz ve Ediz için birer kod üretildi (repo dışında, Alaz'da).
+- Neden: Ediz'in girebilmesi Alaz'ın önce hesap açmasına bağlıydı; iki kişi de birbirini beklemeden kendi parolasıyla girebilmeli.
+- Doğrulama: panel e2e 134/134 (4 yeni: imzasız 404, yanlış sır 404, doğru imzayla kod, o kodla hesap). `tsc` temiz. Yayındaki panelde imzalı istekle iki kod üretildi (201). **Denenmedi:** yayındaki panelde kodla hesap açma (kodlar Alaz ve Ediz'in; kullanılmadı).
+- Durum: bitti.
+
 ## 2026-12-09 03:11 · [Alaz] Ediz için devir notu ve "bekleyen haber" kuralı
 - Dosyalar: `mimari/EDIZE-DEVIR-2026-12-09.md` (yeni), `mimari/ekran-2026-12-09/` (8 ekran görüntüsü, yalnız örnek veri), `AGENTS.md`
 - Ne: Ediz'in tek belgeden görebilmesi için 8-9 Aralık gecesinin özeti: parçalar, ekran görüntüleri, denenen / denenmeyen ayrımı, yayında çıkan iki kusur, yerelde nasıl bakılacağı, panele davetle giriş, Ediz'den beklenenler, bilinen açıklar. `AGENTS.md`'ye "Karşı taraftan bekleyen haber" bölümü eklendi: karşı tarafın modeli, günlüğünde "gösterildi" kaydı yoksa oturumun ilk cevabında haberi söyler ve belgeyi gösterir.
