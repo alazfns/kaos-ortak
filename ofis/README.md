@@ -18,6 +18,7 @@ Hepsi `ofis/` klasöründen `python -m kaos_ofis <komut>` ile çalışır. Veri 
 | `calistir` | Servisi ön planda çalıştırır. |
 | `kapat [--bekle 90]` | Çalışan servisi düzgünce kapatır; süren araç çağrısının bitmesini bekler. |
 | `durum` | Görev ve kuyruk özeti. Servise dokunmaz (salt okur). |
+| `denetim [--simdi] [--json]` | Denetçi kaydı: verilen işler gerçekten bitti mi (bitti, şüpheli, eksik, takıldı, gecikiyor, iptal) ve dikkat isteyen işlerin hangi kalemde neyinin eksik olduğu. Servis denetimi dakikada bir kendisi yapar; `--simdi` beklemeden bir tur çalıştırır. Şüpheli iş varsa çıkış kodu 1. |
 | `ofis-durdur` / `ofis-devam` | Acil durdurma ve geri alma. Merkez olmadan da çalışır. |
 | `yurutucu` | Masaüstü yürütücüsü; servis ayrı oturumdaysa kullanıcının oturumunda çalışır. |
 | `eklenti-denetle dosya.py` | Bir araç eklentisini sözleşmeye göre denetler. |

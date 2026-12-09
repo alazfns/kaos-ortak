@@ -217,7 +217,7 @@ function durumDenetimi(req: Request, env: Env, url: URL): Response | null {
 
 type Rota =
   | {ad: 'ben' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'programYonetim'}
-  | {ad: 'ofis' | 'kod' | 'iptal' | 'aski' | 'bilet' | 'komut' | 'gorevler' | 'mesajlar' | 'kullanim'; ofis: string}
+  | {ad: 'ofis' | 'kod' | 'iptal' | 'aski' | 'bilet' | 'komut' | 'gorevler' | 'mesajlar' | 'kullanim' | 'denetim'; ofis: string}
   | {ad: 'gorev'; ofis: string; gorev: string};
 
 function rotaBul(yontem: string, yol: string): Rota | null {
@@ -234,7 +234,7 @@ function rotaBul(yontem: string, yol: string): Rota | null {
   if (!alt) return G ? {ad: 'ofis', ofis} : null;
   if (gorev) return alt === 'gorevler' && G ? {ad: 'gorev', ofis, gorev} : null;
   const postlar = {'esleme-kodu': 'kod', 'cihaz-iptal': 'iptal', aski: 'aski', bilet: 'bilet', komut: 'komut'} as const;
-  const getler = {gorevler: 'gorevler', mesajlar: 'mesajlar', kullanim: 'kullanim'} as const;
+  const getler = {gorevler: 'gorevler', mesajlar: 'mesajlar', kullanim: 'kullanim', denetim: 'denetim'} as const;
   if (P && alt in postlar) return {ad: postlar[alt as keyof typeof postlar], ofis};
   if (G && alt in getler) return {ad: getler[alt as keyof typeof getler], ofis};
   return null;
@@ -361,6 +361,11 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
       return sonuc(await ofis.gorev(rota.gorev, imlecSayi(q.get('once'))));
     case 'mesajlar':
       return sonuc(await ofis.mesajlar(imlecSayi(q.get('once')), sayiParam(q.get('adet'), 50, 100)));
+    case 'denetim': {
+      const sonucQ = q.get('sonuc');
+      if (sonucQ && !/^[a-z]{1,20}$/.test(sonucQ)) return hata(400, 'istek');
+      return sonuc(await ofis.denetim(sonucQ, imlecSayi(q.get('once')), sayiParam(q.get('adet'), 50, 200)));
+    }
     case 'kullanim': {
       const gun = q.get('gun');
       if (gun && !/^(\d{1,2}|\d{4}-\d{2}-\d{2})$/.test(gun)) return hata(400, 'istek');

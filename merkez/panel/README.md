@@ -79,6 +79,8 @@ bu değişken yayında tanımlanmazsa `sure_sn` yok sayılır (kod her zaman 1 s
 | mesaj | son 500 | |
 | komut | son 300 | 24 saatte ofise ulaşmayan komut "süresi doldu" (arayüzde "iletilemedi") |
 | yönetim işlemi | son 100 | |
+| denetim (işin son hükmü) | son 1000 iş | |
+| denetim kaydı | son 5000 satır | ofiste tamamı durur (`audit_log`) |
 | günlük kullanım | 120 gün | gün sınırı Türkiye saati |
 
 Budama eşik %10 aşılınca yapılır (her yazmada değil).
@@ -87,7 +89,8 @@ Budama eşik %10 aşılınca yapılır (her yazmada değil).
 
 `gorev` görevi yukarı-yazar (eski `guncelleme` ile gelen özet yok sayılır), `adim` adımı ekler (aynı `n` bir kez),
 `kullanim` görev ve gün sayaçlarına eklenir (giriş ya da çıkış yoksa sıfır yazılmaz, "bilinmeyen" sayılır),
-`komut` komut kaydını uygulandı/reddedildi yapar, `tani` son tanı özetini saklar. Aynı olay kimliği ikinci kez
+`komut` komut kaydını uygulandı/reddedildi yapar, `tani` son tanı özetini saklar, `denetim` işin son hükmünü yukarı-yazar
+(eski `zaman` ile gelen hüküm yok sayılır) ve denetim kaydına bir satır ekler. Aynı olay kimliği ikinci kez
 işlenmez; sayaçlar çift artmaz. Bilinmeyen tür kaydedilir ama işlenmez. Geçersiz olay `reddedilen` listesinde döner.
 
 ## Belirteç ve tahmini tutar

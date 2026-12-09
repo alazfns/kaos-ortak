@@ -73,6 +73,10 @@ CREATE TABLE IF NOT EXISTS usage(
 CREATE TABLE IF NOT EXISTS office_state(k TEXT PRIMARY KEY, v TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS office_commands(
   id TEXT PRIMARY KEY, name TEXT, task_id TEXT, source TEXT, ok INTEGER, result TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS audits(
+  task_id TEXT PRIMARY KEY, verdict TEXT, claim TEXT, findings TEXT, detail TEXT, items TEXT, sig TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS audit_log(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, verdict TEXT, claim TEXT, findings TEXT, detail TEXT, items TEXT, at REAL);
 CREATE INDEX IF NOT EXISTS ix_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 """
@@ -84,7 +88,8 @@ CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 #   4: tasks.wait_kind (dış beklemenin türü: masaüstünü bekleyen iş, masaüstü dönmeden uyandırılmaz)
 #   5: decisions.docs (kararın kapsadığı belge/satırlar), questions.taxpayer + questions.cond (görevler arası soru hafızası)
 #   6: usage.cache_write (önbelleğe yazılan belirteç; eski satırlar NULL = bilinmiyor/0)
-SURUM = 6
+#   7: audits + audit_log (denetçi: işin gerçekten bitip bitmediğinin bağımsız denetimi ve kaydı)
+SURUM = 7
 # Eski veritabanlarına eklenecek sütunlar (CREATE TABLE IF NOT EXISTS var olan tabloya sütun eklemez).
 EK_SUTUNLAR = {
     "tasks": [("sig", "TEXT"), ("kind", "TEXT"), ("recipe", "TEXT"), ("target", "TEXT"),

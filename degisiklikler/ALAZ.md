@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 21:30 · [Alaz] denetçi: emir gerçekten bitti mi, kaydı ve panelde Denetim sekmesi
+- Dosyalar: `cekirdek/kaos_cekirdek/denetci.py` (yeni), `cekirdek/kaos_cekirdek/depo.py` (şema 7: `audits`, `audit_log`), `cekirdek/tests/test_denetci.py` (yeni), `ofis/kaos_ofis/servis.py`, `ofis/kaos_ofis/olaylar.py`, `ofis/kaos_ofis/__main__.py`, `ofis/tests/test_servis.py`, `ofis/README.md`, `merkez/panel/src/ofis.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/ofis.js`, `merkez/panel/public/app.js`, `merkez/panel/public/app.css`, `merkez/panel/test/e2e.mjs`, `merkez/panel/README.md`, `mimari/MERKEZ-PROTOKOLU.md`, `araclar/merkez.py`
+- Ne: Alaz'ın isteği: "ana amaç emirin bitip bitmediğini denetlemek, veriler saklansın, her ofisin paneline denetim kaydı yeri". Denetçi iş deposunu döngüden bağımsız ve salt okuyarak yeniden inceler: tamam kalemin kanıtı, yazmanın programdan geri okunması, belirsiz/yarım yazma, cevapsız soru, açık kalem, sonuç mesajının yetkiliye gerçekten gitmesi. Hüküm: bitti / şüpheli / eksik / takıldı / gecikiyor (açık ve 24 saati aşmış) / iptal. Servis dakikada bir tur atar; hüküm her değiştiğinde `audit_log`'a silinmeyen bir satır yazılır. Panele `denetim` olayı gider (yalnız hüküm, iddia, sabit bulgu kodu ve sayı; hangi kalem olduğu ofiste kalır). Panelde ofis sayfasına "Denetim" sekmesi: hüküm sayıları, işlerin son hükmü (göreve tıklayınca Çalışma'da açılır), denetim kaydı (sayfalı). Ofiste `python -m kaos_ofis denetim [--simdi] [--json]`, merkezde `python araclar/merkez.py denetim <ofis> [--sonuc supheli]`.
+- Neden: Personelin "bitti" demesi yetmez; ekip hangi işin gerçekten bittiğini kanıtıyla görmeli.
+- Doğrulama: çekirdek 137/137 (yeni 11 denetçi testi: gerçekten biten iş, kuyrukta kalan sonuç mesajı, kanıtsız kalem, geri okunmamış yazma, kalemsiz bitti, kısmi iş, geciken iş, kayıt tekrarı, işe dokunmama, içerik sızmaması); ofis 36/36 (denetim olayının panele gitmesi); ölçüm 10/10; `tsc --noEmit -p panel` temiz; e2e 169/169 (yeni: geçersiz hüküm reddi, eski hükmün sonu geri almaması, bulgu kodu süzgeci, kayıt sayfalama). Yerelde örnek veriyle tarayıcıda Denetim sekmesi açılıp görüldü. Gerçek ofiste ve canlı panelde denenmedi.
+- Durum: açık. Canlıya alınmadı (bu bilgisayarda Cloudflare girişi ve yayın sırları yok); ofislere yeni servis sürümü dağıtılmadı.
+
 ## 2026-12-09 20:25 · [Alaz] panel: yönetici parolası canlıda tanımlandı
 - Dosyalar: yok (Cloudflare sırrı `YONETICI_PAROLASI`; değer repoda değil, Alaz'da ve Ediz'de)
 - Ne: Alaz'ın isteğiyle parola üretildi, `wrangler secret put` ile kaos-panel'e girildi, Ediz'e WhatsApp'tan iletildi.

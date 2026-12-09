@@ -21,6 +21,7 @@ import uuid
 import weakref
 
 from kaos_cekirdek import Cekirdek, Kapi, ModelKatmani, OpenAIUyumlu, komut_uygula
+from kaos_cekirdek import denetci
 from kaos_cekirdek import depo as D
 from kaos_cekirdek.model import KALICI, ModelHatasi, Surucu
 from kaos_cekirdek.standart import standart_araclar
@@ -40,6 +41,7 @@ YURUTUCU_DOSYASI = "yurutucu.bin"     # masaüstü yürütücünün bağlanacağ
 KAPAT_DOSYASI = "servis.kapat"        # bu dosya belirince servis düzgünce kapanır (python -m kaos_ofis kapat)
 SUREN = (D.ACCEPTED, D.RUNNING)
 GUNLUK_SAKLAMA_GUN = 30
+DENETIM_ARALIGI_SN = 60.0   # denetçi turu: işlerin gerçekten bitip bitmediği bu aralıkla yeniden denetlenir
 
 
 class ServisHatasi(Exception):
@@ -204,6 +206,7 @@ class Servis:
         self._son_durum_bakisi = 0.0
         self._outbox_bekle, self._outbox_sonra = 0.0, 0.0
         self._son_uzlasma = 0.0
+        self._son_denetim = 0.0
         self._son_kalp = 0.0
         self._olay_son = 0.0
         self._olay_araligi = float((self.ayar.diger or {}).get("olay_araligi_sn", 10.0))
@@ -449,6 +452,15 @@ class Servis:
             self._son_uzlasma = t
             for n in self.cekirdek.teslim_uzlastir(self._teslim_sorgula):
                 self.log(f"[outbox] {n}")
+        if t - self._son_denetim >= DENETIM_ARALIGI_SN:
+            self._son_denetim = t
+            try:
+                for s in denetci.denetle(self.cekirdek.depo):
+                    if s["hukum"] in (denetci.SUPHELI, denetci.TAKILDI, denetci.GECIKEN):
+                        self.log(f"[denetim] {s['gorev']}: {denetci.HUKUM_ADI[s['hukum']]} "
+                                 f"({', '.join(b['kod'] for b in s['bulgular'])})")
+            except Exception as h:   # denetim işi durdurmaz
+                self.log(f"[denetim] tur yapılamadı: {h!r}")
         acil = False
         for o, ek in self.uretici.topla():
             self._canli(o, ek)

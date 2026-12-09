@@ -171,6 +171,7 @@ ve `X-KAOS: 1` başlığı ister; `Origin` panelin kendi adresi değilse reddedi
 | `POST /api/ofisler/{id}/komut` `{"id","ad","gorev"}` | Komutu kaydeder (durum `bekliyor`); sekme aynı `id` ile kapıdan da yollar |
 | `GET /api/ofisler/{id}/gorevler?durum=&once=` · `GET .../gorevler/{gid}` | Görev listesi (imleçli) · görev + adımlar |
 | `GET /api/ofisler/{id}/mesajlar?once=` | Sohbet geçmişi (imleçli) |
+| `GET /api/ofisler/{id}/denetim?sonuc=&once=&adet=` | Denetim: hüküm sayımı, her işin son hükmü (görev türüyle) ve denetim kaydı (her hüküm değişikliği bir satır, sayfalı) |
 | `GET /api/ofisler/{id}/kullanim?gun=` | Model kullanımı: ofisin bildirdiği kullanım olayları (gün sınırı Türkiye saati) ve ayrıca model geçidinin kendi sayacı (gün sınırı UTC) |
 
 `GET .../gorevler/{gid}` cevabı `{"gorev","adimlar","daha_eski","sayilan_kullanim"}` taşır. `sayilan_kullanim`, bu
@@ -205,6 +206,7 @@ kalıcı kayıt panelden gelir; kapı düşükken panel en çok bir aralık geri
 | `kullanim` | `{"adim","profil","saglayici","model","giris","onbellek","cikis"}` |
 | `komut` | `{"id","ad","ok","sonuc"}` |
 | `tani` | `{"ozet":{...}}` (yalnız sayı ve evet/hayır; firma adı, veritabanı adı gitmez) |
+| `denetim` | `{"sonuc":"bitti\|supheli\|eksik\|takildi\|geciken\|iptal","iddia","zaman","bulgular":[{"kod","sayi"}],"kalem":{"1":n,...}}` (denetçinin hükmü; bulgu kodu sabit, hangi kalemde olduğu ofiste kalır) |
 
 **Merkeze ne gitmez:** belge dosyası, belge içeriği, fatura satırı, firma ve mükellef adı, VKN/TCKN, veritabanı adı.
 Kalıcı panel kaydı yalnız üst veridir: durum, sayı, araç adı, sonuç hali. Yetkilinin kendi sohbeti (yazdığı mesaj ve

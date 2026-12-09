@@ -464,6 +464,26 @@ try {
   ok('tarih (YYYY-AA-GG) geçide aynen iletilir', kulGun.durum === 200 && getGun(sonGet()) === bugun && kulGun.veri.gecit?.veri?.gun === bugun && kulGun.veri.bas === bugun && kulGun.veri.bit === bugun, JSON.stringify(kulGun.veri?.gecit));
   const kulVarsayilan = await istek(`/api/ofisler/${A}/kullanim`);
   ok('gun verilmezse de geçit okunur (son 14 gün)', kulVarsayilan.durum === 200 && kulVarsayilan.veri.gecit?.veri?.ornek === true && getGun(sonGet()) === '', JSON.stringify(kulVarsayilan.veri?.gecit));
+  baslik('Denetim: hüküm, kayıt ve süzgeç');
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [
+    {id: 'd:1:g1', zaman: t0, tur: 'denetim', gorev: 'g1', veri: {sonuc: 'bitti', iddia: 'completed', zaman: t0 - 5, bulgular: [{kod: 'sonuc_bekliyor', sayi: 1}], kalem: {5: 4}}},
+    {id: 'd:2:g1', zaman: t0, tur: 'denetim', gorev: 'g1', veri: {sonuc: 'supheli', iddia: 'completed', zaman: t0, bulgular: [{kod: 'sonuc_gitmedi', sayi: 1}, {kod: 'KOTU KOD', sayi: 3}], kalem: {5: 4}}},
+    {id: 'd:3:g2', zaman: t0, tur: 'denetim', gorev: 'g2', veri: {sonuc: 'eksik', iddia: 'partially_completed', zaman: t0, bulgular: [{kod: 'acik_kalem', sayi: 2}]}},
+    {id: 'd:4:g3', zaman: t0, tur: 'denetim', gorev: 'g3', veri: {sonuc: 'bilinmeyen', iddia: 'completed'}},
+    {id: 'd:5:g1', zaman: t0, tur: 'denetim', gorev: 'g1', veri: {sonuc: 'bitti', iddia: 'completed', zaman: t0 - 60}},
+  ]});
+  ok('denetim olayları: geçersiz hüküm reddedilir', r.durum === 200 && r.veri.alinan.length === 4 && r.veri.reddedilen.length === 1 && r.veri.reddedilen[0].id === 'd:4:g3', JSON.stringify(r.veri));
+  const den = await istek(`/api/ofisler/${A}/denetim`);
+  const dg1 = den.veri?.isler?.find(x => x.gorev === 'g1');
+  ok('denetim: sayım işlerin son hükmünü sayar', den.durum === 200 && den.veri.sayim.supheli === 1 && den.veri.sayim.eksik === 1 && den.veri.sayim.bitti === 0, JSON.stringify(den.veri?.sayim));
+  ok('denetim: sıra dışı eski hüküm son hükmü geri almaz', dg1?.sonuc === 'supheli' && dg1.tur === 'fatura_isleme', JSON.stringify(dg1));
+  ok('denetim: geçersiz bulgu kodu atılır', JSON.stringify(dg1?.bulgular) === JSON.stringify([{kod: 'sonuc_gitmedi', sayi: 1}]), JSON.stringify(dg1?.bulgular));
+  ok('denetim kaydı: her hüküm bir satır, yeniden eskiye', den.veri.kayit.length === 4 && den.veri.kayit[0].gorev === 'g1' && den.veri.kayit[0].sonuc === 'bitti', JSON.stringify(den.veri.kayit));
+  const denS = await istek(`/api/ofisler/${A}/denetim?sonuc=eksik&adet=2`);
+  ok('denetim süzgeci ve sayfalama', denS.durum === 200 && denS.veri.isler.length === 1 && denS.veri.isler[0].gorev === 'g2' && denS.veri.kayit.length === 2 && denS.veri.sonraki !== null, JSON.stringify(denS.veri));
+  const denE = await istek(`/api/ofisler/${A}/denetim?once=${denS.veri.sonraki}&adet=2`);
+  ok('denetim kaydı: daha eski sayfa', denE.durum === 200 && denE.veri.kayit.length === 2 && denE.veri.sonraki === null, JSON.stringify(denE.veri));
+  ok('denetim: bozuk süzgeç 400', (await istek(`/api/ofisler/${A}/denetim?sonuc=X1`)).durum === 400);
   baslik('Adım başına belirteç ve önbellek yazma');
   const g1c = await istek(`/api/ofisler/${A}/gorevler/g1`);
   const ad1 = g1c.veri.adimlar.find(x => x.n === 1);

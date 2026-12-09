@@ -17,6 +17,7 @@ Kullanım (yalnız Python standart kütüphanesi):
   python araclar/merkez.py kod <ofis>                    # yeni kurulum bağlantısı (eskisi geçersiz olur)
   python araclar/merkez.py aski <ofis> al|kaldir          # askıya al / askıyı kaldır
   python araclar/merkez.py kullanim <ofis> [--gun 2026-12-09]
+  python araclar/merkez.py denetim <ofis> [--sonuc supheli]   # denetçi: işler gerçekten bitti mi (hüküm + kayıt)
 <ofis> yerine ofis adının bir parçası ya da id'nin başı yazılabilir.
 """
 from __future__ import annotations
@@ -160,6 +161,12 @@ def k_kullanim(a) -> None:
     print(json.dumps(istek("GET", f"/api/ofisler/{o['id']}/kullanim{q}"), ensure_ascii=False, indent=1))
 
 
+def k_denetim(a) -> None:
+    o = ofis_bul(a.ofis)
+    q = "?adet=50" + (f"&sonuc={urllib.parse.quote(a.sonuc)}" if a.sonuc else "")
+    print(json.dumps(istek("GET", f"/api/ofisler/{o['id']}/denetim{q}"), ensure_ascii=False, indent=1))
+
+
 # ---------------------------------------------------------------- kapı (canlı mesaj)
 class _Ws:
     """En küçük WebSocket istemcisi (metin çerçeveleri, istemci maskeli). Yalnız bu araç için."""
@@ -284,6 +291,7 @@ def main() -> None:
     x = alt.add_parser("kod"); x.add_argument("ofis"); x.set_defaults(f=k_kod)
     x = alt.add_parser("aski"); x.add_argument("ofis"); x.add_argument("durum", choices=("al", "kaldir")); x.set_defaults(f=k_aski)
     x = alt.add_parser("kullanim"); x.add_argument("ofis"); x.add_argument("--gun"); x.set_defaults(f=k_kullanim)
+    x = alt.add_parser("denetim"); x.add_argument("ofis"); x.add_argument("--sonuc"); x.set_defaults(f=k_denetim)
     a = p.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")

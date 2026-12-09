@@ -149,6 +149,31 @@ class PaneldenIs(Taban):
         self.assertEqual(s.cekirdek.depo.q1("SELECT COUNT(*) c FROM tasks")["c"], 0)
 
 
+    def test_denetci_biten_isi_dogrular_kaydi_panele_gider(self):
+        s = self.servis()
+        self.kapi.mesaj_ver(str(uuid.uuid4()), "TST-0001 numaralı faturayı işle")
+        self.calis(s)
+        s.tur()                      # sonuç mesajı gider
+        s._son_denetim = 0.0
+        s.tur()                      # denetim turu
+        tid = self.kapi.soylenen[0]["gorev"]
+        kayit = s.cekirdek.depo.q1("SELECT * FROM audits WHERE task_id=?", tid)
+        self.assertEqual((kayit["verdict"], kayit["claim"]), ("bitti", D.COMPLETED))
+        self.assertTrue(s.panel_adimi(), self.gunluk)
+        denetim = [o for o in self.panel.olaylar.values() if o["tur"] == "denetim"]
+        self.assertEqual(len(denetim), 1)
+        self.assertEqual(denetim[0]["gorev"], tid)
+        self.assertEqual(denetim[0]["veri"]["sonuc"], "bitti")
+        self.assertEqual(denetim[0]["veri"]["kalem"]["5"], 1)
+        ham = json.dumps(denetim, ensure_ascii=False)
+        for yasak in ("TST-0001", "ORNEK-A", "detail", "ayrinti"):
+            self.assertNotIn(yasak, ham)
+        # hüküm değişmedikçe yeni kayıt ve olay yok
+        s._son_denetim = 0.0
+        s.tur()
+        self.assertEqual(s.cekirdek.depo.q1("SELECT COUNT(*) n FROM audit_log")["n"], 1)
+
+
 class Komutlar(Taban):
     def test_kalp_cevabindaki_komut_bir_kez_uygulanir_sonucu_bildirilir(self):
         s = self.servis()

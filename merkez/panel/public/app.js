@@ -1,5 +1,5 @@
 // KAOS Merkez arayüzü: giriş akışı, yönlendirme, ofis listesi. Ofis ekranı ofis.js içinde.
-// Çerçevesiz ES modülleri; dış istek yok. Yönlendirme adres çubuğundaki # ile: #/ ve #/ofis/<id>[/kullanim|/cihaz].
+// Çerçevesiz ES modülleri; dış istek yok. Yönlendirme adres çubuğundaki # ile: #/ ve #/ofis/<id>[/denetim|/kullanim|/cihaz].
 
 import {api, hataMetni, oturumOlayi} from './api.js';
 import {h, ik, rozet, goreliZaman, sayi, simdi, PROGRAM, hataKutusu, bosDurum, yukleniyor, zamanlayiciBaslat, pencere, duyur, kalanSure} from './ui.js';
@@ -55,7 +55,7 @@ function yonlendir() {
   if (!ben) return;
   ustCiz();
   if (!ben.giris) return girisEkrani();
-  const m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(kullanim|cihaz))?$/.exec(location.hash);
+  const m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(denetim|kullanim|cihaz))?$/.exec(location.hash);
   if (m) {
     if (ekran?.ofisId === m[1]) {
       ekran.bolum(m[2] ?? 'calisma');

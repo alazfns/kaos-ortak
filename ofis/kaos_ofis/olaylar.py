@@ -129,6 +129,17 @@ class OlayUretici:
                              "veri": {"id": k["id"], "ad": k["name"], "ok": bool(k["ok"]), "sonuc": k["result"] or "",
                                       "kaynak": k["source"] or ""}}, {}))
 
+        # Denetim kayıtları: denetçinin her hüküm değişikliği bir olay. Yalnız hüküm, iddia, bulgu kodu ve sayılar gider;
+        # hangi kalemde olduğu (detail) ofiste kalır.
+        denetim_i = self.sdb.imlec("denetim", 0)
+        yeni_denetim = denetim_i
+        for d in self.depo.q("SELECT * FROM audit_log WHERE id>? ORDER BY id LIMIT 500", denetim_i):
+            yeni_denetim = d["id"]
+            olaylar.append(({"id": f"d:{d['id']}:{d['task_id']}"[:100], "zaman": d["at"], "tur": "denetim", "gorev": d["task_id"],
+                             "veri": {"sonuc": d["verdict"], "iddia": d["claim"], "zaman": int(d["at"]),
+                                      "bulgular": json.loads(d["findings"] or "[]"),
+                                      "kalem": json.loads(d["items"] or "{}")}}, {}))
+
         # Görev özetleri: güncellenen ya da yeni adımı olan görevler. İmza değişmediyse olay üretilmez.
         izler: dict[str, str] = {}
         yeni_gorev = gorev_i
@@ -148,11 +159,12 @@ class OlayUretici:
             olaylar.append(({"id": f"g:{tid}:{imza}", "zaman": g["updated_at"] or simdi, "tur": "gorev", "gorev": tid,
                              "veri": ozet}, {}))
 
-        if olaylar or ilk or yeni_adim != adim_i or yeni_kul != kul_i or yeni_gorev != gorev_i or yeni_komut != komut_i:
+        if (olaylar or ilk or yeni_adim != adim_i or yeni_kul != kul_i or yeni_gorev != gorev_i or yeni_komut != komut_i
+                or yeni_denetim != denetim_i):
             self.sdb.olaylari_yaz([o for o, _ in olaylar],
                                   {"basladi": 1, "adim": yeni_adim, "kullanim": yeni_kul, "gorev": yeni_gorev,
-                                   "komut": yeni_komut}, izler)
-        # Görev özeti adımdan sonra gelsin diye sıralama korunur: adımlar, kullanım, komutlar, sonra özetler.
+                                   "komut": yeni_komut, "denetim": yeni_denetim}, izler)
+        # Görev özeti adımdan sonra gelsin diye sıralama korunur: adımlar, kullanım, komutlar, denetim, sonra özetler.
         return olaylar
 
     def ekle(self, kimlik: str, tur: str, veri: dict, gorev: str | None = None) -> dict:

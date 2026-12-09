@@ -1,4 +1,4 @@
-// Ofis ekranı: durum şeridi, sohbet, canlı çalışma, görevler, kullanım, cihaz.
+// Ofis ekranı: durum şeridi, sohbet, canlı çalışma, görevler, denetim, kullanım, cihaz.
 // Veri: açılışta ve elle yenilemede panelden okunur; sonrası yalnız kapıdan gelen olayla akar (yoklama yok).
 
 import {api, hataMetni, ApiHatasi} from './api.js';
@@ -12,6 +12,7 @@ import {ofisDurumu, gostergeler, eslemeGoster} from './durum.js';
 
 const BOLUMLER = [
   ['calisma', 'Çalışma', 'canli'],
+  ['denetim', 'Denetim', 'tik'],
   ['kullanim', 'Kullanım', 'grafik'],
   ['cihaz', 'Cihaz', 'cihaz'],
 ];
@@ -20,6 +21,33 @@ const MOBIL = [
   ['canli', 'Canlı çalışma', 'canli'],
   ['gorevler', 'Görevler', 'liste'],
 ];
+// Denetçinin hükümleri ve bulguları (cekirdek/kaos_cekirdek/denetci.py ile aynı kodlar).
+const DENETIM = {
+  bitti: {ad: 'Gerçekten bitti', ton: 'tamam', alt: 'her kalem kanıtlı, sonuç yetkiliye ulaştı'},
+  supheli: {ad: 'Şüpheli', ton: 'kotu', alt: 'bitti denmiş, kanıt ya da teslim eksik'},
+  eksik: {ad: 'Eksik bitti', ton: 'uyari', alt: 'açık kalem kaldı'},
+  takildi: {ad: 'Takıldı', ton: 'kotu', alt: 'iş ilerlemiyor'},
+  geciken: {ad: 'Gecikiyor', ton: 'bekle', alt: 'açık ve 24 saati aştı'},
+  iptal: {ad: 'İptal edildi', ton: 'notr', alt: 'iş iptal edildi'},
+};
+const BULGU = {
+  kalem_yok: 'İş kalemlere bölünmemiş',
+  kanitsiz_kalem: 'Tamam sayılan kalemin kanıtı yok',
+  dogrulanmamis_yazma: 'Yazma programdan geri okunmamış',
+  belirsiz_yazma: 'Sonucu belirsiz yazma',
+  yarim_yazma: 'Yarım kalmış yazma',
+  acik_kalem: 'Tamamlanmamış kalem',
+  cevapsiz_soru: 'Cevapsız soru',
+  sonuc_gitmedi: 'Sonuç mesajı gitmedi',
+  teslim_belirsiz: 'Sonuç mesajının teslimi belirsiz',
+  yetkilide: 'Yetkilinin üstlendiği kalem',
+  inceleme_acik: 'İncelemesi açık kalem',
+  yalniz_izle: 'Yalnız izle: programa yazılmadı',
+  sonuc_bekliyor: 'Sonuç mesajı gönderiliyor',
+  sure_asildi: 'Süre aşıldı',
+};
+const denetimHukum = s => DENETIM[s] ?? {ad: s || 'Bilinmiyor', ton: 'bilinmiyor', alt: ''};
+const bulguMetni = b => `${BULGU[b.kod] ?? b.kod}${b.sayi > 1 ? ` (${b.sayi})` : ''}`;
 const KAPI_DURUM = {
   baglaniyor: {metin: 'Kapıya bağlanıyor', ton: 'notr', ik: 'baglanti'},
   bagli: {metin: 'Canlı', ton: 'iyi', ik: 'baglanti'},
@@ -106,6 +134,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
     bolum: BOLUMLER.some(b => b[0] === ilkBolum) ? ilkBolum : 'calisma',
     mobil: 'sohbet',
     kullanimGun: '14',
+    denetimSuzgec: '',
     gorulenOlay: new Set(),
     // Belirteç sayacı = panelin toplamı (belirtecTaban) + panelin henüz saymadığı, kapıdan gelen kullanım olayları.
     // sayilan: panelin o toplama kattığı olay kimlikleri; null ise henüz bilinmiyor (ayrıntı yüklenmedi), ekleme yapılmaz.
@@ -136,6 +165,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
   el.gorevPanel = h('section', {class: 'panel p-gorevler', id: 'p-gorevler', 'aria-labelledby': 'b-gorevler'});
   el.canliPanel = h('section', {class: 'panel p-canli', id: 'p-canli', 'aria-labelledby': 'b-canli'});
   el.sohbetPanel = h('section', {class: 'panel p-sohbet', id: 'p-sohbet', 'aria-labelledby': 'b-sohbet'});
+  el.denetim = h('div', {class: 'bolum-ic'});
   el.kullanim = h('div', {class: 'bolum-ic'});
   el.cihaz = h('div', {class: 'bolum-ic'});
 
@@ -154,6 +184,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
   const bolumler = {
     calisma: h('div', {class: 'bolum', id: 'bolum-calisma', role: 'tabpanel', 'aria-labelledby': 't-calisma'},
       mobilListe, h('div', {class: 'calisma-izgara'}, el.gorevPanel, el.canliPanel, el.sohbetPanel)),
+    denetim: h('div', {class: 'bolum', id: 'bolum-denetim', role: 'tabpanel', 'aria-labelledby': 't-denetim'}, el.denetim),
     kullanim: h('div', {class: 'bolum', id: 'bolum-kullanim', role: 'tabpanel', 'aria-labelledby': 't-kullanim'}, el.kullanim),
     cihaz: h('div', {class: 'bolum', id: 'bolum-cihaz', role: 'tabpanel', 'aria-labelledby': 't-cihaz'}, el.cihaz),
   };
@@ -1198,6 +1229,85 @@ export function ofisEkrani(ofisId, ilkBolum) {
     el.gonder.disabled = S.kapiDurum === 'yok';
   }
 
+  // ---------------------------------------------------------------- denetim
+
+  async function cizDenetim(eskiKayit = null) {
+    const secim = h('select', {id: 'denetim-suzgec', on: {change: e => {
+      S.denetimSuzgec = e.target.value;
+      cizDenetim();
+    }}}, [['', 'Bütün işler'], ...Object.entries(DENETIM).map(([k, d]) => [k, d.ad])].map(([v, ad]) => h('option', {value: v, text: ad, selected: v === S.denetimSuzgec})));
+    const ust = h('div', {class: 'panel-ust'}, h('h2', {text: 'Denetim'}),
+      h('div', {class: 'suzgec'}, h('label', {for: 'denetim-suzgec', class: 'kucuk soluk', text: 'Hüküm'}), secim));
+    const aciklama = h('p', {class: 'soluk kucuk', text: 'Denetçi, dijital personelin "bitti" dediği her işi ofisteki iş kaydından bağımsız olarak yeniden denetler: her kalemin kanıtı var mı, programa yazılan her kayıt geri okunarak doğrulanmış mı, cevapsız soru kalmış mı, sonuç mesajı yetkiliye gerçekten gitmiş mi. İşe dokunmaz; yalnız hüküm verir ve kaydını tutar. Belge, firma ve tutar bilgisi merkeze gelmez; hangi kalemde olduğu ofiste "python -m kaos_ofis denetim" ile görülür.'});
+    if (!eskiKayit) el.denetim.replaceChildren(h('section', {class: 'panel genis-panel'}, ust, yukleniyor('Denetim yükleniyor')));
+    let r;
+    try {
+      const q = new URLSearchParams({adet: '50'});
+      if (S.denetimSuzgec) q.set('sonuc', S.denetimSuzgec);
+      if (eskiKayit) q.set('once', eskiKayit.sonraki);
+      r = await api(`/ofisler/${ofisId}/denetim?${q.toString()}`);
+    } catch (e) {
+      el.denetim.replaceChildren(h('section', {class: 'panel genis-panel'}, ust, hataKutusu('Denetim yüklenemedi', hataMetni(e))));
+      return;
+    }
+    if (S.bolum !== 'denetim') return;
+    const kayitlar = [...(eskiKayit?.kayit ?? []), ...r.kayit];
+    const ozetKart = (k, d) => h('div', {class: 'ozet-kart'}, h('div', {class: 'kucuk-baslik', text: d.ad}),
+      h('div', {class: 'ozet-sayi sayi', text: sayi(r.sayim?.[k] ?? 0)}), h('div', {class: 'soluk kucuk', text: d.alt}));
+    const bulgular = liste => (Array.isArray(liste) && liste.length
+      ? h('ul', {class: 'duz-liste kucuk'}, liste.map(b => h('li', {text: bulguMetni(b)})))
+      : h('span', {class: 'soluk', text: '—'}));
+    const iseGit = id => h('button', {type: 'button', class: 'dugme metin-dugme', on: {click: () => {
+      location.hash = `#/ofis/${ofisId}`;
+      gorevSec(id);
+    }}}, h('code', {text: id}));
+    const isTablosu = r.isler.length
+      ? h('div', {class: 'tablo-kutu', tabindex: '0', role: 'region', 'aria-label': 'İşlerin son denetim hükmü'},
+          h('table', {class: 'tablo'},
+            h('thead', {}, h('tr', {}, ['Görev', 'Tür', 'Personelin dediği', 'Denetim hükmü', 'Bulgular', 'Denetim zamanı'].map(b => h('th', {scope: 'col', text: b})))),
+            h('tbody', {}, r.isler.map(x => {
+              const d = denetimHukum(x.sonuc);
+              const g = gorevDurum(x.iddia);
+              return h('tr', {},
+                h('td', {}, iseGit(x.gorev)),
+                h('td', {class: 'soluk', text: x.tur || '—'}),
+                h('td', {}, rozet(g.ad, g.ton)),
+                h('td', {}, rozet(d.ad, d.ton)),
+                h('td', {}, bulgular(x.bulgular)),
+                h('td', {class: 'sayi'}, goreliZaman(x.zaman)));
+            }))))
+      : bosDurum('tik', S.denetimSuzgec ? 'Bu hükümde iş yok' : 'Henüz denetlenmiş iş yok',
+          'Personel bir işi kapattığında (ya da iş 24 saati aştığında) denetçi en geç bir dakika içinde hükmünü verir ve burada görünür.');
+    const kayitTablosu = kayitlar.length
+      ? h('div', {class: 'tablo-kutu', tabindex: '0', role: 'region', 'aria-label': 'Denetim kaydı'},
+          h('table', {class: 'tablo'},
+            h('thead', {}, h('tr', {}, ['Zaman', 'Görev', 'Personelin dediği', 'Hüküm', 'Bulgular'].map(b => h('th', {scope: 'col', text: b})))),
+            h('tbody', {}, kayitlar.map(x => {
+              const d = denetimHukum(x.sonuc);
+              return h('tr', {},
+                h('td', {class: 'sayi', text: tarihSaat(x.zaman)}),
+                h('td', {}, h('code', {text: x.gorev})),
+                h('td', {text: gorevDurum(x.iddia).ad}),
+                h('td', {}, rozet(d.ad, d.ton)),
+                h('td', {}, bulgular(x.bulgular)));
+            }))))
+      : h('p', {class: 'soluk kucuk', text: 'Denetim kaydı boş.'});
+    const dahaEski = r.sonraki
+      ? h('button', {type: 'button', class: 'dugme ikincil', on: {click: () => cizDenetim({kayit: kayitlar, sonraki: r.sonraki})}}, 'Daha eski kayıtlar')
+      : null;
+    el.denetim.replaceChildren(h('section', {class: 'panel genis-panel'},
+      ust,
+      aciklama,
+      h('div', {class: 'ozet-izgara'}, Object.entries(DENETIM).map(([k, d]) => ozetKart(k, d))),
+      h('h3', {class: 'kucuk-baslik', text: 'İşlerin son hükmü'}),
+      isTablosu,
+      h('h3', {class: 'kucuk-baslik', text: 'Denetim kaydı'}),
+      h('p', {class: 'soluk kucuk', text: 'Hüküm her değiştiğinde bir satır eklenir; kayıt düzeltilmez, silinmez (panel son 5000 satırı tutar, ofiste tamamı durur).'}),
+      kayitTablosu,
+      dahaEski,
+    ));
+  }
+
   // ---------------------------------------------------------------- kullanım
 
   async function cizKullanim() {
@@ -1471,6 +1581,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
       if (secili) t.setAttribute('aria-current', 'page');
       else t.removeAttribute('aria-current');
     }
+    if (S.bolum === 'denetim') cizDenetim();
     if (S.bolum === 'kullanim') cizKullanim();
     if (S.bolum === 'cihaz') cizCihaz();
     // Gizli bölümün kaydırma konumu tutulmaz: çalışma bölümüne dönüşte sohbet ve adımlar en sondan açılır.

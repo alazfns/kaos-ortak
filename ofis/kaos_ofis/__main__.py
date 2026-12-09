@@ -223,6 +223,42 @@ def _durum(a) -> int:
 
 
 # --------------------------------------------------------------------------- tani
+def _denetim(a) -> int:
+    """Denetçinin kaydı: işlerin gerçekten bitip bitmediği. Şüpheli iş varsa çıkış kodu 1."""
+    from kaos_cekirdek import denetci
+    from kaos_cekirdek import depo as D
+    ayar = OfisAyari.oku(a.dizin)
+    if not os.path.exists(ayar.db_yolu):
+        print("İş deposu henüz yok: denetlenecek iş yok.")
+        return 0
+    depo = D.Depo(ayar.db_yolu)
+    try:
+        if a.simdi:
+            denetci.denetle(depo)
+        o = denetci.ozet(depo)
+    finally:
+        depo.kapat()
+    if a.json:
+        print(json.dumps(o, ensure_ascii=False, indent=2))
+        return 1 if o["sayim"][denetci.SUPHELI] else 0
+    print(f"Denetlenen iş: {o['toplam']}")
+    for h, ad in denetci.HUKUM_ADI.items():
+        print(f"  {ad:<36}: {o['sayim'].get(h, 0)}")
+    if not o["dikkat"]:
+        print()
+        print("Dikkat isteyen iş yok.")
+        return 0
+    print()
+    print("Dikkat isteyen işler:")
+    for d in o["dikkat"]:
+        print(f"- {d['gorev']}  {denetci.HUKUM_ADI[d['hukum']]}  (personelin dediği: {d['iddia']}, "
+              f"{time.strftime('%d.%m.%Y %H:%M', time.localtime(d['zaman']))})")
+        for b in d["bulgular"]:
+            kalemler = ", ".join(d["ayrinti"].get(b["kod"]) or [])
+            print(f"    {denetci.BULGULAR[b['kod']][1]}" + (f": {kalemler}" if kalemler else ""))
+    return 1 if o["sayim"][denetci.SUPHELI] else 0
+
+
 def _tani(a) -> int:
     s = _servis()
     ayar = OfisAyari.oku(a.dizin)
@@ -361,6 +397,9 @@ def main(argv: list[str] | None = None) -> int:
     k = komut("kapat", "çalışan servisi düzgünce kapatır")
     k.add_argument("--bekle", type=float, default=90.0, help="en çok kaç saniye beklensin (varsayılan 90)")
     komut("durum", "görev ve kuyruk özeti")
+    k = komut("denetim", "denetçi kaydı: verilen işler gerçekten bitti mi")
+    k.add_argument("--simdi", action="store_true", help="kayda bakmadan önce bir denetim turu çalıştır")
+    k.add_argument("--json", action="store_true", help="çıktıyı JSON olarak ver")
     k = komut("tani", "kurulum denetimi")
     k.add_argument("--json", action="store_true", help="çıktıyı JSON olarak ver")
     alt.add_parser("deneme", help="yerel zinciri ağ ve program olmadan sınar")
@@ -378,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.komut == "deneme":
         return 0 if kendini_sina.calistir() else 1
-    isleyici = {"esle": _esle, "calistir": _calistir, "kapat": _kapat, "durum": _durum, "tani": _tani, "yurutucu": _yurutucu,
+    isleyici = {"esle": _esle, "calistir": _calistir, "kapat": _kapat, "durum": _durum, "denetim": _denetim, "tani": _tani, "yurutucu": _yurutucu,
                 "eklenti-denetle": _eklenti_denetle, "ofis-durdur": lambda x: _ofis_komutu(x, "ofis_durdur"),
                 "ofis-devam": lambda x: _ofis_komutu(x, "ofis_devam")}.get(a.komut or "")
     if isleyici is None:
