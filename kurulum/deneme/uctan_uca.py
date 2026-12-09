@@ -96,10 +96,10 @@ PENCERE_OKU = ("Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; " 
                "[Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } }")
 
 
-def pencereli_kur(dosya: str) -> tuple[int, str]:
-    """Başlatıcıyı müşterideki gibi, kurulum penceresiyle çalıştırır. Pencerenin kendiliğinden başlayıp bittiğini ekrandaki
+def pencereli_kur(komut: list[str]) -> tuple[int, str]:
+    """Kurulum komutunu müşterideki gibi (Windows + R ile çalıştırılmış gibi), kurulum penceresiyle çalıştırır. Pencerenin kendiliğinden başlayıp bittiğini ekrandaki
     yazılardan okur (UI Automation), sonra pencereyi kapatır. Dönen metin pencerede görünen yazılardır."""
-    surec = subprocess.Popen(["cmd.exe", "/c", dosya], stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NEW_CONSOLE)
+    surec = subprocess.Popen(komut, stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NEW_CONSOLE)
     son, yazilar, goruldu = time.time() + 300, "", False
     while time.time() < son and surec.poll() is None:
         yazilar = ps(PENCERE_OKU)
@@ -201,12 +201,20 @@ def main() -> int:
         # Başlatıcı pencereli kurar; sınamada KUR.cmd seçenekleri bu değişkenle eklenir (penceresiz, gerekirse yalıtılmış kök).
         os.environ["KAOS_KURULUM_EK"] = " ".join(([] if a.pencereli else ["-Sessiz"]) + [(chr(34) + x + chr(34)) if (" " in x or os.sep in x) else x for x in ek])
         try:
-            cikis, cikti = pencereli_kur(inen) if a.pencereli else calistir(inen)
+            if a.pencereli:
+                # Panelde "Kurulum komutunu kopyala" ile verilen komutun aynısı: dosya inmez, betik panelden okunup çalıştırılır.
+                with urllib.request.urlopen(PANEL + "/kur/" + kod + "/ps", timeout=20) as r:
+                    betik_turu = r.headers.get("X-KAOS-Kurulum")
+                ok("panel dosyasız kurulum betiğini verdi", betik_turu == "paket-komut", str(betik_turu))
+                cikis, cikti = pencereli_kur(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                                              "[Net.ServicePointManager]::SecurityProtocol='Tls12'; iex (irm '" + PANEL + "/kur/" + kod + "/ps')"])
+            else:
+                cikis, cikti = calistir(inen)
         finally:
             os.environ.pop("KAOS_KURULUM_EK", None)
         cikti = cikti.replace(kod, "****")
         print("".join("    " + s + "\n" for s in cikti.splitlines() if s.strip()), end="", flush=True)
-        kuruldu = ok(f"başlatıcıyla kurulum bitti ({int(time.time() - t0)} sn), çıkış kodu 0", cikis == 0, cikti)
+        kuruldu = ok(("panelden kopyalanan komutla" if a.pencereli else "panelden inen dosyayla") + f" kurulum bitti ({int(time.time() - t0)} sn), çıkış kodu 0", cikis == 0, cikti)
         ok("başlatıcı indirdiği geçici paketi sildi", not [d for d in os.listdir(os.environ.get("PROGRAMDATA", "C:" + os.sep + "ProgramData")) if d.startswith("KAOS-Kurulum-")])
         if a.sakla and os.path.isdir(os.path.join(kok, "kurulum")):
             os.makedirs(a.sakla, exist_ok=True)

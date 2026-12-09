@@ -320,6 +320,18 @@ try {
     } else {
       ok('kurulum dosyası eşler ve açılışa ekler', t.includes('kaos_ofis esle --panel $PANEL --kod $KOD') && t.includes("GetFolderPath('Startup')") && t.includes('#PS-BASLA'));
     }
+    {
+      // Dosyasız yol: panelden kopyalanan komut bu metni indirip çalıştırır (irm | iex).
+      const rp = await fetch(TABAN + new URL(ind).pathname + '/ps');
+      const tp = await rp.text();
+      if (paketVar) {
+        ok('dosyasız kurulum betiği: düz metin, kod ve paket gömülü, hata halinde bekler',
+          rp.status === 200 && (rp.headers.get('content-type') ?? '').startsWith('text/plain; charset=utf-8') && rp.headers.get('x-kaos-kurulum') === 'paket-komut' &&
+          tp.startsWith('#PS-BASLA') && tp.includes(`$KOD = '${ofisA.veri.esleme.kod}'`) && tp.includes(`$ZIP = '${paketJson.dosya}'`) && tp.includes('Read-Host') && !tp.includes('__'), tp.slice(0, 200));
+      } else {
+        ok('paket yayında değilken dosyasız kurulum betiği yok (404)', rp.status === 404);
+      }
+    }
     ok('bozuk kodla kurulum dosyası gövdesiz 404', (await fetch(TABAN + '/kur/XXXX-XXXX-XXX!')).status === 404 && (await fetch(TABAN + '/kur/abc')).status === 404);
   }
   const A = ofisA.veri.ofis.id;

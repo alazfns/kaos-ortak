@@ -22,7 +22,7 @@ import {
 } from './ortak';
 import {type Dizin, OTURUM_MUTLAK_SN, type Sonuc, YONETIM_OZETI} from './dizin';
 import {KOMUTLAR, type OfisKayit} from './ofis';
-import {kurulumDosyasi, paketBilgisi, paketKurulumDosyasi} from './kurulum-dosyasi';
+import {kurulumDosyasi, paketBilgisi, paketKurulumBetigi, paketKurulumDosyasi} from './kurulum-dosyasi';
 
 export {Dizin} from './dizin';
 export {OfisKayit} from './ofis';
@@ -106,7 +106,7 @@ async function yonlendir(req: Request, env: Env, url: URL): Promise<Response> {
     if (yontem !== 'GET' && yontem !== 'HEAD') return bos();
     return env.ASSETS.fetch(new Request(new URL('/', url), {method: yontem}));
   }
-  const kur = /^\/kur\/([A-Za-z0-9-]{14})$/.exec(yol);
+  const kur = /^\/kur\/([A-Za-z0-9-]{14})(\/ps)?$/.exec(yol);
   if (kur) {
     // Çift tıklanan kurulum dosyası: kod ve panel adresi gömülü. Kod tek kullanımlık ve 30 günlük; geçerliliği eşlemede denetlenir.
     if (yontem !== 'GET' && yontem !== 'HEAD') return bos();
@@ -120,6 +120,14 @@ async function yonlendir(req: Request, env: Env, url: URL): Promise<Response> {
       paket = null;
     }
     const koken = panelKoken(env, url);
+    if (kur[2]) {
+      // Dosyasız yol: panelden kopyalanan komut bu metni indirip çalıştırır. Paket yayında değilse yoktur.
+      const betik = paket ? paketKurulumBetigi(koken, kur[1], paket) : null;
+      if (!betik) return bos();
+      return new Response(yontem === 'HEAD' ? null : betik, {
+        headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-KAOS-Kurulum': 'paket-komut'},
+      });
+    }
     const dosya = paket ? paketKurulumDosyasi(koken, kur[1], paket) : kurulumDosyasi(koken, kur[1]);
     if (!dosya) return bos();
     return new Response(yontem === 'HEAD' ? null : dosya, {

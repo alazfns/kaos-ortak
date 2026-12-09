@@ -236,6 +236,7 @@ try {
   Write-Host ('  KURULUM BAŞLATILAMADI: ' + $_.Exception.Message) -ForegroundColor Red
   Write-Host '  Bu pencerenin fotoğrafını çekip hizmet sağlayıcınıza gönderin.'
   if ($kok) { try { Remove-Item -LiteralPath $kok -Recurse -Force -ErrorAction SilentlyContinue } catch {} }
+  __BEKLE__
   exit 9
 }
 `;
@@ -255,11 +256,29 @@ export function paketBilgisi(j: unknown): PaketBilgisi | null {
 /** Paketi panelden indirip kurulumu kod gömülü başlatan dosya. Kod ya da panel adresi biçimsizse null. */
 export function paketKurulumDosyasi(panelUrl: string, kod: string, paket: PaketBilgisi): string | null {
   const k = kod.toUpperCase();
-  if (!KOD_RE.test(k) || !/^https?:\/\/[A-Za-z0-9.:-]+$/.test(panelUrl)) return null;
+  if (!KOD_RE.test(k) || !PANEL_RE.test(panelUrl)) return null;
+  // Hata halinde pencereyi cmd tarafı açık tutar (pause).
+  return [...PAKET_CMD_BAS, paketPs(panelUrl, k, paket, '')].join('\r\n').replace(/\r?\n/g, '\r\n');
+}
+
+/**
+ * Aynı kurulumun dosyasız hali: panelden kopyalanan tek satırlık komut bu metni indirip çalıştırır (irm | iex).
+ * Diske dosya inmediği için tarayıcının "zararlı olabilir" uyarısı, SmartScreen ve Windows 11'in Akıllı Uygulama
+ * Denetimi (internetten inen .cmd dosyasını onay sormadan engeller) devreye girmez.
+ */
+export function paketKurulumBetigi(panelUrl: string, kod: string, paket: PaketBilgisi): string | null {
+  const k = kod.toUpperCase();
+  if (!KOD_RE.test(k) || !PANEL_RE.test(panelUrl)) return null;
+  // Pencere PowerShell'in kendisidir: hata halinde kapanmadan önce okunabilsin diye bekler.
+  return paketPs(panelUrl, k, paket, "[void](Read-Host '  Kapatmak için Enter tuşuna basın')").replace(/\r?\n/g, '\r\n');
+}
+
+const PANEL_RE = /^https?:\/\/[A-Za-z0-9.:-]+$/;
+
+function paketPs(panelUrl: string, k: string, paket: PaketBilgisi, bekle: string): string {
   const mb = (paket.boyut / 1048576).toFixed(1).replace('.', ',');
-  const ps = PAKET_PS.replace('__PANEL__', panelUrl).replace('__KOD__', k).replace('__ZIP__', paket.dosya)
-    .replace('__SHA__', paket.sha256).replace('__MB__', mb);
-  return [...PAKET_CMD_BAS, ps].join('\r\n').replace(/\r?\n/g, '\r\n');
+  return PAKET_PS.replace('__PANEL__', panelUrl).replace('__KOD__', k).replace('__ZIP__', paket.dosya)
+    .replace('__SHA__', paket.sha256).replace('__MB__', mb).replace('__BEKLE__', bekle);
 }
 
 const KOD_RE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;

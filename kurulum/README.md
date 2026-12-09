@@ -30,17 +30,20 @@ Kurulumu okuyan ya da çalıştıran herkes (insan, Claude, Codex) için geçerl
 Kurulum **panelden** başlar. Paket elden ya da bellekle taşınmaz, kod elle yazılmaz.
 
 1. **Panelde ofisi tanımla** (önceden ya da sahada): Panel → "Yeni ofis" → ad ve muhasebe programı.
-2. **Kurulum yapılacak bilgisayarda paneli aç ve giriş yap.** Ofisin sayfası → Cihaz → **"Bu bilgisayara kur"**.
-   Küçük bir dosya iner (`DENK-KAOS-Kurulum.cmd`): içinde o ofisin tek kullanımlık kodu ve panel adresi vardır.
-3. **İnen dosyayı çalıştır.** Dosya kurulum paketini panelden kendisi indirir (10,8 MB), özetini denetler, açar ve
-   kurulum penceresini kod girilmiş olarak başlatır. Windows bir kez yönetici onayı ister: "Evet".
+2. **Kurulum yapılacak bilgisayarda paneli aç ve giriş yap.** Ofisin sayfası → Cihaz → **"Bu bilgisayara kur"** →
+   **"Kurulum komutunu kopyala"**. Komutun içinde o ofisin tek kullanımlık kodu ve panel adresi vardır.
+3. **Windows tuşu + R**, açılan "Çalıştır" kutusuna **Ctrl + V**, **Enter**. Komut kurulum betiğini panelden okuyup çalıştırır:
+   paketi panelden indirir (10,8 MB), özetini denetler, açar ve kurulum penceresini kod girilmiş olarak başlatır.
+   Windows bir kez yönetici onayı ister: "Evet". Bu yolda diske dosya inmediği için tarayıcının "zararlı olabilir" uyarısı,
+   SmartScreen ve Windows 11'in Akıllı Uygulama Denetimi devreye girmez.
 4. 8 adım yaklaşık yarım dakikada biter. Kurulum bitince **panel o ofisin sayfasında açılır**; ofis "Çevrimiçi" olur.
 5. WhatsApp ve muhasebe programı bağlantısı kurulumdan ayrıdır; mevcut WhatsApp oturumuna dokunulmaz, QR sıfırlanmaz.
 
-O bilgisayarda panele girilemiyorsa aynı pencerede "Kurulum bağlantısını kopyala" ile bağlantı gönderilir; bağlantı aynı dosyayı indirir.
-Elle kurulum (zip'i indir, ayıkla, `KUR`'a çift tıkla, kodu yaz) yedek yoldur; pencerede "Elle kurulum" altında durur.
+O bilgisayarda panele girilemiyorsa kopyalanan komut oraya gönderilir (WhatsApp yeterli) ve orada Windows + R ile çalıştırılır.
+Aynı kurulumu yapan dosya (`DENK-KAOS-Kurulum.cmd`) ve elle kurulum (zip'i indir, ayıkla, `KUR`'a çift tıkla, kodu yaz) yedek yollardır;
+pencerede "Diğer yollar" altında durur. **İkisi de Akıllı Uygulama Denetimi açık Windows 11'de engellenir** (aşağıdaki tablo).
 
-Başlatıcıyı panel üretir (`merkez/panel/src/kurulum-dosyasi.ts`, `/kur/<KOD>`). Yayında paket yoksa aynı adres eski tek dosyalık
+Betiği ve dosyayı panel üretir (`merkez/panel/src/kurulum-dosyasi.ts`; komut için `/kur/<KOD>/ps`, dosya için `/kur/<KOD>`). Yayında paket yoksa aynı adres eski tek dosyalık
 kurulumu verir (Python ve programı internetten kurar). Paketi üretmek ve panele koymak (yayından önce):
 
 ```
@@ -87,6 +90,8 @@ Yönetici onayı verilmezse: klasör izni ve görev kullanıcı yetkisiyle kurul
 | --- | --- | --- |
 | "Windows kişisel bilgisayarınızı korudu" | Paket imzasız; SmartScreen internetten inen imzasız dosyada uyarır | "Ek bilgi" → "Yine de çalıştır". Kalıcı çözüm kod imzalama sertifikası (yok) |
 | KUR "zip'ten çıkarın" diyor | Zip'in içinden çalıştırılmış | Önce "Tümünü ayıkla" |
+| İnen `DENK-KAOS-Kurulum.cmd` ya da zip'ten çıkan `KUR` hiç açılmıyor; "Bir Uygulama Denetimi ilkesi bu dosyayı engelledi" | Windows 11 Akıllı Uygulama Denetimi açık: internetten inen `.cmd` dosyasını onay sormadan engeller (10 Aralık'ta geliştirme bilgisayarında görüldü) | Dosya yerine paneldeki **kurulum komutunu** kullan (Windows + R). Elle kurulumda zip'i açmadan önce sağ tık → Özellikler → "Engeli kaldır" |
+| Tarayıcı inen dosyayı "zararlı olabilir" diye bekletiyor | Tarayıcılar `.cmd` indirmesini onaya bağlar | Kurulum komutunu kullan; dosya şartsa indirme balonunda "Sakla" |
 | Başlatıcı "paket indirilemedi" diyor | O bilgisayardan panele erişim yok ya da indirme yarıda kesildi | İnterneti denetle, dosyayı yeniden çalıştır |
 | Başlatıcı "paket eksik ya da bozuk" diyor | İnen paketin özeti panelin bildirdiğiyle aynı değil (yarım indirme, araya giren vekil) | Dosyayı yeniden çalıştır; sürerse ağdaki vekil/antivirüs incelenir |
 | Kurulum "kod kabul edilmedi" diyor | Dosya daha önce kullanılmış ya da sonradan yeni kod üretilmiş | Panelde yeniden "Bu bilgisayara kur" |
