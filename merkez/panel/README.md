@@ -50,7 +50,7 @@ TEST_KISA_SURE=1           # YALNIZ YEREL: eşleştirme kodunun süresi istekle 
 olmalı); çalışmıyorsa `wrangler dev`i geçici bir `--persist-to` klasörüyle kendisi başlatır ve kapatır. Kapı ve model
 geçidinin yönetim ucu yerine 8796'da sahte bir sunucu açar ve panelin yönetim imzasını orada doğrular.
 Süresi geçmiş kod testi `TEST_KISA_SURE=1` iken `POST /api/ofisler/{id}/esleme-kodu {"sure_sn":1}` ile yapılır;
-bu değişken yayında tanımlanmazsa `sure_sn` yok sayılır (kod her zaman 15 dakika).
+bu değişken yayında tanımlanmazsa `sure_sn` yok sayılır (kod her zaman 1 saat).
 
 ## Güvenlik
 
@@ -60,7 +60,7 @@ bu değişken yayında tanımlanmazsa `sure_sn` yok sayılır (kod her zaman 15 
 - **Deneme sınırı (15 dk pencere):** kullanıcı adı + IP çifti 5 hata → 429 (`Retry-After`); IP toplamı 20 hata → 429.
   Başarılı giriş o çiftin ve IP'nin sayacını sıfırlar (sınır sahibi kilitlemek için kullanılamaz). Kurulum kodu: IP başına 5.
   Eşleştirme kodu: IP başına 10 yanlış; yanlış / süresi geçmiş / kullanılmış kodun hepsi aynı gövdesiz 404.
-- **Davet:** girişli kullanıcı "Kullanıcı davet et" ile tek kullanımlık kod üretir (24 saat). Davet edilen kişi
+- **Davet:** girişli kullanıcı "Kullanıcı davet et" ile tek kullanımlık kod üretir (7 gün). Davet edilen kişi
   `<panel>/#/davet` adresinde kendi kullanıcı adını ve parolasını belirler; parolayı davet eden görmez. Yetki ayrımı
   yoktur: her hesap bütün ofisleri görür ve yönetir. Hesap silme ve parola değiştirme ekranı henüz yok.
 - **Oturum:** 32 rastgele bayt (base64url) çerezde; depoda yalnız SHA-256 özeti. 12 saat hareketsizlik, 14 gün mutlak süre.

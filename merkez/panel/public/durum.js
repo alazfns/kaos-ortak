@@ -62,7 +62,7 @@ export function eslemeGoster(esleme, ofisAd, {sonra} = {}) {
       ),
     ),
     h('ul', {class: 'bilgi-listesi'},
-      h('li', {text: 'Kod bir kez kullanılır ve 15 dakika geçerlidir. Bu pencere kapanınca kod bir daha gösterilmez.'}),
+      h('li', {text: 'Kod bir kez kullanılır ve 1 saat geçerlidir. Bu pencere kapanınca kod bir daha gösterilmez.'}),
       h('li', {text: 'Yeni kod üretilirse bu kod geçersiz olur.'}),
       h('li', {text: 'Bu kod WhatsApp QR kodu değildir.'}),
     ),

@@ -170,7 +170,7 @@ function davetVer() {
       h('p', {text: 'Bu kodu davet ettiğiniz kişiye iletin. Kişi aşağıdaki adreste kendi kullanıcı adını ve parolasını belirler.'}),
       h('div', {class: 'alan'}, h('div', {class: 'kucuk-baslik', text: 'Davet kodu'}), h('div', {class: 'esleme-kod sayi', text: r.kod})),
       h('div', {class: 'alan'}, h('div', {class: 'kucuk-baslik', text: 'Adres'}), h('code', {text: adres})),
-      h('p', {class: 'soluk', text: 'Kod bir kez kullanılır ve 24 saat geçerlidir. Bu pencere kapanınca kod bir daha gösterilmez. Davet edilen kişi bütün ofisleri görür ve yönetir.'}),
+      h('p', {class: 'soluk', text: 'Kod bir kez kullanılır ve 7 gün geçerlidir. Bu pencere kapanınca kod bir daha gösterilmez. Davet edilen kişi bütün ofisleri görür ve yönetir.'}),
       h('div', {class: 'pencere-dugmeler'},
         h('button', {type: 'button', class: 'dugme ikincil', text: 'Kodu kopyala', on: {click: () => navigator.clipboard?.writeText(r.kod).then(() => duyur('Kod kopyalandı'))}}),
         h('button', {type: 'button', class: 'dugme birincil', text: 'Kapat', on: {click: () => d.close()}})));

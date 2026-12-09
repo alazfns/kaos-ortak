@@ -37,8 +37,8 @@ export const OTURUM_HAREKETSIZ_SN = 12 * 3600;
 export const OTURUM_MUTLAK_SN = 14 * 24 * 3600;
 const PENCERE_SN = 15 * 60;
 const SINIR = {giris: 5, girisIp: 20, kurulum: 5, esle: 10, davet: 5};
-export const DAVET_SURE_SN = 24 * 3600;
-export const ESLEME_SURE_SN = 15 * 60;
+export const DAVET_SURE_SN = 7 * 24 * 3600;
+export const ESLEME_SURE_SN = 60 * 60;
 const KULLANICI_RE = /^[a-z0-9._-]{3,40}$/;
 export const PROGRAMLAR = ['luca', 'eta'] as const;
 
@@ -204,7 +204,7 @@ export class Dizin extends DurableObject<Env> {
     const kod = kodUret();
     const ozet = await hmacHex(this.env.PANEL_SECRET!, `davet:${kod}`);
     const bitis = simdi() + DAVET_SURE_SN;
-    this.sql.exec('DELETE FROM davetler WHERE bitis < ?', simdi() - 86400);
+    this.sql.exec('DELETE FROM davetler WHERE bitis < ?', simdi() - 86400); // süresi geçeni bir gün sonra siler
     this.sql.exec('INSERT INTO davetler (ozet, acan, bitis) VALUES (?, ?, ?)', ozet, o.sahip, bitis);
     return {durum: 201, veri: {kod: kodGoster(kod), bitis, sure: DAVET_SURE_SN}};
   }

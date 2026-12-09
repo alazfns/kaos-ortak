@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 03:42 · [Alaz] panel: eşleştirme kodu 1 saat, davet kodu 7 gün
+- Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/public/app.js`, `merkez/panel/public/durum.js`, `merkez/panel/test/e2e.mjs`, `merkez/panel/README.md`, `mimari/MERKEZ-PROTOKOLU.md`, `mimari/EDIZE-DEVIR-2026-12-09.md`
+- Ne: eşleştirme kodunun süresi 15 dakikadan 1 saate, davet kodunun süresi 24 saatten 7 güne çıktı. Panel yeniden yayınlandı.
+- Neden: Ediz sahada kurulum yaparken kodların süresi doldu.
+- Doğrulama: panel e2e 134/134, `tsc` temiz. Yayında yeni davet kodu 7 gün geçerli üretildi.
+- Durum: bitti. Ediz'in ofis servisi ("server" bilgisayarı) yayındaki kapıya bağlandı, tanı 0 sorun; WhatsApp kapalı, yalnız sistem eklentisi.
+
 ## 2026-12-09 03:20 · [Alaz] panel: hesap açılmadan davet kodu (yayını yapan üretir)
 - Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/app.js`, `merkez/panel/test/e2e.mjs`, `mimari/MERKEZ-PROTOKOLU.md`, `mimari/EDIZE-DEVIR-2026-12-09.md`
 - Ne: `POST /api/yonetim/davet`: panel sırrıyla imzalı istek, hiçbir hesap yokken de tek kullanımlık davet kodu üretir. `davet-kabul` artık sahip yokken de çalışır (ilk hesap davetle açılabilir). Kurulum ekranına "Davet kodum var" bağlantısı. Panel yeniden yayınlandı; Alaz ve Ediz için birer kod üretildi (repo dışında, Alaz'da).

@@ -129,7 +129,7 @@ Yönetim (`X-KAOS-Yonetim`, sır `MODEL_SECRET`): `POST /v1/yonetim/ofis` `{"ofi
 
 `POST /api/cihaz/esle` kimliksizdir: `{"kod","cihaz":{"ad","isletim","surum"}}` →
 `{"ofis","ad","nesil","gate":{"url","anahtar"},"model":{"url","belirtec"},"panel":{"url","anahtar"}}`.
-Kod 12 karakterdir, 15 dakika geçerlidir, bir kez kullanılır. Yanlış, eski, kullanılmış kodun hepsi aynı 404'tür.
+Kod 12 karakterdir, 1 saat geçerlidir, bir kez kullanılır. Yanlış, eski, kullanılmış kodun hepsi aynı 404'tür.
 Eşleştirme kodu WhatsApp QR'ı değildir.
 
 Diğer cihaz uçları imzalıdır: başlıklar `X-KAOS-Ofis`, `X-KAOS-Nesil`, `X-KAOS-Zaman`,
@@ -159,7 +159,7 @@ ve `X-KAOS: 1` başlığı ister; `Origin` panelin kendi adresi değilse reddedi
 | `GET /api/ben` | `{"kurulu","giris","kullanici"}` |
 | `POST /api/kurulum` | İlk sahip: `{"kod","kullanici","parola"}`. Sahip varsa 404. |
 | `POST /api/giris` · `POST /api/cikis` | Parola PBKDF2-SHA256 ile saklanır; hesap başına deneme sınırı. |
-| `POST /api/davet` (oturumlu) | `{"kod","bitis","sure"}`: başka bir kişinin kendi hesabını açması için tek kullanımlık kod, 24 saat geçerli. Depoda yalnız özeti durur. |
+| `POST /api/davet` (oturumlu) | `{"kod","bitis","sure"}`: başka bir kişinin kendi hesabını açması için tek kullanımlık kod, 7 gün geçerli. Depoda yalnız özeti durur. |
 | `POST /api/davet-kabul` (oturumsuz) | `{"kod","kullanici","parola"}` → hesap + oturum. Yanlış / kullanılmış / süresi geçmiş kod 403 `davet_kodu`; alınmış ad 409 `kullanici_var` (kod yanmaz); IP başına 5 hatalı deneme. Sahip yokken de çalışır (ilk hesap davetle açılabilir). |
 | `POST /api/yonetim/davet` | Hesap gerektirmez; başlık `X-KAOS-Yonetim: zaman.H(PANEL_SECRET, "admin:"+zaman+".davet")`, ±300 sn. Yayını yapan, panel sırrıyla davet kodu üretir. İmzasız ya da yanlış imza gövdesiz 404. |
 | `GET /api/ofisler` · `POST /api/ofisler` `{"ad","program"}` | Liste (durum özetiyle) · yeni ofis + eşleştirme kodu |

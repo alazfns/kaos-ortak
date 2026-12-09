@@ -303,7 +303,7 @@ try {
   r = await post('/api/davet', {}, {oturum: false});
   ok('oturumsuz davet 401', r.durum === 401);
   const davet = await post('/api/davet', {});
-  ok('davet kodu üretildi, 24 saat geçerli', davet.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(davet.veri?.kod ?? '') && Math.abs(davet.veri.bitis - simdi() - 86400) < 5);
+  ok('davet kodu üretildi, 7 gün geçerli', davet.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(davet.veri?.kod ?? '') && Math.abs(davet.veri.bitis - simdi() - 7 * 86400) < 5);
   const konuk = {kullanici: 'konuk.test', parola: 'konuk-parolasi-123'};
   r = await post('/api/davet-kabul', {kod: 'AAAA-BBBB-CCCC', ...konuk}, {oturum: false});
   ok('yanlış davet kodu 403', r.durum === 403 && r.veri?.hata === 'davet_kodu');
@@ -334,7 +334,7 @@ try {
   ok('ofis A açıldı + eşleştirme kodu', ofisA.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(ofisA.veri.esleme.kod));
   // Bayrak adı ofis komut satırıyla aynı olmalı (ofis/kaos_ofis/__main__.py: esle --panel … --kod …).
   ok('kurulum komutu şablondan (--panel bayrağı)', ofisA.veri.esleme.komut === `python -m kaos_ofis esle --panel ${ORIGIN} --kod ${ofisA.veri.esleme.kod}`, ofisA.veri.esleme.komut);
-  ok('kod 15 dakika geçerli', Math.abs(ofisA.veri.esleme.bitis - simdi() - 900) < 5);
+  ok('kod 1 saat geçerli', Math.abs(ofisA.veri.esleme.bitis - simdi() - 3600) < 5);
   const A = ofisA.veri.ofis.id;
   const ofisB = await post('/api/ofisler', {ad: 'Örnek Ofis B', program: 'eta'});
   const B = ofisB.veri.ofis.id;
