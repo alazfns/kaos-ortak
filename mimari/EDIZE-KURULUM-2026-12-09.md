@@ -73,7 +73,10 @@ Kurulum penceresi görüntüleri önizlemedir (örnek değerlerle üretildi); pa
 **Önce şunu bil (Alaz'ın kararı, 9 Aralık):** şu an deneme yapıyoruz ve denenen makineler kendi makinelerimiz. Windows onaylarına
 (yönetici onayı, SmartScreen, güvenlik duvarı sorusu) takılma, onayla; ölçü kurulumun çalışması. İzinlerin daraltılması ve
 sıkılaştırma, kurulum çalıştıktan sonra ayrı iş. Ayrıntı ve kapsam: `kurulum/README.md` başındaki "Deneme dönemi kararı".
-Kurulum artık panelden başlar: kurulacak bilgisayarda panele gir, ofisin Cihaz bölümünde **"Bu bilgisayara kur"** de, inen dosyayı çalıştır.
+Kurulum artık panelden başlar: kurulacak bilgisayarda panele gir, ofisin Cihaz bölümünde **"Bu bilgisayara kur"** de,
+**"Kurulum komutunu kopyala"** → Windows + R → Ctrl + V → Enter. Dosya indirme: Windows 11'de Akıllı Uygulama Denetimi açıksa internetten
+inen `.cmd` (ve zip'ten çıkan `KUR`) onay sorulmadan engelleniyor; 10 Aralık'ta Alaz'ın bilgisayarında görüldü, komut yolu bunun çaresi.
+Aynı gün o bilgisayara canlı panelden kuruldu: ofis çevrimiçi, sohbetten giden deneme mesajı gerçek modelle yanıtlandı.
 
 1. **Paketi kendi düzeninde bir kez kur.** Sahadaki gerçek bir ofis bilgisayarına benzeyen makinede (Windows 10/11, WhatsApp köprüsü ve
    muhasebe programı kurulu) panelden "Bu bilgisayara kur" ile kur; rapor ve `DURUM.cmd` çıktısında sahaya uymayan ne varsa günlüğüne yaz.

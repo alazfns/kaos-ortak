@@ -91,7 +91,8 @@ Yönetici onayı verilmezse: klasör izni ve görev kullanıcı yetkisiyle kurul
 | "Windows kişisel bilgisayarınızı korudu" | Paket imzasız; SmartScreen internetten inen imzasız dosyada uyarır | "Ek bilgi" → "Yine de çalıştır". Kalıcı çözüm kod imzalama sertifikası (yok) |
 | KUR "zip'ten çıkarın" diyor | Zip'in içinden çalıştırılmış | Önce "Tümünü ayıkla" |
 | İnen `DENK-KAOS-Kurulum.cmd` ya da zip'ten çıkan `KUR` hiç açılmıyor; "Bir Uygulama Denetimi ilkesi bu dosyayı engelledi" | Windows 11 Akıllı Uygulama Denetimi açık: internetten inen `.cmd` dosyasını onay sormadan engeller (10 Aralık'ta geliştirme bilgisayarında görüldü) | Dosya yerine paneldeki **kurulum komutunu** kullan (Windows + R). Elle kurulumda zip'i açmadan önce sağ tık → Özellikler → "Engeli kaldır" |
-| Tarayıcı inen dosyayı "zararlı olabilir" diye bekletiyor | Tarayıcılar `.cmd` indirmesini onaya bağlar | Kurulum komutunu kullan; dosya şartsa indirme balonunda "Sakla" |
+| Tarayıcı dosyayı hemen indirmiyor | Tarayıcı nereye kaydedileceğini soruyor ya da `.cmd` için "zararlı olabilir" uyarısı veriyor | Kurulum komutunu kullan; dosya şartsa "Kaydet" / "Sakla" |
+| Kurulum "yönetici onayı verilmedi, sınırlı kurulum" diyor | Windows'un yönetici onay penceresi 2 dakika içinde "Evet" denmezse kendiliğinden kapanır | Program yine kurulur ve çalışır. İzinler için kurulumu yeniden çalıştır (kod gerekmez) ve "Evet" de |
 | Başlatıcı "paket indirilemedi" diyor | O bilgisayardan panele erişim yok ya da indirme yarıda kesildi | İnterneti denetle, dosyayı yeniden çalıştır |
 | Başlatıcı "paket eksik ya da bozuk" diyor | İnen paketin özeti panelin bildirdiğiyle aynı değil (yarım indirme, araya giren vekil) | Dosyayı yeniden çalıştır; sürerse ağdaki vekil/antivirüs incelenir |
 | Kurulum "kod kabul edilmedi" diyor | Dosya daha önce kullanılmış ya da sonradan yeni kod üretilmiş | Panelde yeniden "Bu bilgisayara kur" |
@@ -125,26 +126,29 @@ gönderilince kendiliğinden, GitHub'da Actions sekmesinden de elle başlar. Kur
 ## Ne denendi, ne denenmedi
 
 Denendi (gerçek çıktıyla):
-- **Temiz Windows'ta sıfırdan, panelden inen başlatıcıyla** (GitHub Actions, Windows Server 2022 ve 2025, 10 Aralık, `43a0fa2`):
-  `uctan_uca.py --gercek` 30/30 ve `--gercek --pencereli` 31/31. Panel başlatıcıyı verdi, başlatıcı paketi panelden indirip özetini
-  denetledi, gerçek konuma yönetici izinleriyle kurdu; 4 izin, servis, panele bağlanma, güvenlik duvarı kuralları, klasör izni,
-  uyku ayarı, yeniden kurma, kaldırma. Pencereli koşuda kurulum penceresi kendiliğinden başladı, "Kurulum tamamlandı" dedi,
-  paneli ofis sayfasında açma çağrısı günlüğe düştü, başlatıcı tarayıcıyı beklemeden bitti.
-- Geliştirme bilgisayarında (Windows 11, tr-TR) yalıtılmış kipte 25/25, pencereli 26/26; paket boşluklu ve Türkçe karakterli klasörden.
+- **Gerçek bilgisayarda, canlı panelden, komut yoluyla** (10 Aralık, Alaz'ın Windows 11 bilgisayarı, Akıllı Uygulama Denetimi açık,
+  paket `34e3431`): panelde ofis açıldı, kurulum komutu Windows + R'deki gibi çalıştırıldı. 8 adım bitti, ofis canlı panelde
+  "Çevrimiçi" oldu (kapı bağlı, personel çalışıyor), kurulum bitince panel tarayıcıda o ofisin sayfasında açıldı, `DURUM.cmd`
+  12 denetimde 0 sorun verdi. Panelin sohbet kutusundan gönderilen deneme mesajı ofise ulaştı, gerçek modelle yanıtlandı.
+  Eksik kalan: yönetici onayına 2 dakika içinde "Evet" denmediği için kurulum sınırlı bitti (güvenlik duvarı kuralı, izin onarımı,
+  uyku ayarı yapılmadı).
+- **Aynı bilgisayarda dosya yolu tutmadı:** panelden inen `DENK-KAOS-Kurulum.cmd`, "internetten indirildi" işaretiyle açılınca
+  Akıllı Uygulama Denetimi tarafından onay sorulmadan engellendi. Komut yolu bunun için eklendi.
+- **Temiz Windows'ta sıfırdan** (GitHub Actions, Windows Server 2022 ve 2025): `uctan_uca.py --gercek` (panelden inen dosyayla) ve
+  `--gercek --pencereli` (panelden kopyalanan komutla, gerçek kurulum penceresi). Son sonuç için `degisiklikler/ALAZ.md` en üst kayıt.
+  Yönetici izinleriyle kurulum, 4 izin, servis, panele bağlanma, güvenlik duvarı kuralları, klasör izni, uyku ayarı, yeniden kurma, kaldırma.
+- Geliştirme bilgisayarında yalıtılmış kipte 25/25, pencereli (komut yolu) 27/27; paket boşluklu ve Türkçe karakterli klasörden.
 - Hata yolları: bozuk paket, yanlış biçimli kod, bağlı olmayan bilgisayarda kodsuz çalıştırma, merkeze ulaşılamama, panelin reddettiği kod,
   eksik klasörden çalıştırma. Hepsi açık mesajla durdu, yarım servis bırakmadı.
 - PowerShell 7 penceresinden başlatma (temiz koşuda kusur olarak çıktı, düzeltildi).
-- Panelde "Ofisi kur" penceresi yerel panelde gözle görüldü; panel `e2e.mjs` 180/180.
-- Canlı panel (10 Aralık): paket iniyor, özeti `paket.json` ile aynı; `/kur/<KOD>` paket başlatıcısını veriyor.
+- Panel `e2e.mjs` 181/181; "Ofisi kur" penceresi canlı panelde görüldü.
 
 Denenmedi:
-- **Canlı panelden, gerçek bir tarayıcıyla indirip çift tıklayarak kurulum.** Otomatik denemeler dosyayı programla indirir; tarayıcıdan
-  inen dosyada Windows'un "internetten indirildi" işareti olur ve SmartScreen / tarayıcı uyarısı çıkabilir. İlk gerçek deneme Alaz'da.
-- Tarayıcıda panel sayfasının kurulum sonunda gerçekten göründüğü (yalnız açma çağrısının hatasız bittiği günlükten okundu).
-- Windows'un yönetici onay penceresi (UAC) gerçek pencereyle: temiz makinelerde oturum zaten yöneticiydi.
-- Standart (yönetici olmayan) kullanıcı, Windows 10 / 11 masaüstünde temiz kurulum.
+- **Yönetici onayı "Evet" denmiş gerçek masaüstü kurulumu**: onay penceresi korumalı masaüstünde açılır, otomasyon basamaz; insan basmalı.
+- Akıllı Uygulama Denetimi kapalı bir Windows'ta dosya yolu (SmartScreen "Yine de çalıştır" adımı).
+- Standart (yönetici olmayan) kullanıcı, Windows 10, temiz Windows 11 masaüstü.
 - Defender istisnası seçeneği, üçüncü parti antivirüs.
-- Gerçek müşteri bilgisayarı (WhatsApp köprüsü ve muhasebe programıyla birlikte).
+- WhatsApp köprüsü ve muhasebe programıyla birlikte gerçek müşteri bilgisayarı; gerçek bir işin (görev) baştan sona yürümesi.
 
 ## Ediz tarafı ne yapmış, burada ne farklı
 
