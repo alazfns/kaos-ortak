@@ -149,6 +149,9 @@ export const KOMUT_ADI = {
   gorev_devam: 'Devam',
   gorev_iptal: 'İptal',
   tani: 'Tanı',
+  tetikci_ac: 'Tetikçiyi aç',
+  tetikci_kapat: 'Tetikçiyi kapat',
+  gorev_tetikle: 'Şimdi tetikle',
 };
 
 export const KOMUT_DURUM = {

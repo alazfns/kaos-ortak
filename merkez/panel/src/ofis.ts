@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS denetimler (gorev TEXT PRIMARY KEY, sonuc TEXT NOT NU
 CREATE INDEX IF NOT EXISTS denetimler_z ON denetimler(zaman DESC);
 CREATE TABLE IF NOT EXISTS denetim_kaydi (sira INTEGER PRIMARY KEY AUTOINCREMENT, gorev TEXT NOT NULL, sonuc TEXT NOT NULL, iddia TEXT,
   bulgular TEXT, zaman INTEGER NOT NULL, alindi INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tetikler (sira INTEGER PRIMARY KEY AUTOINCREMENT, gorev TEXT NOT NULL, hukum TEXT NOT NULL, eylem TEXT NOT NULL,
+  deneme INTEGER NOT NULL DEFAULT 0, en_fazla INTEGER NOT NULL DEFAULT 0, sonuc TEXT NOT NULL, kaynak TEXT NOT NULL,
+  zaman INTEGER NOT NULL, alindi INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS tetikler_g ON tetikler(gorev, sira DESC);
 CREATE TABLE IF NOT EXISTS senkron (hedef TEXT PRIMARY KEY, surum INTEGER NOT NULL DEFAULT 0, iletilen INTEGER NOT NULL DEFAULT 0,
   deneme INTEGER NOT NULL DEFAULT 0, son_hata TEXT, son_deneme INTEGER, sonraki INTEGER);
 `;
@@ -64,10 +68,14 @@ CREATE TABLE IF NOT EXISTS senkron (hedef TEXT PRIMARY KEY, surum INTEGER NOT NU
 /** Saklama sınırları (README'de yazılı). Eşik aşılınca sınıra kadar budanır; her yazmada budanmaz. */
 export const SAKLAMA = {
   gorev: 500, adim: 300, olay: 2000, mesaj: 500, komut: 300, islem: 100, kullanimGun: 120, adimBelirteci: 1000,
-  denetim: 1000, denetimKaydi: 5000,
+  denetim: 1000, denetimKaydi: 5000, tetik: 5000,
 };
 /** Denetçinin hükümleri (cekirdek/kaos_cekirdek/denetci.py). */
 export const DENETIM_SONUCLARI = ['bitti', 'supheli', 'eksik', 'takildi', 'geciken', 'iptal'] as const;
+/** Tetikçinin eylemleri, sonuçları ve tetiklemenin kaynağı (cekirdek/kaos_cekirdek/tetikci.py). */
+const TETIK_EYLEMLERI = ['surdur', 'dogrulat', 'hatirlat', 'yok'] as const;
+export const TETIK_SONUCLARI = ['yapildi', 'tavan', 'vazgecti', 'uygun_degil'] as const;
+const TETIK_KAYNAKLARI = ['otomatik', 'panel', 'yerel'] as const;
 const BULGU_RE = /^[a-z_]{1,40}$/;
 const BUDAMA_PAYI = 1.1;
 
@@ -78,7 +86,9 @@ export const GOREV_DURUMLARI = [
 export const BITMIS = ['cancelled', 'completed', 'partially_completed'];
 const ETKIN = GOREV_DURUMLARI.filter(d => !BITMIS.includes(d));
 
-export const KOMUTLAR = ['ofis_durdur', 'ofis_devam', 'gorev_duraklat', 'gorev_devam', 'gorev_iptal', 'tani'] as const;
+export const KOMUTLAR = [
+  'ofis_durdur', 'ofis_devam', 'gorev_duraklat', 'gorev_devam', 'gorev_iptal', 'tani', 'tetikci_ac', 'tetikci_kapat', 'gorev_tetikle',
+] as const;
 const KOMUT_OMRU_SN = 24 * 3600;
 const IMZA_PENCERE_SN = 300;
 const CEVRIMICI_SN = 11 * 60; // iki kalp atışı kaçarsa çevrimdışı
@@ -93,6 +103,7 @@ const DURUM_DEGERLERI: Record<string, readonly string[]> = {
   model: ['hazir', 'hata', 'bilinmiyor'],
   masaustu: ['var', 'yok'],
   personel: ['calisiyor', 'durduruldu'],
+  tetikci: ['acik', 'kapali'],
 };
 const MUHASEBE_DURUMLARI = ['hazir', 'oturum_yok', 'bilinmiyor'];
 const ARAC_HALLERI = ['completed', 'in_progress', 'retryable_error', 'blocked', 'outcome_unknown'];
@@ -524,6 +535,21 @@ export class OfisKayit extends DurableObject<Env> {
         );
         return null;
       }
+      case 'tetik': {
+        // Tetikçinin kararı: hangi hükümde ne yaptı, kaçıncı deneme, sonucu. Yalnız sabit kodlar ve sayılar; içerik taşımaz.
+        if (!gorev) return 'gorev';
+        const sec = (x: unknown, izinli: readonly string[]) => (typeof x === 'string' && izinli.includes(x) ? x : null);
+        const hukum = sec(v.hukum, DENETIM_SONUCLARI);
+        const eylem = sec(v.eylem, TETIK_EYLEMLERI);
+        const sonuc = sec(v.sonuc, TETIK_SONUCLARI);
+        if (!hukum || !eylem || !sonuc) return 'tetik';
+        this.sql.exec(
+          'INSERT INTO tetikler (gorev, hukum, eylem, deneme, en_fazla, sonuc, kaynak, zaman, alindi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          gorev, hukum, eylem, Math.min(sayi(v.sira) ?? 0, 99), Math.min(sayi(v.en_fazla) ?? 0, 99), sonuc,
+          sec(v.kaynak, TETIK_KAYNAKLARI) ?? 'otomatik', unixSn(v.zaman) ?? zaman, simdi(),
+        );
+        return null;
+      }
       case 'tani': {
         this.koy('tani', taniTemizle(v.ozet ?? {}));
         this.koy('tani_zaman', zaman);
@@ -689,6 +715,18 @@ export class OfisKayit extends DurableObject<Env> {
       }
     };
     const suzgec = sonucSuzgec && (DENETIM_SONUCLARI as readonly string[]).includes(sonucSuzgec) ? sonucSuzgec : null;
+    // Tetikçi: sonuç sayımı, son tetiklemeler ve her işin en son tetiklemesi.
+    const tetikSayim: JsonNesne = Object.fromEntries(TETIK_SONUCLARI.map(s => [s, 0]));
+    for (const r of this.sql.exec<{sonuc: string; n: number}>('SELECT sonuc, COUNT(*) AS n FROM tetikler GROUP BY sonuc').toArray()) {
+      tetikSayim[r.sonuc] = r.n;
+    }
+    type Tetik = {sira: number; gorev: string; hukum: string; eylem: string; deneme: number; en_fazla: number; sonuc: string;
+      kaynak: string; zaman: number};
+    const tetikler = this.sql
+      .exec<Tetik>('SELECT sira, gorev, hukum, eylem, deneme, en_fazla, sonuc, kaynak, zaman FROM tetikler ORDER BY sira DESC LIMIT 200')
+      .toArray();
+    const sonTetik = new Map<string, Tetik>();
+    for (const x of tetikler) if (!sonTetik.has(x.gorev)) sonTetik.set(x.gorev, x);
     const isler = this.sql
       .exec<{gorev: string; sonuc: string; iddia: string | null; bulgular: string | null; kalem: string | null; zaman: number;
         tur: string | null; kanal: string | null; olusturma: number | null}>(
@@ -698,7 +736,7 @@ export class OfisKayit extends DurableObject<Env> {
       )
       .toArray()
       .map(r => ({gorev: r.gorev, sonuc: r.sonuc, iddia: r.iddia, bulgular: json(r.bulgular), kalem: json(r.kalem), zaman: r.zaman,
-        tur: r.tur, kanal: r.kanal, olusturma: r.olusturma}));
+        tur: r.tur, kanal: r.kanal, olusturma: r.olusturma, tetik: sonTetik.get(r.gorev) ?? null}));
     const kayit = this.sql
       .exec<{sira: number; gorev: string; sonuc: string; iddia: string | null; bulgular: string | null; zaman: number}>(
         'SELECT sira, gorev, sonuc, iddia, bulgular, zaman FROM denetim_kaydi WHERE sira < ? ORDER BY sira DESC LIMIT ?',
@@ -710,6 +748,7 @@ export class OfisKayit extends DurableObject<Env> {
     return {
       sayim,
       isler,
+      tetik: {sayim: tetikSayim, son: tetikler.slice(0, 30)},
       kayit: sayfa.map(r => ({...r, bulgular: json(r.bulgular)})),
       sonraki: kayit.length > adet && sayfa.length ? String(sayfa[sayfa.length - 1].sira) : null,
     };
@@ -1004,6 +1043,7 @@ export class OfisKayit extends DurableObject<Env> {
     }
     for (const [tablo, sinir] of [
       ['olaylar', SAKLAMA.olay], ['mesajlar', SAKLAMA.mesaj], ['islemler', SAKLAMA.islem], ['denetim_kaydi', SAKLAMA.denetimKaydi],
+      ['tetikler', SAKLAMA.tetik],
     ] as const) {
       if (this.say(tablo) > p(sinir)) {
         this.sql.exec(`DELETE FROM ${tablo} WHERE sira <= (SELECT sira FROM ${tablo} ORDER BY sira DESC LIMIT 1 OFFSET ?)`, sinir);

@@ -8,7 +8,7 @@ import {
   gorevDurum, aracHal, GOREV_DURUM, BITMIS, KALEM, KAYNAK, PROGRAM, KOMUT_ADI, KOMUT_DURUM, ISLEM_ADI,
   onayla, duyur, hataKutusu, bosDurum, yukleniyor, sekmeKlavyesi, kalanSure, odakKoru,
 } from './ui.js';
-import {ofisDurumu, gostergeler, eslemeGoster} from './durum.js';
+import {ofisDurumu, gostergeler, eslemeGoster, kurulumPaketi} from './durum.js';
 
 const BOLUMLER = [
   ['calisma', 'Çalışma', 'canli'],
@@ -30,6 +30,15 @@ const DENETIM = {
   geciken: {ad: 'Gecikiyor', ton: 'bekle', alt: 'açık ve 24 saati aştı'},
   iptal: {ad: 'İptal edildi', ton: 'notr', alt: 'iş iptal edildi'},
 };
+const TETIK_EYLEM = {surdur: 'Sürdürüldü', dogrulat: 'Yeniden doğrulatıldı', hatirlat: 'Yetkiliye hatırlatıldı', yok: 'İşlem yok'};
+const TETIK_SONUC = {
+  yapildi: {ad: 'Tetiklendi', ton: 'iyi'},
+  tavan: {ad: 'Tetiklenmedi: iş tavana dayandı', ton: 'uyari'},
+  vazgecti: {ad: 'Hak bitti: insan bakmalı', ton: 'kotu'},
+  uygun_degil: {ad: 'Personelin düzeltebileceği eksik yok', ton: 'notr'},
+};
+const TETIK_KAYNAK = {otomatik: 'otomatik', panel: 'panelden', yerel: 'ofisten'};
+const TETIKLENEBILIR = ['takildi', 'supheli', 'geciken'];
 const BULGU = {
   kalem_yok: 'İş kalemlere bölünmemiş',
   kanitsiz_kalem: 'Tamam sayılan kalemin kanıtı yok',
@@ -1261,10 +1270,52 @@ export function ofisEkrani(ofisId, ilkBolum) {
       location.hash = `#/ofis/${ofisId}`;
       gorevSec(id);
     }}}, h('code', {text: id}));
+    // Tetikçi: denetçinin hükmüne göre personeli yeniden harekete geçiren iç otomasyon (ofis servisinde çalışır).
+    const tetikAcik = S.detay?.durum?.tetikci !== 'kapali';
+    const tetikBilinmiyor = !S.detay?.durum?.tetikci;
+    const tetikMetni = t => `${TETIK_EYLEM[t.eylem] ?? t.eylem}${t.deneme ? ` ${t.deneme}${t.en_fazla ? `/${t.en_fazla}` : ''}` : ''}`;
+    const tetikHucre = x => {
+      const parcalar = [];
+      if (x.tetik) {
+        const ts = TETIK_SONUC[x.tetik.sonuc] ?? {ad: x.tetik.sonuc, ton: 'notr'};
+        parcalar.push(h('div', {class: 'kucuk'}, x.tetik.sonuc === 'yapildi' ? h('span', {text: `${tetikMetni(x.tetik)} · `}) : null, rozet(ts.ad, ts.ton)),
+          h('div', {class: 'soluk kucuk'}, goreliZaman(x.tetik.zaman), h('span', {text: ` · ${TETIK_KAYNAK[x.tetik.kaynak] ?? x.tetik.kaynak}`})));
+      }
+      if (TETIKLENEBILIR.includes(x.sonuc)) {
+        parcalar.push(h('button', {type: 'button', class: 'dugme ikincil kucuk-dugme', title: 'Deneme sınırına bakmadan personeli bu iş için şimdi tetikler',
+          on: {click: () => komutGonder('gorev_tetikle', x.gorev)}}, ik('oynat'), 'Şimdi tetikle'));
+      }
+      return parcalar.length ? parcalar : h('span', {class: 'soluk', text: '—'});
+    };
+    const tetikBolumu = h('div', {class: 'tetikci-kutu'},
+      h('div', {class: 'panel-ust'},
+        h('h3', {class: 'kucuk-baslik', text: 'Tetikçi'}),
+        h('div', {class: 'suzgec'},
+          tetikBilinmiyor ? rozet('Durumu bilinmiyor', 'notr') : rozet(tetikAcik ? 'Açık' : 'Kapalı', tetikAcik ? 'iyi' : 'uyari'),
+          h('button', {type: 'button', class: 'dugme ikincil', on: {click: () => komutGonder(tetikAcik ? 'tetikci_kapat' : 'tetikci_ac')}},
+            tetikAcik ? 'Tetikçiyi kapat' : 'Tetikçiyi aç'))),
+      h('p', {class: 'soluk kucuk', text: 'Zincir: kurallar → denetçi ve tetikçi → işi yapan personel. Denetçi bir işin takıldığını, kanıtı eksik kapatıldığını ya da cevap beklerken geciktiğini görürse tetikçi personeli kurallar dahilinde yeniden harekete geçirir. Varsayılan kurallar: takılan iş 10 dakika sonra kaldığı yerden sürdürülür (en fazla 2 kez); kanıtı eksik kalem bir kez programdan geri okutularak doğrulatılır, programa ikinci kez yazılmaz; cevap bekleyen iş için yetkiliye günde bir, en fazla 2 kez hatırlatılır. Deneme hakkı bitince iş insana bırakılır ve yetkiliye haber verilir. Model ya da süre tavanına dayanan iş tetiklenmez. Kurallar ofis ayarından değiştirilir; tetikçi ayrı bir servis değildir, ofis servisinin içinde çalışır.'}),
+      h('div', {class: 'ozet-izgara'}, Object.entries(TETIK_SONUC).map(([k, d]) => h('div', {class: 'ozet-kart'},
+        h('div', {class: 'kucuk-baslik', text: d.ad}), h('div', {class: 'ozet-sayi sayi', text: sayi(r.tetik?.sayim?.[k] ?? 0)})))),
+      r.tetik?.son?.length
+        ? h('div', {class: 'tablo-kutu', tabindex: '0', role: 'region', 'aria-label': 'Son tetiklemeler'},
+            h('table', {class: 'tablo'},
+              h('thead', {}, h('tr', {}, ['Zaman', 'Görev', 'Hüküm', 'Yapılan', 'Sonuç', 'Kaynak'].map(b => h('th', {scope: 'col', text: b})))),
+              h('tbody', {}, r.tetik.son.map(t => {
+                const ts = TETIK_SONUC[t.sonuc] ?? {ad: t.sonuc, ton: 'notr'};
+                return h('tr', {},
+                  h('td', {class: 'sayi', text: tarihSaat(t.zaman)}),
+                  h('td', {}, h('code', {text: t.gorev})),
+                  h('td', {text: denetimHukum(t.hukum).ad}),
+                  h('td', {text: tetikMetni(t)}),
+                  h('td', {}, rozet(ts.ad, ts.ton)),
+                  h('td', {class: 'soluk', text: TETIK_KAYNAK[t.kaynak] ?? t.kaynak}));
+              }))))
+        : h('p', {class: 'soluk kucuk', text: 'Henüz tetikleme yok.'}));
     const isTablosu = r.isler.length
       ? h('div', {class: 'tablo-kutu', tabindex: '0', role: 'region', 'aria-label': 'İşlerin son denetim hükmü'},
           h('table', {class: 'tablo'},
-            h('thead', {}, h('tr', {}, ['Görev', 'Tür', 'Personelin dediği', 'Denetim hükmü', 'Bulgular', 'Denetim zamanı'].map(b => h('th', {scope: 'col', text: b})))),
+            h('thead', {}, h('tr', {}, ['Görev', 'Tür', 'Personelin dediği', 'Denetim hükmü', 'Bulgular', 'Tetikçi', 'Denetim zamanı'].map(b => h('th', {scope: 'col', text: b})))),
             h('tbody', {}, r.isler.map(x => {
               const d = denetimHukum(x.sonuc);
               const g = gorevDurum(x.iddia);
@@ -1274,6 +1325,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
                 h('td', {}, rozet(g.ad, g.ton)),
                 h('td', {}, rozet(d.ad, d.ton)),
                 h('td', {}, bulgular(x.bulgular)),
+                h('td', {}, tetikHucre(x)),
                 h('td', {class: 'sayi'}, goreliZaman(x.zaman)));
             }))))
       : bosDurum('tik', S.denetimSuzgec ? 'Bu hükümde iş yok' : 'Henüz denetlenmiş iş yok',
@@ -1301,6 +1353,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
       h('div', {class: 'ozet-izgara'}, Object.entries(DENETIM).map(([k, d]) => ozetKart(k, d))),
       h('h3', {class: 'kucuk-baslik', text: 'İşlerin son hükmü'}),
       isTablosu,
+      tetikBolumu,
       h('h3', {class: 'kucuk-baslik', text: 'Denetim kaydı'}),
       h('p', {class: 'soluk kucuk', text: 'Hüküm her değiştiğinde bir satır eklenir; kayıt düzeltilmez, silinmez (panel son 5000 satırı tutar, ofiste tamamı durur).'}),
       kayitTablosu,
@@ -1500,7 +1553,11 @@ export function ofisEkrani(ofisId, ilkBolum) {
             }))))
         : h('p', {class: 'soluk', text: 'Henüz komut verilmedi.'}),
     );
-    odakKoru(el.cihaz, () => el.cihaz.replaceChildren(h('div', {class: 'kart-izgara'}, cihazKart, islemKart, taniKart, komutKart)));
+    const paketKart = h('section', {class: 'panel kart'},
+      h('div', {class: 'panel-ust'}, h('h2', {text: 'Kurulum paketi'})),
+      h('p', {class: 'soluk kucuk', text: 'Ofis bilgisayarına tek seferde kurulum: çalışma ortamı, program, Windows izinleri ve otomatik başlatma paketin içindedir. Paket her ofis için aynıdır; ofisi kurulum sırasında girilen eşleştirme kodu belirler. Önce bu sayfada kodu üretin, sonra paketi kurun.'}),
+      kurulumPaketi());
+    odakKoru(el.cihaz, () => el.cihaz.replaceChildren(h('div', {class: 'kart-izgara'}, cihazKart, paketKart, islemKart, taniKart, komutKart)));
   }
 
   async function yeniKod() {

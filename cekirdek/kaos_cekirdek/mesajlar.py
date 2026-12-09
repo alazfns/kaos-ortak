@@ -69,3 +69,19 @@ def devam() -> str:
 def netlestirme() -> str:
     return ("Birden fazla işte cevabınızı bekleyen soru var; hangisine cevap verdiğinizi ayıramadım. "
             "İlgili soru mesajını yanıtlayarak (alıntılayarak) yazar mısınız?")
+
+
+def hatirlat(liste: list[str]) -> str:
+    if len(liste) == 1:
+        return "Hatırlatma: bu işi sürdürebilmem için cevabınızı bekliyorum: " + liste[0]
+    return "Hatırlatma: bu işi sürdürebilmem için şu sorulara cevabınızı bekliyorum:\n" + "\n".join(f"- {s}" for s in liste)
+
+
+def tetik_vazgecti(hukum: str, deneme: int) -> str:
+    if hukum == "supheli":
+        return ("Bu iş için \"tamamlandı\" demiştim; ancak kendi denetimimde bazı kalemlerin kaydını programdan "
+                "doğrulayamadım. Lütfen programdan kontrol eder misiniz? Kayıtlar korunuyor.")
+    if hukum == "geciken":
+        return "Bu iş hâlâ cevabınızı bekliyor. Cevap gelene kadar işi açık tutuyorum; yeniden hatırlatmayacağım."
+    return (f"Bu işi {deneme} kez yeniden denedim, kendi başıma bitiremedim. Bakmanız gerekiyor; "
+            "kayıtlar korunuyor, \"devam\" derseniz kaldığım yerden sürdürürüm.")

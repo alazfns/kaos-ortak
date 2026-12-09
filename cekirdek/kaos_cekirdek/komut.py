@@ -13,9 +13,10 @@ from typing import Callable
 
 from . import depo as D
 from . import mesajlar as M
+from . import tetikci as T
 
-OFIS_KOMUTLARI = ("ofis_durdur", "ofis_devam")
-GOREV_KOMUTLARI = ("gorev_duraklat", "gorev_devam", "gorev_iptal")
+OFIS_KOMUTLARI = ("ofis_durdur", "ofis_devam", "tetikci_ac", "tetikci_kapat")
+GOREV_KOMUTLARI = ("gorev_duraklat", "gorev_devam", "gorev_iptal", "gorev_tetikle")
 
 # Ek komut işleyicisi: (görev kimliği ya da None) → (oldu mu, kısa sonuç). Uzun sürebilir; işlem dışında çalışır.
 Isleyici = Callable[[str | None], tuple[bool, str]]
@@ -58,8 +59,20 @@ def _uygula(depo: D.Depo, kimlik: str, ad: str, gorev: str | None) -> tuple[bool
             return True, "ofis zaten çalışıyor"
         depo.ofis_durumu_yaz("durduruldu", "0")
         return True, "ofis yeniden çalışıyor"
+    if ad == "tetikci_kapat":
+        if depo.ofis_durumu(T.KAPALI_ANAHTAR) == "0":
+            return True, "tetikçi zaten kapalı"
+        depo.ofis_durumu_yaz(T.KAPALI_ANAHTAR, "0")
+        return True, "tetikçi kapatıldı: denetim sürer, personel kendiliğinden yeniden tetiklenmez"
+    if ad == "tetikci_ac":
+        if depo.ofis_durumu(T.KAPALI_ANAHTAR) != "0":
+            return True, "tetikçi zaten açık"
+        depo.ofis_durumu_yaz(T.KAPALI_ANAHTAR, "1")
+        return True, "tetikçi açıldı"
     if ad not in GOREV_KOMUTLARI:
         return False, "bilinmeyen komut"
+    if ad == "gorev_tetikle":   # kapalı işte de (şüpheli "bitti") geçerlidir; kendi durum denetimini yapar
+        return T.elle(depo, gorev, "panel")
 
     g = depo.gorev(gorev) if gorev else None
     if not g:

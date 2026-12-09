@@ -140,6 +140,15 @@ class OlayUretici:
                                       "bulgular": json.loads(d["findings"] or "[]"),
                                       "kalem": json.loads(d["items"] or "{}")}}, {}))
 
+        # Tetikleme kayıtları: tetikçinin her kararı bir olay. Yalnız hüküm, eylem, sıra ve sonuç kodu gider.
+        tetik_i = self.sdb.imlec("tetik", 0)
+        yeni_tetik = tetik_i
+        for d in self.depo.q("SELECT * FROM triggers WHERE id>? ORDER BY id LIMIT 500", tetik_i):
+            yeni_tetik = d["id"]
+            olaylar.append(({"id": f"k:{d['id']}:{d['task_id']}"[:100], "zaman": d["at"], "tur": "tetik", "gorev": d["task_id"],
+                             "veri": {"hukum": d["verdict"], "eylem": d["action"], "sira": d["n"] or 0, "en_fazla": d["max_n"] or 0,
+                                      "sonuc": d["result"], "kaynak": d["source"], "zaman": int(d["at"])}}, {}))
+
         # Görev özetleri: güncellenen ya da yeni adımı olan görevler. İmza değişmediyse olay üretilmez.
         izler: dict[str, str] = {}
         yeni_gorev = gorev_i
@@ -160,11 +169,11 @@ class OlayUretici:
                              "veri": ozet}, {}))
 
         if (olaylar or ilk or yeni_adim != adim_i or yeni_kul != kul_i or yeni_gorev != gorev_i or yeni_komut != komut_i
-                or yeni_denetim != denetim_i):
+                or yeni_denetim != denetim_i or yeni_tetik != tetik_i):
             self.sdb.olaylari_yaz([o for o, _ in olaylar],
                                   {"basladi": 1, "adim": yeni_adim, "kullanim": yeni_kul, "gorev": yeni_gorev,
-                                   "komut": yeni_komut, "denetim": yeni_denetim}, izler)
-        # Görev özeti adımdan sonra gelsin diye sıralama korunur: adımlar, kullanım, komutlar, denetim, sonra özetler.
+                                   "komut": yeni_komut, "denetim": yeni_denetim, "tetik": yeni_tetik}, izler)
+        # Görev özeti adımdan sonra gelsin diye sıralama korunur: adımlar, kullanım, komutlar, denetim, tetikleme, sonra özetler.
         return olaylar
 
     def ekle(self, kimlik: str, tur: str, veri: dict, gorev: str | None = None) -> dict:

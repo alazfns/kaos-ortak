@@ -20,6 +20,7 @@ Hepsi `ofis/` klasöründen `python -m kaos_ofis <komut>` ile çalışır. Veri 
 | `durum` | Görev ve kuyruk özeti. Servise dokunmaz (salt okur). |
 | `denetim [--simdi] [--json]` | Denetçi kaydı: verilen işler gerçekten bitti mi (bitti, şüpheli, eksik, takıldı, gecikiyor, iptal) ve dikkat isteyen işlerin hangi kalemde neyinin eksik olduğu. Servis denetimi dakikada bir kendisi yapar; `--simdi` beklemeden bir tur çalıştırır. Şüpheli iş varsa çıkış kodu 1. |
 | `ofis-durdur` / `ofis-devam` | Acil durdurma ve geri alma. Merkez olmadan da çalışır. |
+| `tetikci-kapat` / `tetikci-ac` | Tetikçiyi kapatır/açar. Kapalıyken denetim sürer, personel kendiliğinden yeniden tetiklenmez. |
 | `yurutucu` | Masaüstü yürütücüsü; servis ayrı oturumdaysa kullanıcının oturumunda çalışır. |
 | `eklenti-denetle dosya.py` | Bir araç eklentisini sözleşmeye göre denetler. |
 | `deneme` | Yerel zinciri ağ ve program olmadan sınar (13 denetim). |
@@ -47,6 +48,34 @@ yazmaz (yazma araçlarının tek geçidi çekirdekte `dongu.py` `_calistir_ic`: 
 Yetkili olmayan alıcıya giden mesaj kuyruğunda `yalniz_izle_tutuldu` olarak bekler, gönderilmez (`cekirdek.py` `outbox_gonder`).
 Yetkiliye (ofis personeli, panel) giden durum/soru/rapor mesajları gider; kapanış raporu "yazsaydım şunları yapardım" listesini içerir.
 Ofise özel kod yok: hafta bitince bayrak `false` yapılıp servis yeniden başlatılır.
+
+## Denetçi ve tetikçi
+
+Zincir: **kurallar → denetçi + tetikçi → işi yapan personel**. İkisi de ayrı bir servis değildir; ofis servisinin
+turunda dakikada bir, önce denetçi sonra tetikçi çalışır. Model çağırmazlar, programa dokunmazlar.
+
+- **Denetçi** (`cekirdek/kaos_cekirdek/denetci.py`) işi salt okur ve hüküm verir: bitti, şüpheli, eksik, takıldı, gecikiyor, iptal.
+- **Tetikçi** (`cekirdek/kaos_cekirdek/tetikci.py`) hükme göre personeli yeniden harekete geçirir:
+
+| Hüküm | Varsayılan kural | Ne yapar |
+| --- | --- | --- |
+| takıldı | 10 dk sonra, en fazla 2 kez | İşi kaldığı yerden sürdürür (`surdur`). |
+| şüpheli | 5 dk sonra, 1 kez | Kanıtı eksik kalemleri yeniden açar; personel programdan geri okuyarak doğrular (`dogrulat`). Programa ikinci kez yazılmaz, yetkiliye ikinci "bitti" mesajı gitmez. |
+| gecikiyor | günde bir, en fazla 2 kez | İş yetkilinin cevabını bekliyorsa soruyu hatırlatır (`hatirlat`). |
+| eksik | işlem yok | Kısmi sonuç yetkiliye zaten bildirilmiştir. |
+
+Deneme hakkı bitince iş insana bırakılır ve yetkiliye bir kez haber verilir. Model çağrısı ya da süre tavanına dayanan iş
+tetiklenmez. Ofis durdurulmuşsa, iş iptal edilmişse ya da yetkili bekletmişse dokunulmaz. Bir turda en fazla 5 iş tetiklenir.
+Her karar `triggers` tablosuna yazılır (silinmez) ve panelde Denetim sekmesinde görünür.
+
+Kurallar `ofis.json` içinde değişir; verilmeyen alan varsayılanda kalır:
+
+```json
+{"cekirdek": {"tetikci": {"takildi": {"en_fazla": 1, "bekle_sn": 1800}, "supheli": {"eylem": "yok"}, "tur_basina": 3}}}
+```
+
+`"acik": false` tetikçiyi tümden kapatır. Panelden "Tetikçiyi kapat" ya da yerelde `tetikci-kapat` aynı işi kalıcı yapar.
+
 
 ## Merkeze ne gider, ne gitmez
 

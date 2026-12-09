@@ -473,5 +473,9 @@ dialog.pencere h2 { font-size: 1.1rem; }
 }
 
 /* Denetim bölümü: bulgu listesi */
+.dugme.kucuk-dugme { min-height: 30px; padding: 4px 10px; font-size: .82rem; margin-top: 4px; }
+.tetikci-kutu { margin: 22px 0 6px; padding-top: 14px; border-top: 1px solid var(--cizgi); display: grid; gap: 10px; }
+.kurulum-paketi { display: grid; gap: 8px; }
+.kurulum-paketi code { word-break: break-all; }
 .duz-liste { list-style: none; margin: 0; padding: 0; }
 .duz-liste li + li { margin-top: 2px; }

@@ -225,7 +225,7 @@ def _durum(a) -> int:
 # --------------------------------------------------------------------------- tani
 def _denetim(a) -> int:
     """Denetçinin kaydı: işlerin gerçekten bitip bitmediği. Şüpheli iş varsa çıkış kodu 1."""
-    from kaos_cekirdek import denetci
+    from kaos_cekirdek import denetci, tetikci
     from kaos_cekirdek import depo as D
     ayar = OfisAyari.oku(a.dizin)
     if not os.path.exists(ayar.db_yolu):
@@ -236,6 +236,9 @@ def _denetim(a) -> int:
         if a.simdi:
             denetci.denetle(depo)
         o = denetci.ozet(depo)
+        o["tetikci"] = tetikci.ozet(depo)
+        o["tetikci"]["kurallar"] = tetikci.kurallar(ayar.cekirdek_ayari())
+        o["tetikci"]["acik"] = o["tetikci"]["acik"] and o["tetikci"]["kurallar"]["acik"]
     finally:
         depo.kapat()
     if a.json:
@@ -244,6 +247,17 @@ def _denetim(a) -> int:
     print(f"Denetlenen iş: {o['toplam']}")
     for h, ad in denetci.HUKUM_ADI.items():
         print(f"  {ad:<36}: {o['sayim'].get(h, 0)}")
+    tk = o["tetikci"]
+    print()
+    print(f"Tetikçi: {'açık' if tk['acik'] else 'KAPALI'}  (tetiklenen {tk['sayim'][tetikci.YAPILDI]}, "
+          f"vazgeçilen {tk['sayim'][tetikci.VAZGECTI]}, tavana dayanan {tk['sayim'][tetikci.TAVAN]})")
+    for h in (denetci.TAKILDI, denetci.SUPHELI, denetci.GECIKEN):
+        r = tk["kurallar"][h]
+        print(f"  {denetci.HUKUM_ADI[h]:<36}: " + ("işlem yok" if r["eylem"] == tetikci.YOK else
+              f"{tetikci.EYLEM_ADI[r['eylem']].lower()}, en fazla {r['en_fazla']} kez, {int(r['bekle_sn'] // 60)} dk arayla"))
+    for s in tk["son"][:10]:
+        print(f"  - {time.strftime('%d.%m %H:%M', time.localtime(s['zaman']))}  {s['gorev']}  {tetikci.EYLEM_ADI[s['eylem']]} "
+              f"({s['sira']}/{s['en_fazla'] or '-'}, {s['kaynak']}): {tetikci.SONUC_ADI[s['sonuc']]}")
     if not o["dikkat"]:
         print()
         print("Dikkat isteyen iş yok.")
@@ -405,6 +419,8 @@ def main(argv: list[str] | None = None) -> int:
     alt.add_parser("deneme", help="yerel zinciri ağ ve program olmadan sınar")
     komut("ofis-durdur", "acil durdurma: yeni adım başlamaz, programa yazılmaz")
     komut("ofis-devam", "durdurulan ofisi yeniden çalıştırır")
+    komut("tetikci-kapat", "tetikçiyi kapatır: denetim sürer, personel kendiliğinden yeniden tetiklenmez")
+    komut("tetikci-ac", "tetikçiyi yeniden açar")
     k = komut("yurutucu", "masaüstü yürütücüsü (kullanıcı oturumunda)")
     k.add_argument("--yerel", help="yürütücünün kendi klasörü (varsayılan: %%LOCALAPPDATA%%\\KAOS\\yurutucu)")
     k = alt.add_parser("eklenti-denetle", help="bir araç eklentisini sözleşmeye göre denetler")
@@ -419,7 +435,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if kendini_sina.calistir() else 1
     isleyici = {"esle": _esle, "calistir": _calistir, "kapat": _kapat, "durum": _durum, "denetim": _denetim, "tani": _tani, "yurutucu": _yurutucu,
                 "eklenti-denetle": _eklenti_denetle, "ofis-durdur": lambda x: _ofis_komutu(x, "ofis_durdur"),
-                "ofis-devam": lambda x: _ofis_komutu(x, "ofis_devam")}.get(a.komut or "")
+                "ofis-devam": lambda x: _ofis_komutu(x, "ofis_devam"),
+                "tetikci-kapat": lambda x: _ofis_komutu(x, "tetikci_kapat"),
+                "tetikci-ac": lambda x: _ofis_komutu(x, "tetikci_ac")}.get(a.komut or "")
     if isleyici is None:
         p.print_help()
         return 2

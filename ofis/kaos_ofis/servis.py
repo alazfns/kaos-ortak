@@ -21,7 +21,7 @@ import uuid
 import weakref
 
 from kaos_cekirdek import Cekirdek, Kapi, ModelKatmani, OpenAIUyumlu, komut_uygula
-from kaos_cekirdek import denetci
+from kaos_cekirdek import denetci, tetikci
 from kaos_cekirdek import depo as D
 from kaos_cekirdek.model import KALICI, ModelHatasi, Surucu
 from kaos_cekirdek.standart import standart_araclar
@@ -331,6 +331,7 @@ class Servis:
                 "model": self.model_durumu["son"],
                 "masaustu": "var" if self.masaustu()[0] else "yok",
                 "personel": "durduruldu" if depo.ofis_durdu() else "calisiyor",
+                "tetikci": "acik" if tetikci.acik_mi(depo, self.c_ayar) else "kapali",
                 "son_hareket": int(son or 0)}
 
     def sayilar(self) -> dict:
@@ -461,6 +462,13 @@ class Servis:
                                  f"({', '.join(b['kod'] for b in s['bulgular'])})")
             except Exception as h:   # denetim işi durdurmaz
                 self.log(f"[denetim] tur yapılamadı: {h!r}")
+            # Tetikçi: denetimin hükmüne göre personeli yeniden harekete geçirir (kurallar ve sınırlar tetikci.py'de).
+            try:
+                for y in tetikci.calistir(self.cekirdek.depo, self.c_ayar):
+                    self.log(f"[tetikçi] {y['gorev']}: {denetci.HUKUM_ADI[y['hukum']]} → {tetikci.EYLEM_ADI[y['eylem']]} "
+                             f"({y['sira']}/{y['en_fazla']}): {tetikci.SONUC_ADI[y['sonuc']]}")
+            except Exception as h:
+                self.log(f"[tetikçi] tur yapılamadı: {h!r}")
         acil = False
         for o, ek in self.uretici.topla():
             self._canli(o, ek)
@@ -479,7 +487,7 @@ class Servis:
 
     def _durum_degisti_mi(self) -> None:
         d = self.durum()
-        imza = (d["kapi"], d["whatsapp"], d["masaustu"], d["personel"], d["model"], d["muhasebe"]["durum"])
+        imza = (d["kapi"], d["whatsapp"], d["masaustu"], d["personel"], d["model"], d["muhasebe"]["durum"], d["tetikci"])
         if imza != self._son_durum_imzasi:
             ilk = self._son_durum_imzasi is None
             self._son_durum_imzasi = imza

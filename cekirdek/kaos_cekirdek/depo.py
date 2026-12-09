@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS audits(
   task_id TEXT PRIMARY KEY, verdict TEXT, claim TEXT, findings TEXT, detail TEXT, items TEXT, sig TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS audit_log(
   id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, verdict TEXT, claim TEXT, findings TEXT, detail TEXT, items TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS triggers(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, verdict TEXT, action TEXT, n INTEGER, max_n INTEGER, result TEXT,
+  source TEXT, at REAL);
+CREATE INDEX IF NOT EXISTS ix_triggers_task ON triggers(task_id, verdict);
 CREATE INDEX IF NOT EXISTS ix_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 """
@@ -89,7 +93,8 @@ CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 #   5: decisions.docs (kararın kapsadığı belge/satırlar), questions.taxpayer + questions.cond (görevler arası soru hafızası)
 #   6: usage.cache_write (önbelleğe yazılan belirteç; eski satırlar NULL = bilinmiyor/0)
 #   7: audits + audit_log (denetçi: işin gerçekten bitip bitmediğinin bağımsız denetimi ve kaydı)
-SURUM = 7
+#   8: triggers (tetikçi: denetçinin hükmüne göre personelin yeniden tetiklenmesi ve kaydı)
+SURUM = 8
 # Eski veritabanlarına eklenecek sütunlar (CREATE TABLE IF NOT EXISTS var olan tabloya sütun eklemez).
 EK_SUTUNLAR = {
     "tasks": [("sig", "TEXT"), ("kind", "TEXT"), ("recipe", "TEXT"), ("target", "TEXT"),

@@ -27,6 +27,8 @@ class Ayar:
     # "İlk hafta yalnız izle": True iken yazma araçları programa YAZMAZ (yalnız "yapardım" kaydı tutulur) ve
     # yetkili olmayan alıcıya mesaj gitmez. Tek geçit: dongu._calistir_ic (yazma) ve cekirdek.outbox_gonder (mesaj).
     yalniz_izle: bool = False
+    # Tetikçi kuralları (tetikci.py): verilmeyen alan varsayılanda kalır. Ör. {"takildi": {"en_fazla": 1}, "acik": false}
+    tetikci: dict = field(default_factory=dict)
 
     @classmethod
     def dosyadan(cls, yol: str) -> "Ayar":

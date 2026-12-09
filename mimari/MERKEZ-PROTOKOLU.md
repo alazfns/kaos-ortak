@@ -66,7 +66,7 @@ Bağlantılar: `GET /v1/office?office=&gen=&ts=&sig=` (ofis; `sig = H(ofis anaht
 | sekme → kapı | `{"t":"send","id":uuid,"text"}` | Yetkilinin mesajı. Aynı `id` yeniden gönderilmez (7 gün). |
 | kapı → ofis | `{"t":"msg","id","text","at"}` | Ofis `ack` diyene kadar kapıda bekler, yeniden bağlanınca yeniden gelir. |
 | ofis → kapı | `{"t":"ack","id"}` · `{"t":"status","id","state":"accepted\|running\|waiting"}` · `{"t":"reply","id","text","outcome":"answered\|failed"}` | Mesaj makbuzu, durumu, cevabı. |
-| sekme → kapı | `{"t":"cmd","id":uuid,"ad","gorev"}` | Acil komut. `ad`: `ofis_durdur`, `ofis_devam`, `gorev_duraklat`, `gorev_devam`, `gorev_iptal`, `tani`. |
+| sekme → kapı | `{"t":"cmd","id":uuid,"ad","gorev"}` | Acil komut. `ad`: `ofis_durdur`, `ofis_devam`, `gorev_duraklat`, `gorev_devam`, `gorev_iptal`, `tani`, `tetikci_ac`, `tetikci_kapat`, `gorev_tetikle`. |
 | kapı → ofis | `{"t":"cmd","id","ad","gorev","at"}` | Hemen iletilir; ofis `cmd-ack` diyene kadar bekler. Mesaj kuyruğunun arkasında beklemez. |
 | ofis → kapı | `{"t":"cmd-ack","id","ok":bool,"sonuc":"kısa metin"}` | Komut uygulandı ya da reddedildi. |
 | ofis → kapı | `{"t":"evt","k":tür,"v":{...}}` (≤ 8 KB) | Canlı olay (bölüm 6). Açık sekmelere yayılır; son 40'ı tutulur. |
@@ -171,7 +171,7 @@ ve `X-KAOS: 1` başlığı ister; `Origin` panelin kendi adresi değilse reddedi
 | `POST /api/ofisler/{id}/komut` `{"id","ad","gorev"}` | Komutu kaydeder (durum `bekliyor`); sekme aynı `id` ile kapıdan da yollar |
 | `GET /api/ofisler/{id}/gorevler?durum=&once=` · `GET .../gorevler/{gid}` | Görev listesi (imleçli) · görev + adımlar |
 | `GET /api/ofisler/{id}/mesajlar?once=` | Sohbet geçmişi (imleçli) |
-| `GET /api/ofisler/{id}/denetim?sonuc=&once=&adet=` | Denetim: hüküm sayımı, her işin son hükmü (görev türüyle) ve denetim kaydı (her hüküm değişikliği bir satır, sayfalı) |
+| `GET /api/ofisler/{id}/denetim?sonuc=&once=&adet=` | Denetim: hüküm sayımı, her işin son hükmü (görev türü ve son tetiklemesiyle), tetikçi sayımı ve son tetiklemeler (`tetik`), denetim kaydı (her hüküm değişikliği bir satır, sayfalı) |
 | `GET /api/ofisler/{id}/kullanim?gun=` | Model kullanımı: ofisin bildirdiği kullanım olayları (gün sınırı Türkiye saati) ve ayrıca model geçidinin kendi sayacı (gün sınırı UTC) |
 
 `GET .../gorevler/{gid}` cevabı `{"gorev","adimlar","daha_eski","sayilan_kullanim"}` taşır. `sayilan_kullanim`, bu
@@ -207,6 +207,7 @@ kalıcı kayıt panelden gelir; kapı düşükken panel en çok bir aralık geri
 | `komut` | `{"id","ad","ok","sonuc"}` |
 | `tani` | `{"ozet":{...}}` (yalnız sayı ve evet/hayır; firma adı, veritabanı adı gitmez) |
 | `denetim` | `{"sonuc":"bitti\|supheli\|eksik\|takildi\|geciken\|iptal","iddia","zaman","bulgular":[{"kod","sayi"}],"kalem":{"1":n,...}}` (denetçinin hükmü; bulgu kodu sabit, hangi kalemde olduğu ofiste kalır) |
+| `tetik` | `{"hukum","eylem","sira","en_fazla","sonuc","kaynak","zaman"}` (tetikçinin kararı; `eylem`: `surdur`, `dogrulat`, `hatirlat`; `sonuc`: `yapildi`, `tavan`, `vazgecti`, `uygun_degil`; `kaynak`: `otomatik`, `panel`, `yerel`. Yalnız sabit kod ve sayı gider) |
 
 **Merkeze ne gitmez:** belge dosyası, belge içeriği, fatura satırı, firma ve mükellef adı, VKN/TCKN, veritabanı adı.
 Kalıcı panel kaydı yalnız üst veridir: durum, sayı, araç adı, sonuç hali. Yetkilinin kendi sohbeti (yazdığı mesaj ve
@@ -221,6 +222,8 @@ Canlı görünümde adım notu göstermek ofis ayarıdır (`canli_ayrinti`, vars
 | `ofis_devam` | İşareti kaldırır. |
 | `gorev_duraklat` · `gorev_devam` · `gorev_iptal` | Yetkilinin WhatsApp'tan yazdığı "beklet / devam / iptal" ile aynı yol. |
 | `tani` | Salt-okur tanı çalışır, özeti olay olarak döner. |
+| `tetikci_kapat` · `tetikci_ac` | Tetikçiyi kalıcı olarak kapatır/açar (servis yeniden başlasa da sürer). Denetim kapanmaz; yalnız personelin kendiliğinden yeniden tetiklenmesi durur. |
+| `gorev_tetikle` | Denetçinin dikkat çektiği işi şimdi tetikler: takılan iş sürdürülür, kanıtı eksik "bitti" işinin kalemleri yeniden doğrulatılır, cevap bekleyen işte yetkiliye hatırlatılır. Deneme sınırına bakmaz; model/süre tavanı ve durum denetimi geçerlidir. |
 
 Komut üç yoldan ulaşabilir ve `id` ile bir kez uygulanır: kapı (anında), kalp atışı cevabı (kapı düşükse), yetkili WhatsApp'ı.
 Model çağrılarını kesmek acil durdurma değildir; durdurma ofiste, yerelde ve kalıcı uygulanır.

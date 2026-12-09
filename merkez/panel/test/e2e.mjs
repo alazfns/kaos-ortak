@@ -484,6 +484,35 @@ try {
   const denE = await istek(`/api/ofisler/${A}/denetim?once=${denS.veri.sonraki}&adet=2`);
   ok('denetim kaydı: daha eski sayfa', denE.durum === 200 && denE.veri.kayit.length === 2 && denE.veri.sonraki === null, JSON.stringify(denE.veri));
   ok('denetim: bozuk süzgeç 400', (await istek(`/api/ofisler/${A}/denetim?sonuc=X1`)).durum === 400);
+  baslik('Tetikçi: tetikleme kaydı ve komutlar');
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [
+    {id: 'k:1:g1', zaman: t0, tur: 'tetik', gorev: 'g1', veri: {hukum: 'supheli', eylem: 'dogrulat', sira: 1, en_fazla: 1, sonuc: 'yapildi', kaynak: 'otomatik', zaman: t0}},
+    {id: 'k:2:g2', zaman: t0, tur: 'tetik', gorev: 'g2', veri: {hukum: 'takildi', eylem: 'surdur', sira: 2, en_fazla: 2, sonuc: 'vazgecti', kaynak: 'otomatik', zaman: t0 + 1}},
+    {id: 'k:3:g2', zaman: t0, tur: 'tetik', gorev: 'g2', veri: {hukum: 'takildi', eylem: 'sil_hepsini', sira: 1, sonuc: 'yapildi'}},
+    {id: 'k:4:g2', zaman: t0, tur: 'tetik', gorev: 'g2', veri: {hukum: 'takildi', eylem: 'surdur', sira: 3, sonuc: 'yapildi', kaynak: 'Ornek Firma A.S.', not: 'serbest metin gitmemeli'}},
+    {id: 'k:1:g1', zaman: t0, tur: 'tetik', gorev: 'g1', veri: {hukum: 'supheli', eylem: 'dogrulat', sira: 1, en_fazla: 1, sonuc: 'yapildi'}},
+  ]});
+  ok('tetik olayları: bilinmeyen eylem reddedilir, yinelenen olay bir kez yazılır', r.durum === 200 && r.veri.reddedilen.length === 1 && r.veri.reddedilen[0].id === 'k:3:g2', JSON.stringify(r.veri));
+  const tet = await istek(`/api/ofisler/${A}/denetim`);
+  ok('tetik sayımı ve son tetiklemeler', tet.durum === 200 && tet.veri.tetik.sayim.yapildi === 2 && tet.veri.tetik.sayim.vazgecti === 1 && tet.veri.tetik.son.length === 3, JSON.stringify(tet.veri?.tetik));
+  ok('tetik: işin son tetiklemesi hüküm satırına eklenir', tet.veri.isler.find(x => x.gorev === 'g1')?.tetik?.eylem === 'dogrulat' && tet.veri.isler.find(x => x.gorev === 'g2')?.tetik?.deneme === 3, JSON.stringify(tet.veri.isler.map(x => x.tetik)));
+  ok('tetik: tanınmayan kaynak ve serbest metin saklanmaz', !JSON.stringify(tet.veri.tetik).includes('Ornek Firma') && !JSON.stringify(tet.veri.tetik).includes('serbest') && tet.veri.tetik.son[0].kaynak === 'otomatik', JSON.stringify(tet.veri.tetik.son[0]));
+  const tk1 = randomUUID();
+  const tk2 = randomUUID();
+  r = await post(`/api/ofisler/${A}/komut`, {id: tk1, ad: 'gorev_tetikle', gorev: 'g1'});
+  ok('komut: gorev_tetikle kabul edilir', r.durum === 201 && r.veri.komut.ad === 'gorev_tetikle' && r.veri.komut.gorev === 'g1', JSON.stringify(r.veri));
+  ok('komut: gorev_tetikle görevsiz reddedilir', (await post(`/api/ofisler/${A}/komut`, {id: randomUUID(), ad: 'gorev_tetikle'})).durum === 400);
+  r = await post(`/api/ofisler/${A}/komut`, {id: tk2, ad: 'tetikci_kapat'});
+  ok('komut: tetikci_kapat kabul edilir', r.durum === 201 && r.veri.komut.ad === 'tetikci_kapat', JSON.stringify(r.veri));
+  r = await cihaz(kA, '/api/cihaz/kalp', {surum: '0.1.0', durum: {kapi: 'bagli', whatsapp: 'hazir', muhasebe: {program: 'luca', durum: 'hazir'}, model: 'hazir', masaustu: 'var', personel: 'calisiyor', tetikci: 'kapali', son_hareket: simdi() - 30}, sayilar: {acik_gorev: 2}});
+  const tetDurum = await istek(`/api/ofisler/${A}`);
+  ok('kalp: tetikçi durumu saklanır', r.durum === 200 && tetDurum.veri?.durum?.tetikci === 'kapali', JSON.stringify(tetDurum.veri?.durum));
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [
+    {id: 'c:' + tk1, tur: 'komut', gorev: 'g1', veri: {id: tk1, ad: 'gorev_tetikle', ok: true, sonuc: 'Kaldığı yerden sürdürüldü'}},
+    {id: 'c:' + tk2, tur: 'komut', veri: {id: tk2, ad: 'tetikci_kapat', ok: true, sonuc: 'tetikçi kapatıldı'}},
+  ]});
+  const tetKomut = (await istek(`/api/ofisler/${A}`)).veri?.komutlar ?? [];
+  ok('tetikçi komutları sonuç olayıyla "uygulandı"', tetKomut.find(k => k.id === tk1)?.durum === 'uygulandi' && tetKomut.find(k => k.id === tk2)?.durum === 'uygulandi', JSON.stringify(tetKomut.slice(0, 3)));
   baslik('Adım başına belirteç ve önbellek yazma');
   const g1c = await istek(`/api/ofisler/${A}/gorevler/g1`);
   const ad1 = g1c.veri.adimlar.find(x => x.n === 1);

@@ -173,6 +173,40 @@ class PaneldenIs(Taban):
         s.tur()
         self.assertEqual(s.cekirdek.depo.q1("SELECT COUNT(*) n FROM audit_log")["n"], 1)
 
+    def test_tetikci_takilan_isi_surdurur_kaydi_panele_gider(self):
+        s = self.servis()
+        self.kapi.mesaj_ver(str(uuid.uuid4()), "TST-0001 numaralı faturayı işle")
+        self.calis(s)
+        s.tur()
+        tid = self.kapi.soylenen[0]["gorev"]
+        depo = s.cekirdek.depo
+        # İş takılmış ve 11 dakikadır öyle duruyormuş gibi: denetçi "takıldı" der, tetikçi kaldığı yerden sürdürür.
+        depo.x("UPDATE tasks SET status=?, updated_at=? WHERE id=?", D.STUCK, D.simdi() - 660, tid)
+        self.assertEqual(s.durum()["tetikci"], "acik")
+        s._son_denetim = 0.0
+        s.tur()
+        kayit = depo.q1("SELECT * FROM triggers WHERE task_id=?", tid)
+        self.assertEqual((kayit["verdict"], kayit["action"], kayit["n"], kayit["result"]), ("takildi", "surdur", 1, "yapildi"))
+        self.assertIn(depo.gorev(tid)["status"], (D.RUNNING, D.COMPLETED))     # personel yeniden işin başında
+        self.assertTrue(s.panel_adimi(), self.gunluk)
+        tetik = [o for o in self.panel.olaylar.values() if o["tur"] == "tetik"]
+        self.assertEqual(len(tetik), 1)
+        self.assertEqual(tetik[0]["gorev"], tid)
+        self.assertEqual(tetik[0]["veri"], {"hukum": "takildi", "eylem": "surdur", "sira": 1, "en_fazla": 2, "sonuc": "yapildi",
+                                            "kaynak": "otomatik", "zaman": tetik[0]["veri"]["zaman"]})
+        for yasak in ("TST-0001", "ORNEK-A", "Denetçi tetikledi"):
+            self.assertNotIn(yasak, json.dumps(tetik, ensure_ascii=False))
+        # panelden kapatılınca durum değişir ve tetikleme durur
+        ok, _ = s.komut(str(uuid.uuid4()), "tetikci_kapat", None, "kapi")
+        self.assertTrue(ok)
+        self.assertEqual(s.durum()["tetikci"], "kapali")
+        depo.x("UPDATE tasks SET status=?, updated_at=? WHERE id=?", D.STUCK, D.simdi() - 660, tid)
+        depo.x("UPDATE triggers SET at=at-660")
+        s._son_denetim = 0.0
+        s.tur()
+        self.assertEqual(depo.q1("SELECT COUNT(*) n FROM triggers")["n"], 1)
+        self.assertEqual(depo.gorev(tid)["status"], D.STUCK)
+
 
 class Komutlar(Taban):
     def test_kalp_cevabindaki_komut_bir_kez_uygulanir_sonucu_bildirilir(self):

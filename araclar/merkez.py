@@ -12,7 +12,7 @@ Kullanım (yalnız Python standart kütüphanesi):
   python araclar/merkez.py gorevler <ofis> [--durum running,waiting]
   python araclar/merkez.py gorev <ofis> <gorev-id>
   python araclar/merkez.py mesajlar <ofis> [--adet 20]
-  python araclar/merkez.py komut <ofis> tani|ofis_durdur|ofis_devam|gorev_duraklat|gorev_devam|gorev_iptal [--gorev ID]
+  python araclar/merkez.py komut <ofis> tani|ofis_durdur|ofis_devam|tetikci_ac|tetikci_kapat|gorev_duraklat|gorev_devam|gorev_iptal|gorev_tetikle [--gorev ID]
   python araclar/merkez.py mesaj <ofis> "metin" [--bekle 120]   # personele kapıdan mesaj; cevabı bekler
   python araclar/merkez.py kod <ofis>                    # yeni kurulum bağlantısı (eskisi geçersiz olur)
   python araclar/merkez.py aski <ofis> al|kaldir          # askıya al / askıyı kaldır
@@ -38,7 +38,8 @@ import urllib.request
 import uuid
 
 PANEL = os.environ.get("KAOS_PANEL_URL", "https://kaos-panel.yenoktao.workers.dev").rstrip("/")
-KOMUTLAR = ("ofis_durdur", "ofis_devam", "gorev_duraklat", "gorev_devam", "gorev_iptal", "tani")
+KOMUTLAR = ("ofis_durdur", "ofis_devam", "gorev_duraklat", "gorev_devam", "gorev_iptal", "tani", "tetikci_ac", "tetikci_kapat",
+            "gorev_tetikle")
 
 
 def _sir() -> str:
