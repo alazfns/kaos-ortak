@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Kurulum paketinin uçtan uca denemesi: paketi üretir, gerçek panel kodunu yerelde çalıştırır, örnek bir ofis açar,
+paketi müşterinin yapacağı gibi zip'ten çıkarıp KUR.cmd ile kurar, sonucu denetler, yeniden kurar ve kaldırır.
+
+    python kurulum/deneme/uctan_uca.py            # yalıtılmış: geçici klasöre kurar, yönetici onayı istemez
+    python kurulum/deneme/uctan_uca.py --gercek   # müşterideki gibi: %ProgramData%\\KAOS, yönetici izinleriyle
+                                                  # (yükseltilmiş kabukta; temiz Windows / CI içindir)
+
+Canlı sisteme dokunmaz: panel bu bilgisayarda `wrangler dev` ile, her koşuda rastgele üretilen sırlarla çalışır;
+ofis örnektir. `--gercek` bu bilgisayara gerçekten kurar ve sonunda kaldırır: yalnız atılabilir bir Windows'ta kullanın.
+Gerekenler: Python 3.11+, git, Node.js ve `merkez/` altında `npm ci`.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+
+BURASI = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(BURASI))
+KAPI = 8797
+PANEL = f"http://127.0.0.1:{KAPI}"
+ADIMLAR = 8
+
+gecen: list[str] = []
+kalan: list[str] = []
+
+
+def ok(ad: str, kosul: bool, ayrinti: str = "") -> bool:
+    (gecen if kosul else kalan).append(ad)
+    print(("  GEÇTİ  " if kosul else "  HATA   ") + ad + ("" if kosul or not ayrinti else "\n         " + ayrinti[:1500]), flush=True)
+    return bool(kosul)
+
+
+def baslik(m: str) -> None:
+    print("\n# " + m, flush=True)
+
+
+def ps(komut: str) -> str:
+    r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", komut], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    return (r.stdout or "").strip()
+
+
+def yonetici_mi() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def imzali(sir: str, yontem: str, yol: str, govde: dict | None = None):
+    g = json.dumps(govde, ensure_ascii=False) if govde is not None else ""
+    z = str(int(time.time()))
+    imza = hmac.new(sir.encode(), f"api:{z} {yontem} {yol} {hashlib.sha256(g.encode()).hexdigest()}".encode(), hashlib.sha256).hexdigest()
+    istek = urllib.request.Request(PANEL + yol, data=g.encode() if govde is not None else None, method=yontem,
+                                   headers={"Content-Type": "application/json", "X-KAOS-Api": f"{z}.{imza}"})
+    try:
+        with urllib.request.urlopen(istek, timeout=20) as r:
+            return r.status, json.loads(r.read().decode() or "null")
+    except urllib.error.HTTPError as h:
+        return h.code, None
+
+
+def ayakta() -> bool:
+    try:
+        with urllib.request.urlopen(PANEL + "/api/zaman", timeout=3) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def calistir(dosya: str, *arg: str, zaman_asimi: int = 600) -> tuple[int, str]:
+    """.cmd dosyasını müşterinin çift tıklaması gibi cmd.exe ile çalıştırır."""
+    r = subprocess.run(["cmd.exe", "/c", dosya, *arg], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       stdin=subprocess.DEVNULL, timeout=zaman_asimi)
+    return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+
+def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--gercek", action="store_true", help="gerçek konuma ve yönetici izinleriyle kur (atılabilir Windows'ta)")
+    p.add_argument("--kirli", action="store_true", help="kaydedilmemiş değişiklik olsa da paketi üret")
+    p.add_argument("--sakla", help="kurulum raporunu ve günlüğünü bu klasöre kopyala")
+    a = p.parse_args()
+    if os.name != "nt":
+        print("Bu deneme yalnız Windows'ta çalışır.")
+        return 2
+    if a.gercek and not yonetici_mi():
+        print("--gercek yükseltilmiş (yönetici) kabuk ister: Windows onayı otomatik denemede verilemez.")
+        return 2
+    if ayakta():
+        print(f"{PANEL} adresinde zaten bir panel çalışıyor; önce onu kapatın (deneme kendi panelini başlatır).")
+        return 2
+
+    gecici = tempfile.mkdtemp(prefix="kaos-kurulum-deneme-")
+    kok = os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"), "KAOS") if a.gercek else os.path.join(gecici, "KAOS")
+    gorev = "DENK KAOS Dijital Personel" if a.gercek else "KAOS-kurulum-denemesi"
+    ek = [] if a.gercek else ["-Yoneticisiz", "-Kok", kok, "-GorevAdi", gorev]
+    if a.gercek and os.path.exists(kok):
+        print(f"{kok} zaten var: bu bilgisayarda kurulu bir sistem olabilir. --gercek yalnız temiz Windows'ta çalıştırılır.")
+        return 2
+    print(f"Kip: {'GERÇEK (yönetici izinleriyle, ' + kok + ')' if a.gercek else 'yalıtılmış (' + kok + ')'}")
+    panel = None
+    try:
+        baslik("Paket")
+        r = subprocess.run([sys.executable, os.path.join(REPO, "kurulum", "paketle.py"), "--cikti", os.path.join(gecici, "dist"),
+                            "--surum", "deneme"] + (["--kirli"] if a.kirli else []),
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        zip_yolu = os.path.join(gecici, "dist", "DENK-KAOS-Kurulum-deneme.zip")
+        if not ok("paket üretildi", r.returncode == 0 and os.path.exists(zip_yolu), r.stdout + r.stderr):
+            return 1
+        with zipfile.ZipFile(zip_yolu) as z:
+            z.extractall(os.path.join(gecici, "indirilen"))
+        paket = os.path.join(gecici, "indirilen", "DENK-KAOS-Kurulum-deneme")
+        ok("zip müşterideki gibi açıldı: KUR.cmd, surum.json, dosyalar/", all(os.path.exists(os.path.join(paket, x)) for x in
+                                                                          ("KUR.cmd", "KALDIR.cmd", "DURUM.cmd", "OKU-BENI.txt", "surum.json", "dosyalar")))
+        with open(os.path.join(paket, "kurulum.ps1"), "rb") as f:
+            ok("PowerShell dosyaları UTF-8 imli (Türkçe harfler bozulmaz)", f.read(3) == b"\xef\xbb\xbf")
+
+        baslik("Yerel panel (gerçek panel kodu, rastgele sırlar)")
+        sirlar = {k: secrets.token_hex(24) for k in ("PANEL_SECRET", "GATE_SECRET", "MODEL_SECRET")}
+        env_dosyasi = os.path.join(gecici, "panel.env")
+        with open(env_dosyasi, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(f"{k}={v}" for k, v in {**sirlar, "PANEL_URL": PANEL, "GATE_URL": "ws://127.0.0.1:8799",
+                                                       "MODEL_URL": "http://127.0.0.1:8798", "PBKDF2_TUR": "1000"}.items()) + "\n")
+        gunluk = open(os.path.join(gecici, "panel.log"), "w", encoding="utf-8")
+        panel = subprocess.Popen(["cmd.exe", "/c", "npx", "--no-install", "wrangler", "dev", "-c", "panel/wrangler.jsonc", "--port", str(KAPI),
+                                  "--ip", "127.0.0.1", "--persist-to", os.path.join(gecici, "panel-durum"), "--env-file", env_dosyasi],
+                                 cwd=os.path.join(REPO, "merkez"), stdout=gunluk, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        son = time.time() + 120
+        while time.time() < son and not ayakta():
+            time.sleep(1)
+        if not ok("panel ayakta", ayakta(), "merkez/ altında npm ci çalıştırıldı mı? Günlük: " + os.path.join(gecici, "panel.log")):
+            return 1
+        durum, j = imzali(sirlar["PANEL_SECRET"], "POST", "/api/ofisler", {"ad": "Ornek Muhasebe Ofisi", "program": "luca"})
+        kod = ((j or {}).get("esleme") or {}).get("kod") or ""
+        ofis = ((j or {}).get("ofis") or {}).get("id") or (j or {}).get("id") or ""
+        if not ok("örnek ofis açıldı, kurulum kodu üretildi", durum in (200, 201) and len(kod) == 14, f"HTTP {durum}"):
+            return 1
+
+        baslik("Kurulum (KUR.cmd)")
+        t0 = time.time()
+        cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", kod, *ek)
+        cikti = cikti.replace(kod, "****")
+        print("".join("    " + s + "\n" for s in cikti.splitlines() if s.strip()), end="", flush=True)
+        ok(f"kurulum bitti ({int(time.time() - t0)} sn), çıkış kodu 0", cikis == 0, cikti)
+        ok(f"{ADIMLAR} adımın hepsi tamam ya da uyarı", all(f"{n}/{ADIMLAR}" in cikti for n in range(1, ADIMLAR + 1)) and "HATA" not in cikti)
+        ok("kurulum kodu çıktıya ve günlüğe yazılmadı", kod not in cikti and not any(
+            kod in open(os.path.join(kok, "kurulum", d), encoding="utf-8", errors="replace").read()
+            for d in os.listdir(os.path.join(kok, "kurulum")) if d.endswith((".log", ".html"))))
+
+        baslik("Kurulum sonrası")
+        py = os.path.join(kok, "python", "python.exe")
+        ortam = dict(os.environ, KAOS_OFIS_DIZIN=os.path.join(kok, "ofis"), PYTHONIOENCODING="utf-8")
+        surecler = ps("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe'\" | Where-Object { $_.CommandLine -like '*kaos_ofis*calistir*' } | "
+                      "ForEach-Object { $_.ExecutablePath }")
+        ok("servis paketin kendi Python'uyla çalışıyor (sistemdeki Python değil)",
+           os.path.join(kok, "python", "pythonw.exe").lower() in surecler.lower(), surecler)
+        r = subprocess.run([py, "-X", "utf8", "-m", "kaos_ofis", "tani", "--json"], capture_output=True, text=True, encoding="utf-8", env=ortam)
+        try:
+            tani = {x["ad"]: x["hal"] for x in json.loads(r.stdout)}
+        except ValueError:
+            tani = {}
+        ok("tanı: servis çalışıyor, eşleşme var, panele ulaşılıyor, veri klasörü yazılabilir, iş deposu sağlam",
+           all(tani.get(x) == "iyi" for x in ("servis", "esleme", "panel", "veri_klasoru", "is_deposu", "eklentiler")), json.dumps(tani))
+        ok("tanı: servis kullanıcının masaüstü oturumunda (oturum 0 değil)", tani.get("oturum") in ("iyi", "uyari") and "oturum 0" not in r.stdout,
+           r.stdout[:600])
+        r = subprocess.run([py, "-X", "utf8", "-m", "kaos_ofis", "denetim"], capture_output=True, text=True, encoding="utf-8", env=ortam)
+        ok("kurulan sürümde denetçi ve tetikçi var (tetikçi açık)", r.returncode == 0 and "Tetikçi: açık" in r.stdout, r.stdout + r.stderr)
+        son, kalp = time.time() + 60, None
+        while time.time() < son and not kalp:
+            durum, j = imzali(sirlar["PANEL_SECRET"], "GET", f"/api/ofisler/{ofis}")
+            kalp = (j or {}).get("son_kalp")
+            if not kalp:
+                time.sleep(3)
+        ok("panel: cihaz eşleşmiş ve servisten kalp atışı gelmiş", bool(kalp) and bool((j or {}).get("cihaz")), f"HTTP {durum}")
+        ok("panel: servis tetikçi durumunu bildiriyor", ((j or {}).get("durum") or {}).get("tetikci") == "acik", json.dumps((j or {}).get("durum")))
+        g = ps(f"$g = Get-ScheduledTask -TaskName '{gorev}' -ErrorAction SilentlyContinue; if ($g) {{ $g.State.ToString() + '|' + "
+               "$g.Principal.RunLevel + '|' + $g.Settings.ExecutionTimeLimit + '|' + $g.Settings.StopIfGoingOnBatteries + '|' + $g.Actions[0].Execute }")
+        ok("otomatik başlatma görevi: çalışıyor, sınırlı yetkili, süre sınırı yok, pilde durmaz",
+           g.startswith("Running|Limited|PT0S|False|") and g.lower().endswith("pythonw.exe"), g)
+        raporlar = [d for d in os.listdir(os.path.join(kok, "kurulum")) if d.startswith("kurulum-raporu-") and d.endswith(".html")]
+        ok("kurulum raporu ve kaldırma dosyaları yerinde", bool(raporlar) and all(
+            os.path.exists(os.path.join(kok, "kurulum", x)) for x in ("KALDIR.cmd", "kaldir.ps1", "DURUM.cmd", "surum.json")))
+        if a.gercek:
+            kural = ps("(Get-NetFirewallRule -DisplayName 'DENK KAOS Dijital Personel*' | ForEach-Object { $_.Direction.ToString() + ':' + $_.Action }) -join ','")
+            ok("güvenlik duvarı: yalnız dışarı doğru iki izin kuralı (içeri port yok)", kural == "Outbound:Allow,Outbound:Allow", kural)
+            izin = ps(f"(icacls '{kok}') -join ' '")
+            ok("klasör izni: kurulumu yapan kullanıcı değiştirebiliyor", "(M)" in izin or "(F)" in izin, izin[:400])
+            uyku = ps("$m = [regex]::Matches(((powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE) -join ' '), '0x[0-9a-fA-F]{8}'); "
+                      "if ($m.Count -ge 2) { [Convert]::ToInt64($m[$m.Count - 2].Value, 16) } else { 'yok' }")
+            ok("uyku: prizdeyken uyumaz (ya da bu makinede uyku ayarı yok)", uyku in ("0", "yok"), uyku)
+            rapor = open(os.path.join(kok, "kurulum", sorted(raporlar)[-1]), encoding="utf-8-sig").read()
+            ok("rapor: Windows izinleri 'Verildi' olarak yazılmış", rapor.count("Verildi") >= 3 and "Yapılamadı" not in rapor)
+        if a.sakla:
+            os.makedirs(a.sakla, exist_ok=True)
+            for d in os.listdir(os.path.join(kok, "kurulum")):
+                if d.endswith((".log", ".html")):
+                    shutil.copy2(os.path.join(kok, "kurulum", d), os.path.join(a.sakla, d))
+            shutil.copy2(zip_yolu, os.path.join(a.sakla, os.path.basename(zip_yolu)))
+
+        baslik("Yeniden çalıştırma (güncelleme; kod yok)")
+        cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, *ek)
+        ok("ikinci çalıştırma: çıkış 0, bağlantı korunur", cikis == 0 and "zaten bağlı" in cikti, cikti)
+        ok("eski program sürümü geri dönüş için saklandı", os.path.isdir(os.path.join(kok, "kod", "kaos-ortak-main.onceki")))
+        cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", kod, *ek)
+        ok("kullanılmış kodla çalıştırma: kurulumu bozmaz, uyarır", cikis == 0 and "kod kabul edilmedi" in cikti, cikti.replace(kod, "****"))
+
+        baslik("Kaldırma (KALDIR.cmd, veri dahil)")
+        cikis, cikti = calistir(os.path.join(kok, "kurulum", "KALDIR.cmd"), "-Sessiz", "-VeriyiDeSil",
+                                *([] if a.gercek else ["-Yoneticisiz", "-Kok", kok, "-GorevAdi", gorev]))
+        ok("kaldırma bitti, çıkış kodu 0", cikis == 0 and "KALDIRMA TAMAM" in cikti, cikti)
+        time.sleep(8)
+        ok("servis süreci kalmadı", not ps("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
+                                          f"Where-Object {{ $_.ExecutablePath -like '{kok}\\*' }} | ForEach-Object {{ $_.ProcessId }}"))
+        ok("otomatik başlatma görevi silindi", not ps(f"Get-ScheduledTask -TaskName '{gorev}' -ErrorAction SilentlyContinue | ForEach-Object {{ $_.TaskName }}"))
+        ok("kurulum klasörü silindi", not os.path.exists(kok))
+        if a.gercek:
+            ok("güvenlik duvarı kuralları silindi", not ps("Get-NetFirewallRule -DisplayName 'DENK KAOS Dijital Personel*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }"))
+    finally:
+        if panel is not None:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(panel.pid)], capture_output=True)
+        if not a.gercek and os.path.exists(kok):   # deneme yarıda kaldıysa geride servis ve görev bırakma
+            ps("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
+               f"Where-Object {{ $_.ExecutablePath -like '{kok}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}; "
+               f"Unregister-ScheduledTask -TaskName '{gorev}' -Confirm:$false -ErrorAction SilentlyContinue")
+        shutil.rmtree(gecici, ignore_errors=True)
+
+    print(f"\nSONUÇ: {len(gecen) + len(kalan)} denetim, {len(gecen)} geçti, {len(kalan)} hata")
+    for k in kalan:
+        print("  HATA: " + k)
+    return 1 if kalan else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1271,8 +1271,10 @@ export function ofisEkrani(ofisId, ilkBolum) {
       gorevSec(id);
     }}}, h('code', {text: id}));
     // Tetikçi: denetçinin hükmüne göre personeli yeniden harekete geçiren iç otomasyon (ofis servisinde çalışır).
-    const tetikAcik = S.detay?.durum?.tetikci !== 'kapali';
-    const tetikBilinmiyor = !S.detay?.durum?.tetikci;
+    // Durum denetim cevabından okunur: sekme doğrudan açılınca ofis özeti henüz yüklenmemiş olabilir.
+    const tetikDurum = r.tetik?.durum ?? S.detay?.durum?.tetikci ?? null;
+    const tetikAcik = tetikDurum !== 'kapali';
+    const tetikBilinmiyor = tetikDurum !== 'acik' && tetikDurum !== 'kapali';
     const tetikMetni = t => `${TETIK_EYLEM[t.eylem] ?? t.eylem}${t.deneme ? ` ${t.deneme}${t.en_fazla ? `/${t.en_fazla}` : ''}` : ''}`;
     const tetikHucre = x => {
       const parcalar = [];

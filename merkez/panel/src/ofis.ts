@@ -748,7 +748,7 @@ export class OfisKayit extends DurableObject<Env> {
     return {
       sayim,
       isler,
-      tetik: {sayim: tetikSayim, son: tetikler.slice(0, 30)},
+      tetik: {durum: ((this.al('durum', null) as JsonNesne | null)?.tetikci as string | undefined) ?? null, sayim: tetikSayim, son: tetikler.slice(0, 30)},
       kayit: sayfa.map(r => ({...r, bulgular: json(r.bulgular)})),
       sonraki: kayit.length > adet && sayfa.length ? String(sayfa[sayfa.length - 1].sira) : null,
     };

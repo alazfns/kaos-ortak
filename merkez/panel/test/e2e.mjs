@@ -507,6 +507,7 @@ try {
   r = await cihaz(kA, '/api/cihaz/kalp', {surum: '0.1.0', durum: {kapi: 'bagli', whatsapp: 'hazir', muhasebe: {program: 'luca', durum: 'hazir'}, model: 'hazir', masaustu: 'var', personel: 'calisiyor', tetikci: 'kapali', son_hareket: simdi() - 30}, sayilar: {acik_gorev: 2}});
   const tetDurum = await istek(`/api/ofisler/${A}`);
   ok('kalp: tetikçi durumu saklanır', r.durum === 200 && tetDurum.veri?.durum?.tetikci === 'kapali', JSON.stringify(tetDurum.veri?.durum));
+  ok('denetim cevabı tetikçi durumunu taşır', (await istek(`/api/ofisler/${A}/denetim`)).veri?.tetik?.durum === 'kapali');
   r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: [
     {id: 'c:' + tk1, tur: 'komut', gorev: 'g1', veri: {id: tk1, ad: 'gorev_tetikle', ok: true, sonuc: 'Kaldığı yerden sürdürüldü'}},
     {id: 'c:' + tk2, tur: 'komut', veri: {id: tk2, ad: 'tetikci_kapat', ok: true, sonuc: 'tetikçi kapatıldı'}},

@@ -1,0 +1,51 @@
+# KONUM: bu dosya `.github/workflows/kurulum-denemesi.yml` olarak durunca çalışır. Oraya `workflow` izni olan bir
+# GitHub oturumuyla taşınır (bkz. kurulum/README.md, "Temiz Windows denemesi"); o zamana dek burada bekler.
+# Kurulum paketinin temiz Windows'ta uçtan uca denemesi.
+# Her koşu sıfırdan açılan bir Windows makinesinde çalışır: paket üretilir, gerçek panel kodu makinenin içinde
+# rastgele sırlarla başlatılır, örnek ofis açılır, paket müşterideki gibi KUR.cmd ile gerçek konuma ve yönetici
+# izinleriyle kurulur, denetlenir, yeniden kurulur ve kaldırılır. Canlı sisteme dokunmaz; sır kullanmaz.
+name: Kurulum denemesi (temiz Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['kurulum/**', 'ofis/**', 'cekirdek/**', '.github/workflows/kurulum-denemesi.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  kurulum:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Merkez paketleri (yerel panel için)
+        working-directory: merkez
+        run: npm ci --no-audit --no-fund
+      - name: Makine
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | ForEach-Object { "$($_.Caption) $($_.Version)" }
+          "Yönetici: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+          "Oturum: $((Get-Process -Id $PID).SessionId)"
+          "ProgramData\KAOS var mı: $(Test-Path "$env:ProgramData\KAOS")"
+      - name: Uçtan uca kurulum denemesi
+        run: python kurulum/deneme/uctan_uca.py --gercek --sakla kurulum-ciktisi
+        env:
+          PYTHONIOENCODING: utf-8
+      - name: Kurulum raporu, günlük ve paket
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurulum-${{ matrix.os }}
+          path: kurulum-ciktisi
+          if-no-files-found: ignore

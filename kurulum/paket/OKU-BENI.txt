@@ -1,0 +1,36 @@
+DENK K.A.O.S. Dijital Personel - Kurulum paketi
+================================================
+
+KURULUM (yaklaşık iki dakika)
+
+  1. Bu klasörü zip dosyasından tamamen çıkarın (sağ tık > Tümünü ayıkla).
+  2. KUR dosyasına çift tıklayın. Yönetici olarak çalıştırmanız gerekmez.
+  3. Windows "Bilgisayarınızı korudu" derse: "Ek bilgi" > "Yine de çalıştır".
+  4. Kurulum kodunu girin (panelde ofisin sayfasındaki Cihaz bölümünden alınır) ve "Kurulumu başlat" deyin.
+  5. Windows onay penceresinde "Evet" deyin. Bu onay yalnız aşağıdaki izinler içindir.
+  6. "Kurulum tamamlandı" yazısını görünce pencereyi kapatabilirsiniz.
+
+KURULUMUN VERDİĞİ WINDOWS İZİNLERİ
+
+  - Klasör izni      : C:\ProgramData\KAOS klasöründe bu kullanıcıya yazma izni.
+  - Güvenlik duvarı  : Programın dışarı doğru bağlantısına izin. İçeri doğru port açılmaz.
+  - Otomatik başlatma: Bu kullanıcı oturum açınca program arka planda başlar.
+  - Uyku             : Bilgisayar prizdeyken uyumaz (kurulum penceresinde kapatılabilir).
+  - Windows Güvenliği: Yalnız siz işaretlerseniz program klasörü taramadan hariç tutulur.
+
+  Onay vermezseniz program yine kurulur; yalnız bu izinler verilmez ve rapor bunu yazar.
+
+BU PAKET NE KURAR, NE KURMAZ
+
+  Kurar   : Dijital personelin kendisi ve onun çalışma ortamı (Python, yalnız bu program için).
+            Bilgisayardaki başka hiçbir programa ve ayara dokunmaz.
+  Kurmaz  : Muhasebe programı bağlantısı (Luca, ETA) ve WhatsApp bağlantısı ayrı kurulur.
+            Var olan WhatsApp oturumuna dokunulmaz, QR yeniden okutulmaz.
+
+SONRADAN
+
+  DURUM   : Programın çalışıp çalışmadığını gösterir, hiçbir şeyi değiştirmez.
+  KALDIR  : Programı kaldırır. İş kayıtları siz ayrıca istemedikçe silinmez.
+  Yeniden KUR çalıştırmak güvenlidir: program güncellenir, bağlantı ve kayıtlar korunur.
+
+  Kurulum raporu ve günlüğü: C:\ProgramData\KAOS\kurulum
