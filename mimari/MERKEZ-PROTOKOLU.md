@@ -159,6 +159,8 @@ ve `X-KAOS: 1` başlığı ister; `Origin` panelin kendi adresi değilse reddedi
 | `GET /api/ben` | `{"kurulu","giris","kullanici"}` |
 | `POST /api/kurulum` | İlk sahip: `{"kod","kullanici","parola"}`. Sahip varsa 404. |
 | `POST /api/giris` · `POST /api/cikis` | Parola PBKDF2-SHA256 ile saklanır; hesap başına deneme sınırı. |
+| `POST /api/davet` (oturumlu) | `{"kod","bitis","sure"}`: başka bir kişinin kendi hesabını açması için tek kullanımlık kod, 24 saat geçerli. Depoda yalnız özeti durur. |
+| `POST /api/davet-kabul` (oturumsuz) | `{"kod","kullanici","parola"}` → hesap + oturum. Yanlış / kullanılmış / süresi geçmiş kod 403 `davet_kodu`; alınmış ad 409 `kullanici_var` (kod yanmaz); IP başına 5 hatalı deneme. Sahip yokken 404. |
 | `GET /api/ofisler` · `POST /api/ofisler` `{"ad","program"}` | Liste (durum özetiyle) · yeni ofis + eşleştirme kodu |
 | `GET /api/ofisler/{id}` | Ofis, cihaz, durum, sayılar |
 | `POST /api/ofisler/{id}/esleme-kodu` | Yeni eşleştirme kodu (eskisi geçersiz) |

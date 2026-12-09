@@ -48,6 +48,8 @@ export function hataMetni(e) {
     giris: 'Kullanıcı adı ya da parola yanlış.',
     deneme_siniri: `Çok fazla hatalı deneme. ${e.veri?.bekle ? Math.ceil(e.veri.bekle / 60) + ' dakika' : 'Bir süre'} sonra yeniden deneyin.`,
     kurulum_kodu: 'Kurulum kodu yanlış.',
+    davet_kodu: 'Davet kodu yanlış, kullanılmış ya da süresi geçmiş.',
+    kullanici_var: 'Bu kullanıcı adı alınmış; başka bir ad seçin.',
     kurulum_kapali: 'Kurulum kodu sunucuda tanımlı değil.',
     kullanici: 'Kullanıcı adı 3-40 karakter olmalı: küçük harf, rakam, nokta, tire, alt çizgi.',
     parola: 'Parola en az 10 karakter olmalı.',

@@ -288,6 +288,32 @@ try {
   ok('sınır kullanıcı+IP çiftine göre: gerçek sahip etkilenmez', r.durum === 200);
   cerez = cerezAl(r);
 
+  baslik('Davet koduyla ikinci hesap');
+  r = await post('/api/davet', {}, {oturum: false});
+  ok('oturumsuz davet 401', r.durum === 401);
+  const davet = await post('/api/davet', {});
+  ok('davet kodu üretildi, 24 saat geçerli', davet.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(davet.veri?.kod ?? '') && Math.abs(davet.veri.bitis - simdi() - 86400) < 5);
+  const konuk = {kullanici: 'konuk.test', parola: 'konuk-parolasi-123'};
+  r = await post('/api/davet-kabul', {kod: 'AAAA-BBBB-CCCC', ...konuk}, {oturum: false});
+  ok('yanlış davet kodu 403', r.durum === 403 && r.veri?.hata === 'davet_kodu');
+  r = await post('/api/davet-kabul', {kod: davet.veri.kod, ...konuk}, {oturum: false, basliklar: {Origin: 'https://saldirgan.example'}});
+  ok('davet kabulünde Origin denetimi', r.durum === 403);
+  r = await post('/api/davet-kabul', {kod: davet.veri.kod, kullanici: sahip.kullanici, parola: konuk.parola}, {oturum: false});
+  ok('alınmış kullanıcı adı 409, kod yanmaz', r.durum === 409 && r.veri?.hata === 'kullanici_var');
+  r = await post('/api/davet-kabul', {kod: davet.veri.kod, kullanici: konuk.kullanici, parola: 'kisa'}, {oturum: false});
+  ok('kısa parola 400, kod yanmaz', r.durum === 400 && r.veri?.hata === 'parola');
+  r = await post('/api/davet-kabul', {kod: davet.veri.kod.toLowerCase(), ...konuk}, {oturum: false});
+  const konukCerez = cerezAl(r);
+  ok('doğru davet 200 + çerez', r.durum === 200 && r.veri?.kullanici === 'konuk.test' && !!konukCerez);
+  r = await istek('/api/ben', {oturum: false, basliklar: {Cookie: konukCerez}});
+  ok('davetli oturumu açık', r.veri?.giris === true && r.veri?.kullanici === 'konuk.test');
+  r = await post('/api/davet-kabul', {kod: davet.veri.kod, kullanici: 'ucuncu.test', parola: konuk.parola}, {oturum: false});
+  ok('kullanılmış davet kodu 403', r.durum === 403 && r.veri?.hata === 'davet_kodu');
+  r = await post('/api/giris', konuk, {oturum: false});
+  ok('davetli kendi parolasıyla girer', r.durum === 200 && r.veri?.kullanici === 'konuk.test');
+  r = await istek('/api/ofisler', {oturum: false, basliklar: {Cookie: cerezAl(r)}});
+  ok('davetli ofis listesini görür', r.durum === 200);
+
   baslik('Ofis açma ve listeleme');
   r = await post('/api/ofisler', {ad: 'Örnek Ofis A', program: 'excel'});
   ok('geçersiz program 400', r.durum === 400);

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS oturumlar (ozet TEXT PRIMARY KEY, sahip TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS ofisler (sira INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, ad TEXT NOT NULL, program TEXT NOT NULL, olusturma INTEGER NOT NULL, ozet TEXT);
 CREATE TABLE IF NOT EXISTS esleme (ozet TEXT PRIMARY KEY, ofis TEXT NOT NULL, bitis INTEGER NOT NULL, kullanildi INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS esleme_ofis ON esleme(ofis);
+CREATE TABLE IF NOT EXISTS davetler (ozet TEXT PRIMARY KEY, acan TEXT NOT NULL, bitis INTEGER NOT NULL, kullanildi INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS denemeler (anahtar TEXT NOT NULL, zaman INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS denemeler_az ON denemeler(anahtar, zaman);
 `;
@@ -35,7 +36,8 @@ CREATE INDEX IF NOT EXISTS denemeler_az ON denemeler(anahtar, zaman);
 export const OTURUM_HAREKETSIZ_SN = 12 * 3600;
 export const OTURUM_MUTLAK_SN = 14 * 24 * 3600;
 const PENCERE_SN = 15 * 60;
-const SINIR = {giris: 5, girisIp: 20, kurulum: 5, esle: 10};
+const SINIR = {giris: 5, girisIp: 20, kurulum: 5, esle: 10, davet: 5};
+export const DAVET_SURE_SN = 24 * 3600;
 export const ESLEME_SURE_SN = 15 * 60;
 const KULLANICI_RE = /^[a-z0-9._-]{3,40}$/;
 export const PROGRAMLAR = ['luca', 'eta'] as const;
@@ -191,6 +193,49 @@ export class Dizin extends DurableObject<Env> {
     }
     this.temizle(cift, ipAnahtar);
     this.oturumAc(s.id, oturumOzeti);
+    return {durum: 200, veri: {kullanici: k}};
+  }
+
+  /** Girişli kullanıcı, bir kişinin kendi hesabını açabileceği tek kullanımlık kod üretir. Depoda yalnız HMAC özeti durur. */
+  async davetAc(oturumOzeti: string): Promise<Sonuc> {
+    const o = this.oturumBul(oturumOzeti);
+    if (!o) return {durum: 401, hata: 'oturum'};
+    const kod = kodUret();
+    const ozet = await hmacHex(this.env.PANEL_SECRET!, `davet:${kod}`);
+    const bitis = simdi() + DAVET_SURE_SN;
+    this.sql.exec('DELETE FROM davetler WHERE bitis < ? OR kullanildi = 1', simdi());
+    this.sql.exec('INSERT INTO davetler (ozet, acan, bitis) VALUES (?, ?, ?)', ozet, o.sahip, bitis);
+    return {durum: 201, veri: {kod: kodGoster(kod), bitis, sure: DAVET_SURE_SN}};
+  }
+
+  /** Davet koduyla yeni hesap. Yanlış, süresi geçmiş ve kullanılmış kodun hepsi aynı cevaptır. */
+  async davetKabul(kod: unknown, kullanici: unknown, parola: unknown, ip: string, oturumOzeti: string): Promise<Sonuc> {
+    if (!this.sahipVar()) return {durum: 404};
+    const anahtar = `davet:${ip}`;
+    const bekle = this.sinirda(anahtar, SINIR.davet);
+    if (bekle) return {durum: 429, hata: 'deneme_siniri', bekle};
+    const kn = kodNormal(kod);
+    const ozet = kn ? await hmacHex(this.env.PANEL_SECRET!, `davet:${kn}`) : null;
+    const gecerli = () =>
+      !!ozet && this.sql.exec('SELECT 1 FROM davetler WHERE ozet = ? AND kullanildi = 0 AND bitis > ?', ozet, simdi()).toArray().length > 0;
+    if (!gecerli()) {
+      this.hataYaz(anahtar);
+      return {durum: 403, hata: 'davet_kodu'};
+    }
+    const k = typeof kullanici === 'string' ? kullanici.trim().toLowerCase() : '';
+    if (!KULLANICI_RE.test(k)) return {durum: 400, hata: 'kullanici'};
+    if (typeof parola !== 'string' || parola.length < 10 || parola.length > 200) return {durum: 400, hata: 'parola'};
+    const varMi = () => this.sql.exec('SELECT 1 FROM sahipler WHERE kullanici = ?', k).toArray().length > 0;
+    if (varMi()) return {durum: 409, hata: 'kullanici_var'};
+    const kayit = await parolaOzetle(parola, turSayisi(this.env));
+    // Özetleme sırasında kod kullanılmış ya da ad alınmış olabilir.
+    if (!gecerli()) return {durum: 403, hata: 'davet_kodu'};
+    if (varMi()) return {durum: 409, hata: 'kullanici_var'};
+    this.sql.exec('UPDATE davetler SET kullanildi = 1 WHERE ozet = ?', ozet);
+    const id = crypto.randomUUID();
+    this.sql.exec('INSERT INTO sahipler (id, kullanici, parola, olusturma) VALUES (?, ?, ?, ?)', id, k, kayit, simdi());
+    this.temizle(anahtar);
+    this.oturumAc(id, oturumOzeti);
     return {durum: 200, veri: {kullanici: k}};
   }
 

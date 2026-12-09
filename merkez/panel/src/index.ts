@@ -204,7 +204,7 @@ function durumDenetimi(req: Request, env: Env, url: URL): Response | null {
 }
 
 type Rota =
-  | {ad: 'ben' | 'kurulum' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc'}
+  | {ad: 'ben' | 'kurulum' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'davet' | 'davetKabul'}
   | {ad: 'ofis' | 'kod' | 'iptal' | 'aski' | 'bilet' | 'komut' | 'gorevler' | 'mesajlar' | 'kullanim'; ofis: string}
   | {ad: 'gorev'; ofis: string; gorev: string};
 
@@ -215,6 +215,8 @@ function rotaBul(yontem: string, yol: string): Rota | null {
   if (yol === '/api/kurulum') return P ? {ad: 'kurulum'} : null;
   if (yol === '/api/giris') return P ? {ad: 'giris'} : null;
   if (yol === '/api/cikis') return P ? {ad: 'cikis'} : null;
+  if (yol === '/api/davet') return P ? {ad: 'davet'} : null;
+  if (yol === '/api/davet-kabul') return P ? {ad: 'davetKabul'} : null;
   if (yol === '/api/ofisler') return G ? {ad: 'ofisler'} : P ? {ad: 'ofisAc'} : null;
   const m = /^\/api\/ofisler\/([0-9a-f-]{36})(?:\/([a-z-]+)(?:\/([A-Za-z0-9._:-]{1,64}))?)?$/.exec(yol);
   if (!m || !UUID_RE.test(m[1])) return null;
@@ -261,13 +263,16 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
     case 'ben':
       return json(await d.durum(ozet));
     case 'kurulum':
+    case 'davetKabul':
     case 'giris': {
       const belirtec = b64url(rastgele(32));
       const yeni = await sha256hex(belirtec);
       const s =
         rota.ad === 'kurulum'
           ? await d.kurulum(g.kod, g.kullanici, g.parola, ip, yeni)
-          : await d.giris(g.kullanici, g.parola, ip, yeni);
+          : rota.ad === 'davetKabul'
+            ? await d.davetKabul(g.kod, g.kullanici, g.parola, ip, yeni)
+            : await d.giris(g.kullanici, g.parola, ip, yeni);
       return sonucCevabi(s, s.durum === 200 ? {'Set-Cookie': cerezYaz(env, url, belirtec, OTURUM_MUTLAK_SN)} : undefined);
     }
     case 'cikis':
@@ -280,6 +285,7 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
   if (rota.ad === 'ofisler') {
     return sonucCevabi(await d.ofisler(ozet, imlecSayi(url.searchParams.get('once')), sayiParam(url.searchParams.get('adet'), 50, 100)));
   }
+  if (rota.ad === 'davet') return sonucCevabi(await d.davetAc(ozet));
   if (rota.ad === 'ofisAc') return sonucCevabi(await d.ofisAc(ozet, g.ad, g.program, koken, g.sure_sn));
   if (rota.ad === 'kod') return sonucCevabi(await d.kodYenile(ozet, rota.ofis, koken, g.sure_sn));
 
