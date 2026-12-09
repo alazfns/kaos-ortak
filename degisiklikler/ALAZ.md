@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 06:00 · [Alaz] kurulum: penceresiz servis + ayakta mı denetimi
+- Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts`, `ofis/kaos_ofis/__main__.py`
+- Ne: Servis artık pythonw ile penceresiz başlıyor (Başlangıç'ta .lnk kısayolu, eski .cmd siliniyor). Kurulum, servisin 10 sn sonra hâlâ ayakta olduğunu denetliyor; değilse başlangıç hatasını ve günlüğün sonunu ekrana basıp "tamamlanamadı" diyor. Dosya yolu ortam değişkeniyle okunuyor (Türkçe karakter, boşluk, parantez, tırnak sorun olmuyor). Yönetici olarak çalıştırılırsa veri klasörüne kullanıcıya yazma izni veriliyor. `calistir` çökerse sebebi `gunluk/baslangic-hata.log` dosyasına yazıyor.
+- Neden: Ediz'in kurulumu "TAMAM" dedi ama servis kısa sürede durdu (kalp atışı kesildi, kapı bağlı değil); muhtemel sebep görev çubuğundaki küçük pencerenin kapatılması ya da yönetici olarak kurulum.
+- Doğrulama: `Şükrü İndirmeler (1)/KAOS-Kurulum (1).cmd` yolundan geçici ProgramData ile koşu: TAMAM, pythonw ayakta, kapı bağlandı. Kimlik dosyası yokken koşu: "tamamlanamadı" + sebep satırı. Panel e2e 185/185, ofis 35 OK. Python kurma dalı ve yönetici dalı denenmedi.
+- Durum: bitti
+
 ## 2026-12-09 05:32 · [Alaz] panel: çift tıklık kurulum dosyası (/kur/<KOD>)
 - Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts` (yeni), `merkez/panel/src/index.ts`, `merkez/panel/src/dizin.ts`, `merkez/panel/public/durum.js`, `merkez/panel/test/e2e.mjs`
 - Ne: eşleştirme cevabına `indir` bağlantısı; `GET /kur/<KOD>` kodu ve panel adresi gömülü `KAOS-Kurulum.cmd` verir (cmd + PowerShell).

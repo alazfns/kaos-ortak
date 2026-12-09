@@ -100,15 +100,40 @@ def _esle(a) -> int:
 
 
 # --------------------------------------------------------------------------- calistir / kapat
+def _baslangic_hatasi(dizin: str | None, mesaj: str) -> None:
+    """Servis penceresiz (pythonw) çalıştığında hata ekrana çıkmaz: <veri>/gunluk/baslangic-hata.log dosyasına da yazılır.
+    Kurulum dosyası servis ayağa kalkmazsa bu dosyayı gösterir."""
+    try:
+        yol = os.path.join(dizin or OfisAyari.oku(None).dizin, "gunluk")
+    except Exception:
+        from .ayarlar import varsayilan_dizin
+        yol = os.path.join(varsayilan_dizin(), "gunluk")
+    try:
+        os.makedirs(yol, exist_ok=True)
+        with open(os.path.join(yol, "baslangic-hata.log"), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {mesaj}\n")
+    except OSError:
+        pass
+
+
 def _calistir(a) -> int:
-    from kaos_cekirdek import BaskaSurecCalisiyor
-    s = _servis()
+    try:
+        from kaos_cekirdek import BaskaSurecCalisiyor
+        s = _servis()
+    except Exception as h:
+        _baslangic_hatasi(a.dizin, f"program yüklenemedi: {type(h).__name__}: {h}")
+        raise
     try:
         s.Servis(a.dizin).calistir()
     except s.ServisHatasi as h:
+        _baslangic_hatasi(a.dizin, f"servis başlamadı: {h}")
         return _hata(str(h))
     except BaskaSurecCalisiyor:
         return _hata("bu veri klasöründe servis zaten çalışıyor; ikincisi başlatılmadı")
+    except Exception as h:
+        import traceback
+        _baslangic_hatasi(a.dizin, "servis beklenmedik hatayla durdu:\n" + traceback.format_exc())
+        raise
     return 0
 
 

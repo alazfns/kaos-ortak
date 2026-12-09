@@ -1,14 +1,15 @@
 // Çift tıklanan kurulum dosyası (KAOS-Kurulum.cmd). Panel /kur/<KOD> adresinden, eşleştirme kodu ve panel adresi gömülü verir.
 // Dosya bir .cmd + PowerShell karmasıdır: cmd yalnız ilk satırları çalıştırır, PowerShell dosyayı okuyup #PS-BASLA sonrasını yürütür.
 // Yaptığı: Python 3.11+ yoksa kullanıcıya kurar (winget, yoksa python.org) → kodu GitHub'dan indirir → eşler →
-// Başlangıç klasörüne kısayol koyar (açılışta kendiliğinden başlar) → servisi şimdi başlatır. Yönetici yetkisi gerekmez.
+// Başlangıç klasörüne penceresiz (pythonw) kısayol koyar → servisi başlatır ve ayakta kaldığını denetler. Yönetici yetkisi gerekmez.
 // Not: bu dizgede PowerShell'in ters tırnağı ve dolar-süslü parantez kullanılmaz (JS şablonuyla karışır).
 
 const CMD_BAS = [
   '@echo off',
   'chcp 65001 >nul',
   'title KAOS Dijital Personel kurulumu',
-  'powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText(\'%~f0\',[Text.Encoding]::UTF8); $i=$s.IndexOf(\'#PS-\'+\'BASLA\'); Invoke-Expression $s.Substring($i)"',
+  'set "KAOS_KURULUM=%~f0"',
+  'powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:KAOS_KURULUM,[Text.Encoding]::UTF8); $i=$s.IndexOf(\'#PS-\'+\'BASLA\'); Invoke-Expression $s.Substring($i)"',
   'echo.',
   'pause',
   'exit /b',
@@ -87,16 +88,48 @@ try {
   if (-not $eslesti -and -not $kimlik) { throw 'Eslestirme yapilamadi. Kodun suresi dolmus olabilir: panelden yeni kurulum dosyasi alin.' }
   if (-not $eslesti) { Write-Host '    Kod daha once kullanilmis; bilgisayar zaten bagli gorunuyor, devam ediliyor.' -ForegroundColor Yellow }
 
+  $veri = Join-Path $env:ProgramData 'KAOS'
+  if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    # Yonetici olarak calistirildiysa dosyalar Administrators grubuna ait olur; acilista normal yetkiyle baslayan servis yazamaz.
+    & icacls $veri /grant ($env:USERDOMAIN + '\' + $env:USERNAME + ':(OI)(CI)M') /T /C /Q | Out-Null
+  }
+
   Adim 'Acilista kendiliginden baslama ayarlaniyor'
-  $bas = Join-Path ([Environment]::GetFolderPath('Startup')) 'KAOS Dijital Personel.cmd'
-  [IO.File]::WriteAllLines($bas, [string[]]@('@echo off', 'chcp 65001 >nul', ('cd /d "' + $ofis + '"'), ('start "KAOS Dijital Personel" /min "' + $py + '" -m kaos_ofis calistir')), (New-Object Text.UTF8Encoding($false)))
+  $pyw = Join-Path (Split-Path -Parent $py) 'pythonw.exe'
+  if (-not (Test-Path -LiteralPath $pyw)) { $pyw = $py }
+  $baslangic = [Environment]::GetFolderPath('Startup')
+  Remove-Item -LiteralPath (Join-Path $baslangic 'KAOS Dijital Personel.cmd') -Force -ErrorAction SilentlyContinue
+  $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $baslangic 'KAOS Dijital Personel.lnk'))
+  $lnk.TargetPath = $pyw
+  $lnk.Arguments = '-m kaos_ofis calistir'
+  $lnk.WorkingDirectory = $ofis
+  $lnk.WindowStyle = 7
+  $lnk.Description = 'KAOS Dijital Personel'
+  $lnk.Save()
 
   Adim 'Servis baslatiliyor'
-  Start-Process -FilePath $bas -WindowStyle Minimized
-  Start-Sleep -Seconds 3
+  $hataDosyasi = Join-Path $veri 'ofis\gunluk\baslangic-hata.log'
+  Remove-Item -LiteralPath $hataDosyasi -Force -ErrorAction SilentlyContinue
+  Start-Process -FilePath $pyw -ArgumentList '-m', 'kaos_ofis', 'calistir' -WorkingDirectory $ofis -WindowStyle Hidden
+  $denetim = 'import sys; from kaos_ofis.ayarlar import OfisAyari; from kaos_ofis.servis import calisiyor_mu; sys.exit(0 if calisiyor_mu(OfisAyari.oku(None)) else 1)'
+  $calisiyor = $false
+  Push-Location $ofis
+  for ($n = 0; $n -lt 15; $n++) {
+    Start-Sleep -Seconds 2
+    & $py -c $denetim 2>$null
+    if ($LASTEXITCODE -eq 0) { if ($n -ge 4) { $calisiyor = $true; break } } elseif ($n -ge 4) { break }
+  }
+  Pop-Location
+  if (-not $calisiyor) {
+    Write-Host ''
+    if (Test-Path -LiteralPath $hataDosyasi) { Get-Content -LiteralPath $hataDosyasi -Encoding UTF8 -Tail 25 | ForEach-Object { Write-Host ('    ' + $_) -ForegroundColor Yellow } }
+    $gunluk = Get-ChildItem (Join-Path $veri 'ofis\gunluk\servis-*.log') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($gunluk) { Get-Content -LiteralPath $gunluk.FullName -Encoding UTF8 -Tail 15 | ForEach-Object { Write-Host ('    ' + $_) -ForegroundColor DarkGray } }
+    throw 'Servis baslatildi ama calismaya devam etmedi. Yukaridaki satirlarin ekran goruntusunu gonderin.'
+  }
   Write-Host ''
   Write-Host '  KURULUM TAMAM.' -ForegroundColor Green
-  Write-Host '  KAOS arka planda calisiyor (gorev cubugunda kucuk bir pencere). Bilgisayar her acildiginda kendiliginden baslar.'
+  Write-Host '  KAOS arka planda, penceresiz calisiyor. Bilgisayar her acildiginda kendiliginden baslar.'
   Write-Host '  Bu pencereyi kapatabilirsiniz.'
 } catch {
   Write-Host ''
