@@ -136,6 +136,10 @@ gönderilince kendiliğinden, GitHub'da Actions sekmesinden de elle başlar. Kur
 ## Ne denendi, ne denenmedi
 
 Denendi (gerçek çıktıyla):
+- **İki bilgisayarla prova, bağlantı yoluyla** (10 Aralık): ofis merkezdeki bilgisayardan canlı panelde açıldı, kurulum bağlantısı
+  WhatsApp ile ikinci bilgisayara (Windows 11) gönderildi, orada bağlantıya tıklanıp inen dosya açıldı. Ofis panelde "Çevrimiçi" oldu,
+  cihaz adı ve eşleşme saati göründü, panelden uzaktan tanı 12 denetimde 0 sorun verdi. O bilgisayarda Windows'un indirme ve açma
+  sırasında ne sorduğu kayda geçmedi.
 - **Gerçek bilgisayarda, canlı panelden, komut yoluyla** (10 Aralık, Alaz'ın Windows 11 bilgisayarı, Akıllı Uygulama Denetimi açık,
   paket `34e3431`): panelde ofis açıldı, kurulum komutu Windows + R'deki gibi çalıştırıldı. 8 adım bitti, ofis canlı panelde
   "Çevrimiçi" oldu (kapı bağlı, personel çalışıyor), kurulum bitince panel tarayıcıda o ofisin sayfasında açıldı, `DURUM.cmd`

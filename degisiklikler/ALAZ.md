@@ -2,12 +2,19 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-10 02:05 · [Alaz] prova geçti: merkezden ofis açıldı, bağlantı ikinci bilgisayarda tıklandı, kurulum bağlandı
+- Dosyalar: `kurulum/README.md` (denenenler)
+- Ne: Alaz'ın provası: laptop merkez, ikinci bilgisayar müşteri. Canlı panelde "Alaz PC deneme 2" ofisi merkezden açıldı, kurulum bağlantısı WhatsApp ile ikinci bilgisayara gitti, Alaz orada bağlantıya tıklayıp inen dosyayı açtı. Kod değişikliği yok.
+- Neden: Sahadaki akışın (merkez ofisi açar, kurulacak bilgisayarda tek tık) gerçek iki bilgisayarla denenmesi.
+- Doğrulama: canlı panelde ofis "Çevrimiçi", kapı bağlı, personel çalışıyor; Cihaz bölümünde ikinci bilgisayarın adı ve Windows 11, eşleşme 10 Ara 01:19, kapıya ve model geçidine bildirim "İletildi"; panelden uzaktan çalıştırılan tanı: 12 denetim, 0 sorun. Alaz kurulumun girdiğini kendi gözüyle bildirdi. O bilgisayarın kurulum raporunu ve Windows'un indirme sırasında ne sorduğunu (SmartScreen çıktı mı) ben görmedim; Alaz'dan öğrenilecek. Denenmedi: WhatsApp ve muhasebe programı bağlantısı, gerçek bir görev.
+- Durum: bitti
+
 ## 2026-12-10 01:50 · [Alaz] panelde asıl yol yeniden tek tık: kurulum bağlantısı; komut yedek
 - Dosyalar: `merkez/panel/public/durum.js`, `merkez/panel/public/ofis.js`, `kurulum/README.md`; canlıda `kaos-panel`
 - Ne: Alaz komut yolunu (kopyala, Windows + R, yapıştır) kabul etmedi: kurulum tek tık olmalı. "Ofisi kur" penceresinde asıl yol artık kurulum bağlantısı ("Kurulum bağlantısını kopyala" ve "Bu bilgisayara kur"): bağlantıya tıklanır, inen dosya açılır, gerisi kendiliğinden ve onaysız. Komut "Windows dosyayı engellerse" başlığı altında yedek olarak durur. Sunucu tarafı değişmedi (`/kur/<KOD>` dosya, `/kur/<KOD>/ps` komut). Prova için canlı panelde "Alaz PC deneme 2" ofisi açıldı; bağlantı ve komut Alaz'ın kendi WhatsApp sohbetine gönderildi.
 - Neden: Sahada kurulumu merkezden giden kişi yapıyor; tek tıkla bitmesi isteniyor.
 - Doğrulama: yalnız sözdizimi (`node --check`) ve canlı yayın sonrası yoklama; pencere gözle denenmedi. Dosya yolu bu sürümde gerçek masaüstünde yalnız Akıllı Uygulama Denetimi açık bilgisayarda denendi ve engellendi; denetimin kapalı olduğu bilgisayarda tarayıcıdan indirip açma (SmartScreen adımı dahil) henüz denenmedi, ilk deneme Alaz'ın ikinci bilgisayarında. Akıllı Uygulama Denetimi açık bilgisayarda gerçek tek tık için imzalı kurulum dosyası gerekir; yok.
-- Durum: açık / devam ediyor
+- Durum: bitti (prova bir sonraki kayıtta)
 
 ## 2026-12-10 01:30 · [Alaz] kurulum yönetici onayı sormadan kurar; gerçek bilgisayarda onaysız geçti, canlıda (panel `af00324f`, paket `f794ebe`)
 - Dosyalar: `kurulum/paket/kurulum.ps1`, `kurulum/paket/kaldir.ps1`, `kurulum/paket/OKU-BENI.txt`, `kurulum/README.md`; canlıda `kaos-panel` (sürüm `af00324f-7d3b-4c3b-9180-36712915ca0d`)
