@@ -2,6 +2,15 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 04:54 · [Alaz] panel: müşteri hesabı (yalnız kendi ofisi)
+- Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/app.js`, `merkez/panel/public/ofis.js`, `merkez/panel/test/e2e.mjs`
+- Ne: hesapların iki rolü var. Ortak (ofis boş): bütün ofisler ve yönetim. Müşteri (davet bir ofise bağlıysa): yalnız o ofis;
+  izleme, görevler, sohbet, personeli durdur/başlat, tanı açık; yeni ofis, davet, eşleştirme kodu, cihaz iptali, askı 403.
+  Müşteri daveti şimdilik arayüzsüz: `POST /api/davet` ya da `/api/yonetim/davet` gövdesinde `{"ofis": uuid}`. Dizine `sahipler.ofis`, `davetler.ofis` sütunları (eski kayıtlar ortak kalır).
+- Neden: Alaz müşterinin aynı paneli yalnız kendi ofisiyle görmesini istedi.
+- Doğrulama: e2e 154/154 (17 yeni müşteri denetimi), tsc temiz. Yerelde müşteri girişiyle ekran görüldü (liste yok, rozet var, cihaz düğmeleri yok, #/ kendi ofisine döner). Canlıya yayınlandı; Ediz Deneme'ye bağlı deneme müşteri hesabı açıldı (parola git dışı dosyada).
+- Durum: bitti. Ortak ekranına "müşteri davet et" düğmesi eklenmedi.
+
 ## 2026-12-09 04:47 · [Alaz] model geçidi Gemini'ye bağlandı, program etiketi yönetim yolu
 - Dosyalar: `merkez/model/wrangler.jsonc`, `merkez/panel/src/index.ts`, `merkez/panel/src/dizin.ts`, `merkez/panel/src/ofis.ts`, `merkez/panel/test/e2e.mjs`
 - Ne: `kaos-muhakeme` → gemini-3.5-flash, `kaos-siniflandirma` → gemini-3.5-flash-lite (OpenAI uyumlu uç). Anahtar yalnız Cloudflare sırrı (`GEMINI_API_KEY`), repoda yok.

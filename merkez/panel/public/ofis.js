@@ -85,7 +85,7 @@ const taniSatiri = (k, v) => {
   return [k.replace(/_/g, ' '), typeof v === 'boolean' ? (v ? 'evet' : 'hayır') : v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)];
 };
 
-export function ofisEkrani(ofisId, ilkBolum) {
+export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
   const S = {
     id: ofisId,
     detay: null,
@@ -160,7 +160,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
 
   const kok = h('section', {class: 'ofis-ekran'},
     h('div', {class: 'ofis-ust'},
-      h('a', {class: 'geri-bag', href: '#/'}, ik('geri'), 'Ofisler'),
+      musteri ? h('span', {class: 'geri-bag', 'aria-hidden': 'true'}) : h('a', {class: 'geri-bag', href: '#/'}, ik('geri'), 'Ofisler'),
       h('div', {class: 'ofis-kimlik'}, el.baslik, el.program, el.aski),
       h('div', {class: 'ofis-eylem'}, el.kapi, yenileDugme),
     ),
@@ -1240,7 +1240,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
         : bosDurum('anahtar', 'Bu ofiste eşleşmiş cihaz yok', 'Eşleştirme kodu üretip ofis bilgisayarında kurulum komutunu çalıştırın.'),
       d.esleme_bitis ? h('p', {class: 'bilgi-satir'}, ik('saat'),
         h('span', {}, 'Bekleyen bir eşleştirme kodu var, kalan süre ', kalanSure(d.esleme_bitis), '. Kod güvenlik için yalnız üretildiğinde gösterilir.')) : null,
-      h('div', {class: 'dugme-grup'},
+      musteri ? h('p', {class: 'soluk kucuk', text: 'Cihaz eşleştirme, iptal ve askı işlemlerini hizmet sağlayıcınız yapar.'}) : h('div', {class: 'dugme-grup'},
         h('button', {type: 'button', class: 'dugme birincil', dataset: {odak: 'kod'}, on: {click: yeniKod}}, ik('anahtar'), c ? 'Yeniden eşleştir' : 'Eşleştirme kodu üret'),
         c && !iptalEdildi ? h('button', {type: 'button', class: 'dugme tehlike-cizgi', dataset: {odak: 'iptal'}, on: {click: cihazIptal}}, ik('engel'), 'Cihazı iptal et') : null,
         h('button', {type: 'button', class: `dugme ${d.ofis.askida ? 'ikincil' : 'tehlike-cizgi'}`, dataset: {odak: 'aski'}, on: {click: askiDegistir}}, ik(d.ofis.askida ? 'oynat' : 'beklet'), d.ofis.askida ? 'Askıdan çıkar' : 'Ofisi askıya al')),

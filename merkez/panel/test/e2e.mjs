@@ -349,6 +349,36 @@ try {
   }
   const ofisB = await post('/api/ofisler', {ad: 'Örnek Ofis B', program: 'eta'});
   const B = ofisB.veri.ofis.id;
+  {
+    // Müşteri hesabı: yalnız kendi ofisi; yönetim uçları kapalı.
+    const ortakCerez = cerez;
+    const md = await post('/api/davet', {ofis: B});
+    ok('ortak müşteri daveti açar (ofise bağlı)', md.durum === 201 && md.veri?.ofis === B);
+    const yanlisOfis = await post('/api/davet', {ofis: '00000000-0000-4000-8000-000000000000'});
+    ok('olmayan ofise müşteri daveti 400', yanlisOfis.durum === 400);
+    const mk = await post('/api/davet-kabul', {kod: md.veri.kod, kullanici: 'ornek.musteri', parola: 'musteri-parola-123'}, {oturum: false});
+    ok('müşteri davetiyle hesap açılır, rolü müşteri', mk.durum === 200 && mk.veri?.rol === 'musteri' && mk.veri?.ofis === B);
+    cerez = cerezAl(mk);
+    const benM = await istek('/api/ben');
+    ok('müşteri /ben: rol ve ofis', benM.veri?.rol === 'musteri' && benM.veri?.ofis === B);
+    const lm = await istek('/api/ofisler');
+    ok('müşteri ofis listesinde yalnız kendi ofisi', lm.durum === 200 && lm.veri.ofisler.length === 1 && lm.veri.ofisler[0].id === B);
+    ok('müşteri başka ofisin ayrıntısını göremez', (await istek(`/api/ofisler/${A}`)).durum === 404);
+    ok('müşteri başka ofisin görevlerini göremez', (await istek(`/api/ofisler/${A}/gorevler`)).durum === 404);
+    ok('müşteri kendi ofisinin ayrıntısını görür', (await istek(`/api/ofisler/${B}`)).durum === 200);
+    ok('müşteri kendi ofisinin görev ve mesajlarını görür', (await istek(`/api/ofisler/${B}/gorevler`)).durum === 200 && (await istek(`/api/ofisler/${B}/mesajlar`)).durum === 200);
+    ok('müşteri sohbet bileti alır', (await post(`/api/ofisler/${B}/bilet`, {})).durum === 200);
+    ok('müşteri yeni ofis açamaz', (await post('/api/ofisler', {ad: 'X', program: 'eta'})).durum === 403);
+    ok('müşteri davet açamaz', (await post('/api/davet', {})).durum === 403);
+    ok('müşteri eşleştirme kodu üretemez', (await post(`/api/ofisler/${B}/esleme-kodu`, {})).durum === 403);
+    ok('müşteri cihazı iptal edemez', (await post(`/api/ofisler/${B}/cihaz-iptal`, {})).durum === 403);
+    ok('müşteri ofisi askıya alamaz', (await post(`/api/ofisler/${B}/aski`, {askida: true})).durum === 403);
+    const gm = await post('/api/giris', {kullanici: 'ornek.musteri', parola: 'musteri-parola-123'}, {oturum: false});
+    ok('müşteri girişte rolünü alır', gm.durum === 200 && gm.veri?.rol === 'musteri' && gm.veri?.ofis === B);
+    cerez = ortakCerez;
+    const benO = await istek('/api/ben');
+    ok('ortak /ben: rol ortak', benO.veri?.rol === 'ortak' && benO.veri?.ofis === null);
+  }
   ok('ofis B açıldı', ofisB.durum === 201 && /^[0-9a-f-]{36}$/.test(B));
   const s1 = await istek('/api/ofisler?adet=1');
   const s2 = await istek(`/api/ofisler?adet=1&once=${s1.veri.sonraki}`);

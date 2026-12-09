@@ -44,7 +44,8 @@ export const PROGRAMLAR = ['luca', 'eta'] as const;
 
 export type Sonuc = {durum: number; hata?: string; bekle?: number; veri?: JsonNesne};
 
-type Oturum = {sahip: string; kullanici: string};
+/** ofis: null = ortak (bütün ofisler, yönetim yetkisi); dolu = müşteri (yalnız o ofis, yönetim düğmeleri kapalı). */
+type Oturum = {sahip: string; kullanici: string; ofis: string | null};
 
 function turSayisi(env: Env): number {
   const n = Number(env.PBKDF2_TUR ?? 100000);
@@ -80,6 +81,11 @@ export class Dizin extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(SEMA);
+    // Sonradan eklenen sütunlar: ofis dolu = müşteri hesabı/daveti (yalnız o ofis).
+    for (const [t, c] of [['sahipler', 'ofis'], ['davetler', 'ofis']]) {
+      const var_ = this.sql.exec<{name: string}>(`PRAGMA table_info(${t})`).toArray().some(r => r.name === c);
+      if (!var_) this.sql.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
+    }
   }
 
   // ---------- deneme sınırı ----------
@@ -115,8 +121,8 @@ export class Dizin extends DurableObject<Env> {
 
   private oturumBul(ozet: string): Oturum | null {
     const r = this.sql
-      .exec<{sahip: string; kullanici: string; olusturma: number; son: number}>(
-        'SELECT o.sahip, s.kullanici, o.olusturma, o.son FROM oturumlar o JOIN sahipler s ON s.id = o.sahip WHERE o.ozet = ?',
+      .exec<{sahip: string; kullanici: string; ofis: string | null; olusturma: number; son: number}>(
+        'SELECT o.sahip, s.kullanici, s.ofis, o.olusturma, o.son FROM oturumlar o JOIN sahipler s ON s.id = o.sahip WHERE o.ozet = ?',
         ozet,
       )
       .toArray()[0];
@@ -128,7 +134,7 @@ export class Dizin extends DurableObject<Env> {
     }
     // Her istekte yazmamak için hareket zamanı dakikada bir güncellenir.
     if (t - r.son > 60) this.sql.exec('UPDATE oturumlar SET son = ? WHERE ozet = ?', t, ozet);
-    return {sahip: r.sahip, kullanici: r.kullanici};
+    return {sahip: r.sahip, kullanici: r.kullanici, ofis: r.ofis ?? null};
   }
 
   private oturumAc(sahip: string, ozet: string) {
@@ -143,7 +149,7 @@ export class Dizin extends DurableObject<Env> {
 
   async durum(ozet: string | null): Promise<JsonNesne> {
     const o = ozet ? this.oturumBul(ozet) : null;
-    return {kurulu: this.sahipVar(), giris: !!o, kullanici: o?.kullanici ?? null};
+    return {kurulu: this.sahipVar(), giris: !!o, kullanici: o?.kullanici ?? null, rol: o ? (o.ofis ? 'musteri' : 'ortak') : null, ofis: o?.ofis ?? null};
   }
 
   async kurulum(kod: unknown, kullanici: unknown, parola: unknown, ip: string, oturumOzeti: string): Promise<Sonuc> {
@@ -181,7 +187,7 @@ export class Dizin extends DurableObject<Env> {
     const p = typeof parola === 'string' && parola.length <= 200 ? parola : '';
     const s = KULLANICI_RE.test(k)
       ? this.sql
-          .exec<{id: string; parola: string}>('SELECT id, parola FROM sahipler WHERE kullanici = ?', k)
+          .exec<{id: string; parola: string; ofis: string | null}>('SELECT id, parola, ofis FROM sahipler WHERE kullanici = ?', k)
           .toArray()[0]
       : undefined;
     // Kullanıcı yoksa da aynı süre harcanır: varlık zamanlamadan anlaşılmasın.
@@ -193,20 +199,25 @@ export class Dizin extends DurableObject<Env> {
     }
     this.temizle(cift, ipAnahtar);
     this.oturumAc(s.id, oturumOzeti);
-    return {durum: 200, veri: {kullanici: k}};
+    return {durum: 200, veri: {kullanici: k, rol: s.ofis ? 'musteri' : 'ortak', ofis: s.ofis ?? null}};
   }
 
   /** Girişli kullanıcı, bir kişinin kendi hesabını açabileceği tek kullanımlık kod üretir. Depoda yalnız HMAC özeti durur. */
-  async davetAc(oturumOzeti: string | null): Promise<Sonuc> {
+  async davetAc(oturumOzeti: string | null, ofis: unknown = null): Promise<Sonuc> {
     // oturumOzeti null: panel sırrıyla imzalı yönetim isteği (index.ts doğrular); hesap açılmadan da davet üretilebilir.
-    const o = oturumOzeti ? this.oturumBul(oturumOzeti) : {sahip: 'yonetim'};
+    const o = oturumOzeti ? this.oturumBul(oturumOzeti) : {sahip: 'yonetim', ofis: null};
     if (!o) return {durum: 401, hata: 'oturum'};
+    if (o.ofis) return {durum: 403, hata: 'yetki'};
+    // ofis verilirse müşteri daveti: açılan hesap yalnız o ofisi görür.
+    if (ofis !== null && ofis !== undefined && ofis !== '') {
+      if (typeof ofis !== 'string' || !this.sql.exec('SELECT 1 FROM ofisler WHERE id = ?', ofis).toArray().length) return {durum: 400, hata: 'ofis'};
+    } else ofis = null;
     const kod = kodUret();
     const ozet = await hmacHex(this.env.PANEL_SECRET!, `davet:${kod}`);
     const bitis = simdi() + DAVET_SURE_SN;
     this.sql.exec('DELETE FROM davetler WHERE bitis < ?', simdi() - 86400); // süresi geçeni bir gün sonra siler
-    this.sql.exec('INSERT INTO davetler (ozet, acan, bitis) VALUES (?, ?, ?)', ozet, o.sahip, bitis);
-    return {durum: 201, veri: {kod: kodGoster(kod), bitis, sure: DAVET_SURE_SN}};
+    this.sql.exec('INSERT INTO davetler (ozet, acan, bitis, ofis) VALUES (?, ?, ?, ?)', ozet, o.sahip, bitis, ofis as string | null);
+    return {durum: 201, veri: {kod: kodGoster(kod), bitis, sure: DAVET_SURE_SN, ofis: ofis as string | null}};
   }
 
   /** Davet koduyla yeni hesap. Yanlış, süresi geçmiş ve kullanılmış kodun hepsi aynı cevaptır. */
@@ -231,13 +242,14 @@ export class Dizin extends DurableObject<Env> {
     // Özetleme sırasında kod kullanılmış ya da ad alınmış olabilir.
     if (!gecerli()) return {durum: 403, hata: 'davet_kodu'};
     if (varMi()) return {durum: 409, hata: 'kullanici_var'};
+    const davetOfis = this.sql.exec<{ofis: string | null}>('SELECT ofis FROM davetler WHERE ozet = ?', ozet).one().ofis ?? null;
     this.sql.exec('UPDATE davetler SET kullanildi = 1 WHERE ozet = ?', ozet);
     const id = crypto.randomUUID();
-    this.sql.exec('INSERT INTO sahipler (id, kullanici, parola, olusturma) VALUES (?, ?, ?, ?)', id, k, kayit, simdi());
+    this.sql.exec('INSERT INTO sahipler (id, kullanici, parola, olusturma, ofis) VALUES (?, ?, ?, ?, ?)', id, k, kayit, simdi(), davetOfis);
     this.sahipVarMi = true;
     this.temizle(anahtar);
     this.oturumAc(id, oturumOzeti);
-    return {durum: 200, veri: {kullanici: k}};
+    return {durum: 200, veri: {kullanici: k, rol: davetOfis ? 'musteri' : 'ortak', ofis: davetOfis}};
   }
 
   async cikis(ozet: string): Promise<void> {
@@ -245,14 +257,15 @@ export class Dizin extends DurableObject<Env> {
   }
 
   /** Oturumu doğrular; `ofis` verilirse ofisin varlığını ve etkin eşleştirme kodunun bitişini de döndürür. */
-  async oturum(ozet: string, ofis?: string): Promise<{kullanici: string; ofis: JsonNesne | null} | null> {
+  async oturum(ozet: string, ofis?: string): Promise<{kullanici: string; ofis: JsonNesne | null; musteri: boolean} | null> {
     const o = this.oturumBul(ozet);
     if (!o) return null;
-    if (!ofis) return {kullanici: o.kullanici, ofis: null};
+    if (!ofis) return {kullanici: o.kullanici, ofis: null, musteri: !!o.ofis};
+    if (o.ofis && o.ofis !== ofis) return {kullanici: o.kullanici, ofis: null, musteri: true};
     const r = this.sql
       .exec<{id: string; ad: string; program: string}>('SELECT id, ad, program FROM ofisler WHERE id = ?', ofis)
       .toArray()[0];
-    return {kullanici: o.kullanici, ofis: r ? {...r, esleme_bitis: this.eslemeBitis(ofis)} : null};
+    return {kullanici: o.kullanici, ofis: r ? {...r, esleme_bitis: this.eslemeBitis(ofis)} : null, musteri: !!o.ofis};
   }
 
   private eslemeBitis(ofis: string): number | null {
@@ -265,15 +278,18 @@ export class Dizin extends DurableObject<Env> {
   // ---------- ofisler ----------
 
   async ofisler(ozet: string, once: number | null, adet: number): Promise<Sonuc> {
-    if (!this.oturumBul(ozet)) return {durum: 401, hata: 'oturum'};
+    const ben = this.oturumBul(ozet);
+    if (!ben) return {durum: 401, hata: 'oturum'};
     const t = simdi();
     const satirlar = this.sql
       .exec<{sira: number; id: string; ad: string; program: string; olusturma: number; ozet: string | null; esleme_bitis: number | null}>(
         `SELECT o.sira, o.id, o.ad, o.program, o.olusturma, o.ozet,
            (SELECT MAX(bitis) FROM esleme e WHERE e.ofis = o.id AND e.kullanildi = 0 AND e.bitis > ?) AS esleme_bitis
-         FROM ofisler o WHERE o.sira < ? ORDER BY o.sira DESC LIMIT ?`,
+         FROM ofisler o WHERE o.sira < ? AND (? IS NULL OR o.id = ?) ORDER BY o.sira DESC LIMIT ?`,
         t,
         once ?? Number.MAX_SAFE_INTEGER,
+        ben.ofis,
+        ben.ofis,
         adet + 1,
       )
       .toArray();
@@ -306,7 +322,9 @@ export class Dizin extends DurableObject<Env> {
   }
 
   async ofisAc(ozet: string, ad: unknown, program: unknown, panelUrl: string, sure: unknown): Promise<Sonuc> {
-    if (!this.oturumBul(ozet)) return {durum: 401, hata: 'oturum'};
+    const ben = this.oturumBul(ozet);
+    if (!ben) return {durum: 401, hata: 'oturum'};
+    if (ben.ofis) return {durum: 403, hata: 'yetki'};
     const a = metin(ad, 80, 1);
     if (!a) return {durum: 400, hata: 'ad'};
     if (typeof program !== 'string' || !(PROGRAMLAR as readonly string[]).includes(program)) return {durum: 400, hata: 'program'};
@@ -324,7 +342,9 @@ export class Dizin extends DurableObject<Env> {
   }
 
   async kodYenile(ozet: string, ofis: string, panelUrl: string, sure: unknown): Promise<Sonuc> {
-    if (!this.oturumBul(ozet)) return {durum: 401, hata: 'oturum'};
+    const ben = this.oturumBul(ozet);
+    if (!ben) return {durum: 401, hata: 'oturum'};
+    if (ben.ofis) return {durum: 403, hata: 'yetki'};
     if (!this.sql.exec('SELECT 1 FROM ofisler WHERE id = ?', ofis).toArray().length) return {durum: 404};
     return {durum: 200, veri: await this.kodYaz(ofis, panelUrl, sure)};
   }

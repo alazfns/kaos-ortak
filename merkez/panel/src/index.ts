@@ -284,7 +284,7 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
       const zaman = Number(z);
       const beklenen = await hmacHex(env.PANEL_SECRET!, `admin:${z}.davet`);
       if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
-      return sonucCevabi(await d.davetAc(null));
+      return sonucCevabi(await d.davetAc(null, g.ofis));
     }
     case 'programYonetim': {
       // Arayüzde düğmesi yok: ofisin muhasebe programı etiketini yayını yapan kişi içeriden değiştirir.
@@ -305,7 +305,7 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
   if (rota.ad === 'ofisler') {
     return sonucCevabi(await d.ofisler(ozet, imlecSayi(url.searchParams.get('once')), sayiParam(url.searchParams.get('adet'), 50, 100)));
   }
-  if (rota.ad === 'davet') return sonucCevabi(await d.davetAc(ozet));
+  if (rota.ad === 'davet') return sonucCevabi(await d.davetAc(ozet, g.ofis));
   if (rota.ad === 'ofisAc') return sonucCevabi(await d.ofisAc(ozet, g.ad, g.program, koken, g.sure_sn));
   if (rota.ad === 'kod') return sonucCevabi(await d.kodYenile(ozet, rota.ofis, koken, g.sure_sn));
 
@@ -314,6 +314,8 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
   const o = await d.oturum(ozet, rota.ofis);
   if (!o) return hata(401, 'oturum');
   if (!o.ofis) return bos();
+  // Müşteri hesabı kendi ofisini izler, sohbet eder, personeli durdurup başlatır; cihaz ve askı yönetimi ortakta kalır.
+  if (o.musteri && (rota.ad === 'iptal' || rota.ad === 'aski')) return hata(403, 'yetki');
   const ofis = ofisNesnesi(env, rota.ofis);
   const q = url.searchParams;
   const sonuc = (v: JsonNesne | null) => (v ? json(v) : bos());

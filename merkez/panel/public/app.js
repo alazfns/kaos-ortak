@@ -25,6 +25,7 @@ function ustCiz() {
     ben?.giris
       ? h('div', {class: 'kullanici'},
           h('span', {class: 'kullanici-ad'}, ik('anahtar'), h('span', {text: ben.kullanici})),
+          ben.rol === 'musteri' ? rozet('Müşteri', 'notr') : null,
           h('button', {type: 'button', class: 'dugme metin-dugme', on: {click: cikis}}, ik('cikis'), 'Çıkış'))
       : '',
   );
@@ -56,13 +57,18 @@ function yonlendir() {
   ustCiz();
   if (!ben.kurulu && !ben.giris) return location.hash === '#/davet' ? davetEkrani() : kurulumEkrani();
   if (!ben.giris) return location.hash === '#/davet' ? davetEkrani() : girisEkrani();
-  const m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(kullanim|cihaz))?$/.exec(location.hash);
+  let m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(kullanim|cihaz))?$/.exec(location.hash);
+  // Müşteri hesabı yalnız kendi ofisini görür: liste yok, başka ofis adresi kendi ofisine döner.
+  if (ben.rol === 'musteri' && ben.ofis && m?.[1] !== ben.ofis) {
+    history.replaceState(null, '', `#/ofis/${ben.ofis}`);
+    m = [null, ben.ofis, undefined];
+  }
   if (m) {
     if (ekran?.ofisId === m[1]) {
       ekran.bolum(m[2] ?? 'calisma');
       return;
     }
-    const e = ofisEkrani(m[1], m[2] ?? 'calisma');
+    const e = ofisEkrani(m[1], m[2] ?? 'calisma', {musteri: ben.rol === 'musteri'});
     goster(e.kok, {baslik: 'Ofis'});
     ekran = e;
     return;
@@ -125,7 +131,7 @@ function kurulumEkrani() {
       if (parola.length < 10) throw 'Parola en az 10 karakter olmalı.';
       if (parola !== f.get('parola2')) throw 'Parolalar aynı değil.';
       const r = await api('/kurulum', {yontem: 'POST', govde: {kod: String(f.get('kod') ?? ''), kullanici, parola}});
-      ben = {kurulu: true, giris: true, kullanici: r.kullanici};
+      ben = {kurulu: true, giris: true, kullanici: r.kullanici, rol: r.rol ?? 'ortak', ofis: r.ofis ?? null};
       location.hash = '#/';
       yonlendir();
       duyur('Hesap açıldı');
@@ -152,7 +158,7 @@ function davetEkrani() {
       if (parola.length < 10) throw 'Parola en az 10 karakter olmalı.';
       if (parola !== f.get('parola2')) throw 'Parolalar aynı değil.';
       const r = await api('/davet-kabul', {yontem: 'POST', govde: {kod: String(f.get('kod') ?? ''), kullanici, parola}});
-      ben = {kurulu: true, giris: true, kullanici: r.kullanici};
+      ben = {kurulu: true, giris: true, kullanici: r.kullanici, rol: r.rol ?? 'ortak', ofis: r.ofis ?? null};
       location.hash = '#/';
       yonlendir();
       duyur('Hesap açıldı');
@@ -188,7 +194,7 @@ function girisEkrani() {
     dugme: 'Giriş yap',
     gonder: async f => {
       const r = await api('/giris', {yontem: 'POST', govde: {kullanici: String(f.get('kullanici') ?? ''), parola: String(f.get('parola') ?? '')}});
-      ben = {kurulu: true, giris: true, kullanici: r.kullanici};
+      ben = {kurulu: true, giris: true, kullanici: r.kullanici, rol: r.rol ?? 'ortak', ofis: r.ofis ?? null};
       yonlendir();
     },
   }), {baslik: 'Giriş'});
