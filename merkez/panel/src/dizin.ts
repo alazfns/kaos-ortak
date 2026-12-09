@@ -295,6 +295,16 @@ export class Dizin extends DurableObject<Env> {
     };
   }
 
+  /** Yönetim yolu: ofisin muhasebe programı etiketini değiştirir (dizin + ofis nesnesi). Botun yeteneğini değiştirmez. */
+  async programDegistir(ofis: unknown, program: unknown): Promise<Sonuc> {
+    if (typeof ofis !== 'string' || !/^[0-9a-f-]{36}$/.test(ofis)) return {durum: 400, hata: 'ofis'};
+    if (typeof program !== 'string' || !(PROGRAMLAR as readonly string[]).includes(program)) return {durum: 400, hata: 'program'};
+    if (!this.sql.exec('SELECT 1 FROM ofisler WHERE id = ?', ofis).toArray().length) return {durum: 404, hata: 'ofis'};
+    this.sql.exec('UPDATE ofisler SET program = ? WHERE id = ?', program, ofis);
+    await this.ofisNesnesi(ofis).programYaz(program);
+    return {durum: 200, veri: {ofis, program}};
+  }
+
   async ofisAc(ozet: string, ad: unknown, program: unknown, panelUrl: string, sure: unknown): Promise<Sonuc> {
     if (!this.oturumBul(ozet)) return {durum: 401, hata: 'oturum'};
     const a = metin(ad, 80, 1);

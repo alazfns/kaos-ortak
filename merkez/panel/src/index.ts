@@ -205,7 +205,7 @@ function durumDenetimi(req: Request, env: Env, url: URL): Response | null {
 }
 
 type Rota =
-  | {ad: 'ben' | 'kurulum' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'davet' | 'davetKabul' | 'davetYonetim'}
+  | {ad: 'ben' | 'kurulum' | 'giris' | 'cikis' | 'ofisler' | 'ofisAc' | 'davet' | 'davetKabul' | 'davetYonetim' | 'programYonetim'}
   | {ad: 'ofis' | 'kod' | 'iptal' | 'aski' | 'bilet' | 'komut' | 'gorevler' | 'mesajlar' | 'kullanim'; ofis: string}
   | {ad: 'gorev'; ofis: string; gorev: string};
 
@@ -219,6 +219,7 @@ function rotaBul(yontem: string, yol: string): Rota | null {
   if (yol === '/api/davet') return P ? {ad: 'davet'} : null;
   if (yol === '/api/davet-kabul') return P ? {ad: 'davetKabul'} : null;
   if (yol === '/api/yonetim/davet') return P ? {ad: 'davetYonetim'} : null;
+  if (yol === '/api/yonetim/program') return P ? {ad: 'programYonetim'} : null;
   if (yol === '/api/ofisler') return G ? {ad: 'ofisler'} : P ? {ad: 'ofisAc'} : null;
   const m = /^\/api\/ofisler\/([0-9a-f-]{36})(?:\/([a-z-]+)(?:\/([A-Za-z0-9._:-]{1,64}))?)?$/.exec(yol);
   if (!m || !UUID_RE.test(m[1])) return null;
@@ -284,6 +285,15 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
       const beklenen = await hmacHex(env.PANEL_SECRET!, `admin:${z}.davet`);
       if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
       return sonucCevabi(await d.davetAc(null));
+    }
+    case 'programYonetim': {
+      // Arayüzde düğmesi yok: ofisin muhasebe programı etiketini yayını yapan kişi içeriden değiştirir.
+      // Başlık `zaman.H(PANEL_SECRET, "admin:"+zaman+".program")`, gövde {"ofis": uuid, "program": "luca"|"eta"}.
+      const [z, imza] = (req.headers.get('X-KAOS-Yonetim') ?? '').split('.');
+      const zaman = Number(z);
+      const beklenen = await hmacHex(env.PANEL_SECRET!, `admin:${z}.program`);
+      if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
+      return sonucCevabi(await d.programDegistir(g.ofis, g.program));
     }
     case 'cikis':
       if (ozet) await d.cikis(ozet);

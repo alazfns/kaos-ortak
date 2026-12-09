@@ -9,8 +9,8 @@
   "durable_objects": { "bindings": [{ "name": "OFIS_MODEL", "class_name": "OfisModel" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OfisModel"] }],
   "vars": {
-    "PROFILLER": "{\"kaos-muhakeme\":{\"saglayici\":\"workers-ai\",\"model\":\"@cf/meta/llama-3.3-70b-instruct-fp8-fast\"},\"kaos-siniflandirma\":{\"saglayici\":\"workers-ai\",\"model\":\"@cf/meta/llama-3.3-70b-instruct-fp8-fast\"}}",
-    "SAGLAYICILAR": "{}"
+    "PROFILLER": "{\"kaos-muhakeme\":{\"saglayici\":\"gemini\",\"model\":\"gemini-3.5-flash\",\"arac_bicimi\":\"openai\"},\"kaos-siniflandirma\":{\"saglayici\":\"gemini\",\"model\":\"gemini-3.5-flash-lite\",\"arac_bicimi\":\"openai\"}}",
+    "SAGLAYICILAR": "{\"gemini\":{\"taban\":\"https://generativelanguage.googleapis.com/v1beta/openai\",\"anahtar\":\"GEMINI_API_KEY\"}}"
   },
   "observability": { "enabled": false }
 }

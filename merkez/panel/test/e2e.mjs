@@ -336,6 +336,17 @@ try {
   ok('kurulum komutu tek satır: indirir, eşler, başlatır', ofisA.veri.esleme.komut.includes(`python -m kaos_ofis esle --panel ${ORIGIN} --kod ${ofisA.veri.esleme.kod}`) && ofisA.veri.esleme.komut.includes('Invoke-WebRequest') && ofisA.veri.esleme.komut.includes('kaos_ofis calistir') && ofisA.veri.esleme.komut.includes('"$d/kaos-ortak-main/ofis"') && !/[\r\n]/.test(ofisA.veri.esleme.komut), ofisA.veri.esleme.komut);
   ok('kod 1 saat geçerli', Math.abs(ofisA.veri.esleme.bitis - simdi() - 3600) < 5);
   const A = ofisA.veri.ofis.id;
+  {
+    const z = String(simdi());
+    let y = await post('/api/yonetim/program', {ofis: A, program: 'eta'}, {oturum: false});
+    ok('imzasız program değişikliği gövdesiz 404', y.durum === 404 && y.metin === '');
+    y = await post('/api/yonetim/program', {ofis: A, program: 'eta'}, {oturum: false, basliklar: {'X-KAOS-Yonetim': `${z}.${H(vars.PANEL_SECRET, `admin:${z}.program`)}`}});
+    ok('panel sırrıyla ofis programı değişir', y.durum === 200 && y.veri?.program === 'eta', JSON.stringify([y.durum, y.metin]));
+    const l = await istek('/api/ofisler');
+    const o = await istek(`/api/ofisler/${A}`);
+    ok('program değişikliği listede ve ofis ayrıntısında görünür', JSON.stringify(l.veri).includes('"eta"') && JSON.stringify(o.veri).includes('"program":"eta"'), JSON.stringify(o.veri).slice(0, 200));
+    y = await post('/api/yonetim/program', {ofis: A, program: 'luca'}, {oturum: false, basliklar: {'X-KAOS-Yonetim': `${z}.${H(vars.PANEL_SECRET, `admin:${z}.program`)}`}});
+  }
   const ofisB = await post('/api/ofisler', {ad: 'Örnek Ofis B', program: 'eta'});
   const B = ofisB.veri.ofis.id;
   ok('ofis B açıldı', ofisB.durum === 201 && /^[0-9a-f-]{36}$/.test(B));

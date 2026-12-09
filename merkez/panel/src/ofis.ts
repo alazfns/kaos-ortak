@@ -159,6 +159,11 @@ export class OfisKayit extends DurableObject<Env> {
     return this.al('id', '');
   }
 
+  async programYaz(program: string): Promise<void> {
+    if (!this.hazir()) return;
+    this.koy('program', program);
+  }
+
   async kur(id: string, ad: string, program: string, olusturma: number): Promise<void> {
     this.sql.exec(SEMA);
     this.kurulu = true;

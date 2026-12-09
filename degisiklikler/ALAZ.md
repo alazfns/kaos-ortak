@@ -2,6 +2,14 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 04:47 · [Alaz] model geçidi Gemini'ye bağlandı, program etiketi yönetim yolu
+- Dosyalar: `merkez/model/wrangler.jsonc`, `merkez/panel/src/index.ts`, `merkez/panel/src/dizin.ts`, `merkez/panel/src/ofis.ts`, `merkez/panel/test/e2e.mjs`
+- Ne: `kaos-muhakeme` → gemini-3.5-flash, `kaos-siniflandirma` → gemini-3.5-flash-lite (OpenAI uyumlu uç). Anahtar yalnız Cloudflare sırrı (`GEMINI_API_KEY`), repoda yok.
+  Panelde arayüzsüz, panel sırrıyla imzalı `POST /api/yonetim/program` (ofisin Luca/ETA etiketi). Ediz Deneme ofisi ETA yapıldı.
+- Neden: Ediz gerçek modelle deneme istedi; ofis ETA ile kullanılacak.
+- Doğrulama: e2e 137/137, tsc temiz. Canlıda Ediz Deneme'ye panelden iş gönderildi: Gemini ile 2 model + 4 araç çağrısı, 12 sn'de tamamlandı.
+- Durum: bitti. Gemini ücretsiz katmanı gerçek mükellef verisi için uygun değil (veri eğitimde kullanılabilir); ücretli katman kararı Alaz'da.
+
 ## 2026-12-09 04:40 · [Alaz] çekirdek: hafıza araması, işler arası soru hafızası, karar kapsamı
 - Dosyalar: `cekirdek/kaos_cekirdek/dongu.py`, `cekirdek/kaos_cekirdek/depo.py`, `cekirdek/tests/test_saha.py`, `mimari/HAFIZA-IHTIYACLARI-2026-12-09.md`
 - Ne: yeni çekirdek aracı `hafiza_ara` (bu mükellefin kararları, başka işlerde cevaplanmış soruları, doğrulanmış kayıtları; başka mükellefinki dönmez).
