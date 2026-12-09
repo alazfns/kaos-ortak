@@ -6,7 +6,7 @@ Ayrıntı için: [`kurulum/README.md`](../kurulum/README.md), [`ofis/README.md`]
 
 ## 1. Tek cümleyle
 
-Önce panelde ofis tanımlanır, sonra müşteri bilgisayarında tek paket çalıştırılır: paket çalışma ortamını, programı ve Windows
+Önce panelde ofis tanımlanır, sonra müşteri bilgisayarında panele girilip "Bu bilgisayara kur" denir: paket çalışma ortamını, programı ve Windows
 izinlerini kendisi kurar, ofise eşleştirme koduyla bağlanır; kurulan sürümde denetçi işleri denetler, tetikçi yarım kalanı sürdürür.
 
 ## 2. Ne kuruldu
@@ -14,7 +14,7 @@ izinlerini kendisi kurar, ofise eşleştirme koduyla bağlanır; kurulan sürüm
 | Parça | Nerede | Ne yapar |
 | --- | --- | --- |
 | Kurulum paketi | `kurulum/paket/`, `kurulum/paketle.py` | `KUR.cmd` çift tıkla: 8 adımda kurar (denetim, Windows izinleri, gömülü Python, program, yerel sınama, ofise bağlama, otomatik başlatma, doğrulama). Kişiye özel değil; içinde kod, anahtar, müşteri verisi yok. `KALDIR.cmd` her şeyi geri alır. |
-| Panelden indirme | `merkez/panel/public/durum.js` | Eşleştirme ekranında ve Cihaz sekmesinde "Kurulum paketi" kutusu. Paket panelin `/indir/` yolundan iner. **Yayında:** kaos-panel sürüm `decd49ab`, paket `2026.12.09` (kaynak `82b0d4c`). |
+| Panelden kurulum | `merkez/panel/src/kurulum-dosyasi.ts`, `merkez/panel/public/durum.js` | Kurulum yapılacak bilgisayarda panel açılır, ofisin Cihaz bölümünde **"Bu bilgisayara kur"** denir. İnen küçük dosya paketi panelden kendisi indirir, özetini denetler, kurulumu kod gömülü başlatır; bitince panel o ofisin sayfasında açılır. Paket taşınmaz, kod yazılmaz. Elle kurulum yedek yoldur. |
 | Denetçi | `cekirdek/kaos_cekirdek/denetci.py` | Her işi ofisteki kayıttan bağımsız yeniden denetler: bitti, şüpheli, eksik, takıldı, gecikiyor, iptal. Salt okur. Her hüküm değişikliği `audit_log`'a yazılır. |
 | Tetikçi | `cekirdek/kaos_cekirdek/tetikci.py` | Zincir: kurallar → denetçi + tetikçi → işi yapan personel. Ayrı Worker ya da servis değil, ofis servisinin turunda çalışır. Takılan işi sürdürür, kanıtı eksik kalemi programdan geri okutarak doğrulatır (ikinci kez yazılmaz), cevap bekleyen işte yetkiliye hatırlatır. Hak bitince işi insana bırakır. |
 | Panelde Denetim sekmesi | `merkez/panel/public/ofis.js` | Hüküm sayımı, işlerin son hükmü, denetim kaydı; Tetikçi bölümü (aç/kapat, sayım, son tetiklemeler, "Şimdi tetikle"). |
@@ -49,6 +49,11 @@ Kurulum penceresi görüntüleri önizlemedir (örnek değerlerle üretildi); pa
 - **Kurulumun hata yolları:** bozuk paket, yanlış biçimli kod, kodsuz ilk kurulum, merkeze ulaşılamama, panelin reddettiği kod,
   eksik klasörden çalıştırma. Hepsi açık mesajla durdu, yarım servis bırakmadı.
 - **Testler:** çekirdek 150/150 (13'ü tetikçi), ofis 37/37, panel uçtan uca 179/179, `tsc` temiz, `kaos_ofis deneme` 13/13.
+
+- **İlk saha denemesi (Alaz, 9 Aralık gecesi) tutmadı, akış değişti:** paket WhatsApp bağlantısıyla gönderilmiş, kod elle girilmişti;
+  kurulum "kod yanlış" dedi ve ofis bağlanmadı. O bilgisayarın günlüğü görülemedi, kesin sebep bilinmiyor. Bunun üzerine: kurulum
+  panelden başlar oldu (kod dosyanın içinde), kod denetimi panelle aynı hoşgörüye getirildi (O/0, I/L/1; Türkçe Windows'ta "I" harfi
+  tanınmıyordu), deneme betiği kurulumu panelden inen başlatıcıyla ve gerçek kurulum penceresiyle yapar oldu.
 
 ## 5. Ne denenmedi
 

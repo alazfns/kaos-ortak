@@ -17,6 +17,7 @@ import ctypes
 import hashlib
 import hmac
 import json
+import glob
 import os
 import secrets
 import shutil
@@ -89,12 +90,39 @@ def calistir(dosya: str, *arg: str, zaman_asimi: int = 600) -> tuple[int, str]:
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
+PENCERE = "Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'DENK K.A.O.S.*Kurulum' }"
+PENCERE_OKU = ("Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; " + PENCERE + " | ForEach-Object { "
+               "[Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle).FindAll([Windows.Automation.TreeScope]::Descendants, "
+               "[Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } }")
+
+
+def pencereli_kur(dosya: str) -> tuple[int, str]:
+    """Başlatıcıyı müşterideki gibi, kurulum penceresiyle çalıştırır. Pencerenin kendiliğinden başlayıp bittiğini ekrandaki
+    yazılardan okur (UI Automation), sonra pencereyi kapatır. Dönen metin pencerede görünen yazılardır."""
+    surec = subprocess.Popen(["cmd.exe", "/c", dosya], stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NEW_CONSOLE)
+    son, yazilar, goruldu = time.time() + 300, "", False
+    while time.time() < son and surec.poll() is None:
+        yazilar = ps(PENCERE_OKU)
+        goruldu = goruldu or bool(yazilar)
+        if "Kurulum tamamlan" in yazilar:      # "tamamlandı" ya da "tamamlanamadı"
+            break
+        time.sleep(3)
+    ps(PENCERE + " | ForEach-Object { [void]$_.CloseMainWindow() }")
+    try:
+        cikis = surec.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(surec.pid)], capture_output=True)
+        cikis = -1
+    return cikis, ("" if goruldu else "(kurulum penceresi hiç görülmedi)\n") + yazilar
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--gercek", action="store_true", help="gerçek konuma ve yönetici izinleriyle kur (atılabilir Windows'ta)")
     p.add_argument("--kirli", action="store_true", help="kaydedilmemiş değişiklik olsa da paketi üret")
+    p.add_argument("--pencereli", action="store_true", help="ilk kurulumu kurulum penceresiyle yap (masaüstü oturumu ister)")
     p.add_argument("--sakla", help="kurulum raporunu ve günlüğünü bu klasöre kopyala")
     a = p.parse_args()
     if os.name != "nt":
@@ -115,18 +143,27 @@ def main() -> int:
         print(f"{kok} zaten var: bu bilgisayarda kurulu bir sistem olabilir. --gercek yalnız temiz Windows'ta çalıştırılır.")
         return 2
     print(f"Kip: {'GERÇEK (yönetici izinleriyle, ' + kok + ')' if a.gercek else 'yalıtılmış (' + kok + ')'}")
+    indir = os.path.join(REPO, "merkez", "panel", "public", "indir")
+    indir_yedek = os.path.join(gecici, "indir-yedek")
+    indir_bizim = False
+    indirilenler = os.path.join(gecici, "İndirilenler Özgür Şahin")   # boşluklu, Türkçe karakterli yol
+    os.makedirs(indirilenler)
     panel = None
     try:
         baslik("Paket")
+        # Paket panelin /indir/ yoluna da konur: kurulum, müşterideki gibi panelden inen başlatıcıyla yapılır.
+        if os.path.isdir(indir):
+            shutil.move(indir, indir_yedek)
+        indir_bizim = True
         r = subprocess.run([sys.executable, os.path.join(REPO, "kurulum", "paketle.py"), "--cikti", os.path.join(gecici, "dist"),
-                            "--surum", "deneme"] + (["--kirli"] if a.kirli else []),
+                            "--surum", "deneme", "--panele"] + (["--kirli"] if a.kirli else []),
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         zip_yolu = os.path.join(gecici, "dist", "DENK-KAOS-Kurulum-deneme.zip")
         if not ok("paket üretildi", r.returncode == 0 and os.path.exists(zip_yolu), r.stdout + r.stderr):
             return 1
         with zipfile.ZipFile(zip_yolu) as z:
-            z.extractall(os.path.join(gecici, "indirilen"))
-        paket = os.path.join(gecici, "indirilen", "DENK-KAOS-Kurulum-deneme")
+            z.extractall(indirilenler)
+        paket = os.path.join(indirilenler, "DENK-KAOS-Kurulum-deneme")
         ok("zip müşterideki gibi açıldı: KUR.cmd, surum.json, dosyalar/", all(os.path.exists(os.path.join(paket, x)) for x in
                                                                           ("KUR.cmd", "KALDIR.cmd", "DURUM.cmd", "OKU-BENI.txt", "surum.json", "dosyalar")))
         with open(os.path.join(paket, "kurulum.ps1"), "rb") as f:
@@ -153,14 +190,24 @@ def main() -> int:
         if not ok("örnek ofis açıldı, kurulum kodu üretildi", durum in (200, 201) and len(kod) == 14, f"HTTP {durum}"):
             return 1
 
-        baslik("Kurulum (KUR.cmd)")
+        baslik("Kurulum (panelden inen başlatıcıyla: kod gömülü, paket panelden iner)")
         t0 = time.time()
-        # Kod, sahada elle yazılacağı gibi verilir: küçük harf, 0 yerine o, 1 yerine l. Kurulum bunu panel gibi düzeltmeli.
-        yazilan = kod.lower().replace("0", "o").replace("1", "l")
-        cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", yazilan, *ek)
-        cikti = cikti.replace(kod, "****").replace(yazilan, "****")
+        with urllib.request.urlopen(PANEL + "/kur/" + kod, timeout=20) as r:
+            baslatici, tur = r.read(), r.headers.get("X-KAOS-Kurulum")
+        ok("panel bu ofis için başlatıcıyı verdi (paket yayında, kod gömülü)", tur == "paket" and kod.encode() in baslatici, str(tur))
+        inen = os.path.join(indirilenler, "DENK-KAOS-Kurulum.cmd")
+        with open(inen, "wb") as f:
+            f.write(baslatici)
+        # Başlatıcı pencereli kurar; sınamada KUR.cmd seçenekleri bu değişkenle eklenir (penceresiz, gerekirse yalıtılmış kök).
+        os.environ["KAOS_KURULUM_EK"] = " ".join(([] if a.pencereli else ["-Sessiz"]) + [(chr(34) + x + chr(34)) if (" " in x or os.sep in x) else x for x in ek])
+        try:
+            cikis, cikti = pencereli_kur(inen) if a.pencereli else calistir(inen)
+        finally:
+            os.environ.pop("KAOS_KURULUM_EK", None)
+        cikti = cikti.replace(kod, "****")
         print("".join("    " + s + "\n" for s in cikti.splitlines() if s.strip()), end="", flush=True)
-        kuruldu = ok(f"elle yazılmış gibi verilen kodla (küçük harf, o ve l) kurulum bitti ({int(time.time() - t0)} sn), çıkış kodu 0", cikis == 0, cikti)
+        kuruldu = ok(f"başlatıcıyla kurulum bitti ({int(time.time() - t0)} sn), çıkış kodu 0", cikis == 0, cikti)
+        ok("başlatıcı indirdiği geçici paketi sildi", not [d for d in os.listdir(os.environ.get("PROGRAMDATA", "C:" + os.sep + "ProgramData")) if d.startswith("KAOS-Kurulum-")])
         if a.sakla and os.path.isdir(os.path.join(kok, "kurulum")):
             os.makedirs(a.sakla, exist_ok=True)
             for d in os.listdir(os.path.join(kok, "kurulum")):
@@ -169,7 +216,14 @@ def main() -> int:
             shutil.copy2(zip_yolu, os.path.join(a.sakla, os.path.basename(zip_yolu)))
         if not kuruldu:      # kurulmamış sistemi denetlemenin anlamı yok; sonuç aşağıda yazılır
             return 1
-        ok(f"{ADIMLAR} adımın hepsi tamam ya da uyarı", all(f"{n}/{ADIMLAR}" in cikti for n in range(1, ADIMLAR + 1)) and "HATA" not in cikti)
+        if a.pencereli:
+            ok("kurulum penceresi açıldı, kendiliğinden başladı ve 'Kurulum tamamlandı' dedi", "Kurulum tamamland" in cikti, cikti)
+            gunlukler = sorted(glob.glob(os.path.join(kok, "kurulum", "kurulum-*.log")))
+            son_gunluk = open(gunlukler[-1], encoding="utf-8-sig", errors="replace").read() if gunlukler else ""
+            ok("kurulum bitince paneli bu ofisin sayfasında açtı (günlük kaydı)", f"Panel açıldı: {PANEL}/#/ofis/{ofis}" in son_gunluk,
+               son_gunluk[-400:])
+        else:
+            ok(f"{ADIMLAR} adımın hepsi tamam ya da uyarı", all(f"{n}/{ADIMLAR}" in cikti for n in range(1, ADIMLAR + 1)) and "HATA" not in cikti)
         ok("kurulum kodu çıktıya ve günlüğe yazılmadı", kod not in cikti and not any(
             kod in open(os.path.join(kok, "kurulum", d), encoding="utf-8", errors="replace").read()
             for d in os.listdir(os.path.join(kok, "kurulum")) if d.endswith((".log", ".html"))))
@@ -222,7 +276,9 @@ def main() -> int:
         cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, *ek)
         ok("ikinci çalıştırma: çıkış 0, bağlantı korunur", cikis == 0 and "zaten bağlı" in cikti, cikti)
         ok("eski program sürümü geri dönüş için saklandı", os.path.isdir(os.path.join(kok, "kod", "kaos-ortak-main.onceki")))
-        cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", kod, *ek)
+        # Kod elle yazılmış gibi verilir (küçük harf, 0 yerine o, 1 yerine l): kurulum panel gibi düzeltmeli, biçim hatası dememeli.
+        yazilan = kod.lower().replace("0", "o").replace("1", "l")
+        cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", yazilan, *ek)
         ok("kullanılmış kodla çalıştırma: kurulumu bozmaz, uyarır", cikis == 0 and "kod kabul edilmedi" in cikti, cikti.replace(kod, "****"))
 
         baslik("Kaldırma (KALDIR.cmd, veri dahil)")
@@ -243,6 +299,10 @@ def main() -> int:
             ps("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
                f"Where-Object {{ $_.ExecutablePath -like '{kok}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}; "
                f"Unregister-ScheduledTask -TaskName '{gorev}' -Confirm:$false -ErrorAction SilentlyContinue")
+        if indir_bizim:
+            shutil.rmtree(indir, ignore_errors=True)
+            if os.path.isdir(indir_yedek):
+                shutil.move(indir_yedek, indir)
         shutil.rmtree(gecici, ignore_errors=True)
     return 1 if kalan else 0
 

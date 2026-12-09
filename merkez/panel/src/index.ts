@@ -22,7 +22,7 @@ import {
 } from './ortak';
 import {type Dizin, OTURUM_MUTLAK_SN, type Sonuc, YONETIM_OZETI} from './dizin';
 import {KOMUTLAR, type OfisKayit} from './ofis';
-import {kurulumDosyasi} from './kurulum-dosyasi';
+import {kurulumDosyasi, paketBilgisi, paketKurulumDosyasi} from './kurulum-dosyasi';
 
 export {Dizin} from './dizin';
 export {OfisKayit} from './ofis';
@@ -110,10 +110,25 @@ async function yonlendir(req: Request, env: Env, url: URL): Promise<Response> {
   if (kur) {
     // Çift tıklanan kurulum dosyası: kod ve panel adresi gömülü. Kod tek kullanımlık ve 30 günlük; geçerliliği eşlemede denetlenir.
     if (yontem !== 'GET' && yontem !== 'HEAD') return bos();
-    const dosya = kurulumDosyasi(panelKoken(env, url), kur[1]);
+    // Yayında kurulum paketi varsa dosya onu panelden indirip kuran başlatıcıdır (kod yazılmaz, paket taşınmaz);
+    // yoksa eski yol: Python ve kodu internetten kuran tek dosya.
+    let paket = null;
+    try {
+      const r = await env.ASSETS.fetch(new Request(new URL('/indir/paket.json', url)));
+      if (r.ok) paket = paketBilgisi(await r.json());
+    } catch {
+      paket = null;
+    }
+    const koken = panelKoken(env, url);
+    const dosya = paket ? paketKurulumDosyasi(koken, kur[1], paket) : kurulumDosyasi(koken, kur[1]);
     if (!dosya) return bos();
     return new Response(yontem === 'HEAD' ? null : dosya, {
-      headers: {'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="KAOS-Kurulum.cmd"'},
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${paket ? 'DENK-KAOS-Kurulum.cmd' : 'KAOS-Kurulum.cmd'}"`,
+        'Cache-Control': 'no-store',
+        'X-KAOS-Kurulum': paket ? 'paket' : 'tek-dosya',
+      },
     });
   }
   if (!yol.startsWith('/api/')) return bos();

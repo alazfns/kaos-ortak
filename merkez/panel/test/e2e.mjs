@@ -306,9 +306,20 @@ try {
     ok('eşleştirmede kurulum dosyası bağlantısı var', ind === `${ORIGIN}/kur/${ofisA.veri.esleme.kod}`, ind);
     const r = await fetch(TABAN + new URL(ind).pathname);
     const t = await r.text();
-    ok('kurulum dosyası iner (.cmd, ek olarak)', r.status === 200 && /attachment; filename="KAOS-Kurulum\.cmd"/.test(r.headers.get('content-disposition') ?? ''));
+    // Yayında kurulum paketi varsa (public/indir/paket.json) dosya paket başlatıcısıdır, yoksa eski tek dosyalık kurulum.
+    const tur = r.headers.get('x-kaos-kurulum');
+    const paketJson = await fetch(TABAN + '/indir/paket.json').then(x => (x.ok ? x.json() : null)).catch(() => null);
+    const paketVar = !!paketJson && typeof paketJson.dosya === 'string';
+    ok('kurulum dosyasının türü yayındaki pakete göre', tur === (paketVar ? 'paket' : 'tek-dosya') && r.headers.get('cache-control') === 'no-store', `${tur} paket=${paketVar}`);
+    ok('kurulum dosyası iner (.cmd, ek olarak)', r.status === 200 && new RegExp(`attachment; filename="${paketVar ? 'DENK-KAOS-Kurulum' : 'KAOS-Kurulum'}[.]cmd"`).test(r.headers.get('content-disposition') ?? ''));
     ok('kurulum dosyasında kod ve panel gömülü, satırlar CRLF', t.includes(`$KOD = '${ofisA.veri.esleme.kod}'`) && t.includes(`$PANEL = '${ORIGIN}'`) && t.startsWith('@echo off\r\n') && !/[^\r]\n/.test(t));
-    ok('kurulum dosyası eşler ve açılışa ekler', t.includes('kaos_ofis esle --panel $PANEL --kod $KOD') && t.includes("GetFolderPath('Startup')") && t.includes('#PS-BASLA'));
+    if (paketVar) {
+      ok('başlatıcı paketi panelden indirir, özetini denetler, kurulumu kodla başlatır',
+        t.includes(`$ZIP = '${paketJson.dosya}'`) && t.includes(`$SHA = '${String(paketJson.sha256).toUpperCase()}'`) && t.includes("$PANEL + '/indir/' + $ZIP") &&
+        t.includes("-Kod ' + $KOD + ' -Panel ' + $PANEL + ' -Baslat'") && t.includes('#PS-BASLA') && !t.includes('__'), t.slice(0, 300));
+    } else {
+      ok('kurulum dosyası eşler ve açılışa ekler', t.includes('kaos_ofis esle --panel $PANEL --kod $KOD') && t.includes("GetFolderPath('Startup')") && t.includes('#PS-BASLA'));
+    }
     ok('bozuk kodla kurulum dosyası gövdesiz 404', (await fetch(TABAN + '/kur/XXXX-XXXX-XXX!')).status === 404 && (await fetch(TABAN + '/kur/abc')).status === 404);
   }
   const A = ofisA.veri.ofis.id;

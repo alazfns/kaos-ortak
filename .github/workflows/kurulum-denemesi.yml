@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['kurulum/**', 'ofis/**', 'cekirdek/**', '.github/workflows/kurulum-denemesi.yml']
+    paths: ['kurulum/**', 'ofis/**', 'cekirdek/**', 'merkez/panel/src/kurulum-dosyasi.ts', '.github/workflows/kurulum-denemesi.yml']
 
 permissions:
   contents: read
@@ -38,6 +38,11 @@ jobs:
           "ProgramData\KAOS var mı: $(Test-Path "$env:ProgramData\KAOS")"
       - name: Uçtan uca kurulum denemesi
         run: python kurulum/deneme/uctan_uca.py --gercek --sakla kurulum-ciktisi
+        env:
+          PYTHONIOENCODING: utf-8
+      - name: Aynı deneme, kurulum penceresiyle (masaüstü oturumu yoksa atlanmış sayılır)
+        continue-on-error: true
+        run: python kurulum/deneme/uctan_uca.py --gercek --pencereli
         env:
           PYTHONIOENCODING: utf-8
       - name: Kurulum raporu, günlük ve paket

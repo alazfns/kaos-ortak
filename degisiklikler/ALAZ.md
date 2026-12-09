@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 23:58 · [Alaz] kurulum panelden başlar: "Bu bilgisayara kur" (paket taşınmaz, kod yazılmaz, sonunda panel açılır)
+- Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/durum.js`, `merkez/panel/public/ofis.js`, `merkez/panel/test/e2e.mjs`, `kurulum/paket/kurulum.ps1`, `kurulum/paket/OKU-BENI.txt`, `kurulum/deneme/uctan_uca.py`, `kurulum/README.md`, `.github/workflows/kurulum-denemesi.yml`, `mimari/EDIZE-KURULUM-2026-12-09.md`
+- Ne: Alaz'ın ilk saha denemesi tutmadı (paket elden gitti, kod elle yazıldı, "kod yanlış" dedi, panel açılmadı). Akış değişti: kurulum yapılacak bilgisayarda panel açılır, ofisin Cihaz bölümünde "Bu bilgisayara kur" denir. Panel `/kur/<KOD>` adresinden küçük bir başlatıcı verir (`DENK-KAOS-Kurulum.cmd`); başlatıcı paketi panelin `/indir/` yolundan kendisi indirir, SHA-256 özetini denetler, açar ve kurulum penceresini kod gömülü, kendiliğinden başlar halde çalıştırır (`-Baslat`). Kurulum bitince panel o ofisin sayfasında açılır. Yayında paket yoksa aynı adres eski tek dosyalık kurulumu verir. Elle kurulum pencerede yedek yol olarak durur. `kurulum/README.md` başına "deneme dönemi kararı" yazıldı: denenen makineler kendi makinelerimiz, Windows onayları engel sayılmaz, ölçü kurulumun çalışması, sıkılaştırma sonraki iş.
+- Neden: Alaz'ın kararı: paket elden ya da bellekle taşınmayacak, kurulum panelle gelecek ve paneli açacak.
+- Doğrulama: `uctan_uca.py --pencereli` yerelde 26/26 (panelden inen başlatıcı, gerçek kurulum penceresi kendiliğinden başladı ve "Kurulum tamamlandı" dedi, günlükte "Panel açıldı", paket boşluklu ve Türkçe karakterli klasörden de çalıştı); penceresiz 25/25; panel `e2e.mjs` 180/180; `tsc` temiz. Tarayıcıda panel sayfasının gerçekten göründüğü gözle doğrulanmadı (yalnız açma çağrısının hatasız bittiği günlükten okundu). Gerçek UAC onayı ve tarayıcıdan indirilen dosyanın SmartScreen davranışı denenmedi. Temiz Windows sonucu ve canlıya alma bir sonraki kayıtta.
+- Durum: açık / devam ediyor
+
 ## 2026-12-09 23:50 · [Alaz] kurulum: kod girişi panelle aynı hoşgörüde (O/0, I/L/1, Türkçe Windows)
 - Dosyalar: `kurulum/paket/kurulum.ps1`, `kurulum/deneme/uctan_uca.py`
 - Ne: Alaz ilk saha denemesinde "kurulum kodu yanlış" hatası aldı. Kurulumun kod denetimi panelden katıydı: panel O'yu 0, I ve L'yi 1 sayarken kurulum bu kodları biçim hatası diye reddediyordu; ayrıca Türkçe Windows'ta büyük/küçük harf duyarsız eşleme "I" harfini harf saymıyordu. Kurulum artık panelle aynı düzeltmeyi yapıyor (harf duyarlı eşleme, İ dahil). Deneme betiği kodu elle yazılmış gibi (küçük harf, 0 yerine o, 1 yerine l) veriyor.

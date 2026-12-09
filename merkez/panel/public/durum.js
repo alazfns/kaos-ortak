@@ -44,26 +44,24 @@ export function gostergeler(o, t = simdi(), esik = CEVRIMICI_SN) {
 }
 
 /**
- * Tam kurulum paketi kutusu. Paket kişiye ve ofise özel değildir (içinde kod ya da anahtar yoktur); panel yayınına
- * `python kurulum/paketle.py --panele` ile eklenir. Eklenmemişse kutu bunu söyler, indirme düğmesi göstermez.
+ * Elle kurulum için tam paket kutusu (ikinci yol). Paket kişiye ve ofise özel değildir (içinde kod ya da anahtar yoktur);
+ * panel yayınına `python kurulum/paketle.py --panele` ile eklenir. Eklenmemişse kutu bunu söyler.
  */
 export function kurulumPaketi({kod = null} = {}) {
   const kutu = h('div', {class: 'kurulum-paketi'}, h('p', {class: 'soluk kucuk', text: 'Kurulum paketi denetleniyor…'}));
   const adimlar = h('ol', {class: 'bilgi-listesi'},
-    h('li', {text: 'Paketi ofis bilgisayarına indirin (ya da bellekle götürün) ve zip dosyasına sağ tıklayıp "Tümünü ayıkla" deyin.'}),
-    h('li', {text: 'Açılan klasördeki KUR dosyasına çift tıklayın. Yönetici olarak çalıştırmak gerekmez; Windows onay isteyince "Evet" deyin.'}),
-    h('li', {text: kod ? `Kurulum kodu olarak ${kod} yazın ve "Kurulumu başlat" deyin.` : 'Bu ofis için üretilen eşleştirme kodunu yazın ve "Kurulumu başlat" deyin.'}),
-    h('li', {text: 'Paket çalışma ortamını (Python), programı, Windows izinlerini ve otomatik başlatmayı kendisi kurar; internetten başka bir şey indirmez. Sonunda kurulum raporu açılır.'}));
+    h('li', {text: 'Zip dosyasına sağ tıklayıp "Tümünü ayıkla" deyin, açılan klasördeki KUR dosyasına çift tıklayın.'}),
+    h('li', {text: kod ? `Kurulum kodu olarak ${kod} yazın ve "Kurulumu başlat" deyin.` : 'Bu ofis için üretilen eşleştirme kodunu yazın ve "Kurulumu başlat" deyin.'}));
   fetch('/indir/paket.json', {cache: 'no-store'}).then(r => (r.ok ? r.json() : null)).catch(() => null).then(p => {
     if (!p || typeof p.dosya !== 'string' || !/^[A-Za-z0-9._-]+\.zip$/.test(p.dosya)) {
       kutu.replaceChildren(h('p', {class: 'bilgi-satir'}, ik('uyari'),
-        h('span', {text: 'Bu panel yayınına kurulum paketi eklenmemiş. Paketi üretip paneli yeniden yayınlayın (kurulum/README.md) ya da aşağıdaki tek dosyalık kurulumu kullanın.'})));
+        h('span', {text: 'Bu panel yayınına kurulum paketi eklenmemiş. Paketi üretip paneli yeniden yayınlayın (kurulum/README.md).'})));
       return;
     }
     const mb = typeof p.boyut === 'number' ? `${(p.boyut / 1048576).toFixed(1).replace('.', ',')} MB` : '';
     kutu.replaceChildren(
       h('div', {class: 'pencere-dugmeler'},
-        h('a', {class: 'dugme birincil', href: `/indir/${p.dosya}`, download: p.dosya}, ik('asagi'), h('span', {class: 'etiket', text: `Kurulum paketini indir${mb ? ` (${mb})` : ''}`}))),
+        h('a', {class: 'dugme ikincil', href: `/indir/${p.dosya}`, download: p.dosya}, ik('asagi'), h('span', {class: 'etiket', text: `Paketi indir${mb ? ` (${mb})` : ''}`}))),
       h('p', {class: 'soluk kucuk'},
         h('span', {text: `Sürüm ${p.surum ?? '?'} · kaynak ${p.commit ?? '?'}`}),
         typeof p.sha256 === 'string' ? h('span', {text: ' · SHA-256 '}) : null,
@@ -73,41 +71,62 @@ export function kurulumPaketi({kod = null} = {}) {
   return kutu;
 }
 
-/** Eşleştirme kodu penceresi: kod, kalan süre, kopyalanabilir kurulum komutu. */
+/** Yayındaki kurulum paketinin sürüm satırı (yoksa uyarı). "Bu bilgisayara kur" düğmesinin altında gösterilir. */
+export function paketSurumu() {
+  const satir = h('p', {class: 'soluk kucuk', text: 'Kurulum paketi denetleniyor…'});
+  fetch('/indir/paket.json', {cache: 'no-store'}).then(r => (r.ok ? r.json() : null)).catch(() => null).then(p => {
+    if (!p || typeof p.dosya !== 'string') {
+      satir.textContent = 'Bu panel yayınında kurulum paketi yok: dosya Python ve programı internetten kuran eski yolla çalışır.';
+      return;
+    }
+    const mb = typeof p.boyut === 'number' ? `, ${(p.boyut / 1048576).toFixed(1).replace('.', ',')} MB` : '';
+    satir.textContent = `Kurulum paketi: sürüm ${p.surum ?? '?'} (kaynak ${p.commit ?? '?'}${mb}). Dosya paketi bu panelden kendisi indirir.`;
+  });
+  return satir;
+}
+
+/**
+ * Eşleştirme penceresi. Asıl yol: panel kurulum yapılacak bilgisayarda açılır, "Bu bilgisayara kur" ile inen dosya çalıştırılır.
+ * Dosya kodu taşır ve paketi panelden indirir: kod elle yazılmaz, paket elden ya da bellekle taşınmaz.
+ */
 export function eslemeGoster(esleme, ofisAd, {sonra} = {}) {
-  // Asıl yol: kodu gömülü kurulum dosyası. Bağlantı WhatsApp'tan ofise gönderilir; ofiste açılıp çift tıklanır.
-  const indirDugme = h('a', {class: 'dugme birincil', href: esleme.indir, download: 'KAOS-Kurulum.cmd'}, ik('asagi'), h('span', {class: 'etiket', text: 'Kurulum dosyasını indir'}));
-  const baglantiDugme = h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(esleme.indir, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Bağlantıyı kopyala'}));
+  const indirDugme = h('a', {class: 'dugme birincil', href: esleme.indir, download: 'DENK-KAOS-Kurulum.cmd'}, ik('asagi'), h('span', {class: 'etiket', text: 'Bu bilgisayara kur'}));
+  const baglantiDugme = h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(esleme.indir, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Kurulum bağlantısını kopyala'}));
   const komutKutusu = h('pre', {class: 'komut-satiri', tabindex: '0', 'aria-label': 'Kurulum komutu'}, h('code', {text: esleme.komut}));
   const kopyaDugme = h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(esleme.komut, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Komutu kopyala'}));
   const govde = h('div', {class: 'esleme'},
-    h('p', {class: 'soluk', text: `${ofisAd} için kurulum kodu üretildi. Sahada önerilen yol tam kurulum paketidir: her şey paketin içindedir, kurulum sırasında yalnız bu kod girilir.`}),
-    h('div', {class: 'esleme-kod-satiri'},
-      h('div', {},
-        h('div', {class: 'kucuk-baslik', text: 'Eşleştirme kodu'}),
-        h('div', {class: 'esleme-kod sayi', text: esleme.kod, 'aria-label': `Kod ${esleme.kod.split('').join(' ')}`}),
-      ),
-      h('div', {class: 'esleme-sure'},
-        h('div', {class: 'kucuk-baslik', text: 'Kalan süre'}),
-        h('div', {class: 'esleme-kalan'}, kalanSure(esleme.bitis)),
-      ),
-    ),
-    h('h3', {class: 'kucuk-baslik', text: 'Tam kurulum paketi (önerilen)'}),
-    kurulumPaketi({kod: esleme.kod}),
-    h('h3', {class: 'kucuk-baslik', text: 'Uzaktan: tek dosyalık kurulum'}),
-    h('p', {class: 'soluk kucuk', text: 'Ofise gidemiyorsanız bağlantıyı ofisteki bilgisayara gönderin (WhatsApp yeterli). Orada bağlantı açılır, inen KAOS-Kurulum dosyasına çift tıklanır; kod dosyanın içindedir. Bu yol Python kurulumunu ve programı internetten indirir, Windows izinlerini ayarlamaz.'}),
-    h('div', {class: 'pencere-dugmeler'}, baglantiDugme, indirDugme),
+    h('p', {class: 'soluk', text: `${ofisAd} için kurulum hazır. Bu paneli kurulum yapılacak bilgisayarda açtıysanız tek adım kaldı.`}),
+    h('div', {class: 'pencere-dugmeler'}, indirDugme),
+    paketSurumu(),
+    h('ol', {class: 'bilgi-listesi'},
+      h('li', {text: '"Bu bilgisayara kur" deyin; DENK-KAOS-Kurulum dosyası iner. Tarayıcı "bu dosya zararlı olabilir" derse "Sakla" deyin.'}),
+      h('li', {text: 'İnen dosyayı açın. Windows "bilgisayarınızı korudu" derse "Ek bilgi → Yine de çalıştır"; yönetici onayı isterse "Evet".'}),
+      h('li', {text: 'Kurulum penceresi açılır ve kendiliğinden başlar: kod yazmak, paket taşımak gerekmez. Yaklaşık bir dakika sürer.'}),
+      h('li', {text: 'Bitince panel bu ofisin sayfasında açılır; ofis "Çevrimiçi" görünür.'})),
+    h('h3', {class: 'kucuk-baslik', text: 'Kurulum başka bir bilgisayarda yapılacaksa'}),
+    h('p', {class: 'soluk kucuk', text: 'En sağlamı o bilgisayarda bu panele girip aynı düğmeye basmaktır. Giremiyorsanız kurulum bağlantısını o bilgisayara gönderin (WhatsApp yeterli); bağlantı aynı dosyayı indirir.'}),
+    h('div', {class: 'pencere-dugmeler'}, baglantiDugme),
     h('ul', {class: 'bilgi-listesi'},
-      h('li', {text: 'Bağlantı ve kod bir kez kullanılır, 30 gün geçerlidir. Yeni kod üretilirse eskisi geçersiz olur. Bu pencere kapanınca bir daha gösterilmez.'}),
-      h('li', {text: 'Tarayıcı ya da Windows "bu dosya zararlı olabilir / Windows bilgisayarınızı korudu" diyebilir: "Sakla" ve "Ek bilgi → Yine de çalıştır" seçilir.'}),
-      h('li', {text: 'Yeni kod üretilirse bu bağlantı geçersiz olur.'}),
-    ),
+      h('li', {text: 'Dosya ve bağlantı bu ofise özeldir, bir kez kullanılır, 30 gün geçerlidir. Yeni kod üretilirse eskisi geçersiz olur.'}),
+      h('li', {text: 'Bu pencere kapanınca kod bir daha gösterilmez; gerekirse Cihaz bölümünden yenisi üretilir.'})),
     h('details', {class: 'esleme-elle'},
-      h('summary', {text: 'Bilen biri için: PowerShell komutu'}),
+      h('summary', {text: 'Elle kurulum (paket ve kod ayrı)'}),
+      h('div', {class: 'esleme-kod-satiri'},
+        h('div', {},
+          h('div', {class: 'kucuk-baslik', text: 'Eşleştirme kodu'}),
+          h('div', {class: 'esleme-kod sayi', text: esleme.kod, 'aria-label': `Kod ${esleme.kod.split('').join(' ')}`}),
+        ),
+        h('div', {class: 'esleme-sure'},
+          h('div', {class: 'kucuk-baslik', text: 'Kalan süre'}),
+          h('div', {class: 'esleme-kalan'}, kalanSure(esleme.bitis)),
+        ),
+      ),
+      kurulumPaketi({kod: esleme.kod}),
+      h('p', {class: 'soluk kucuk', text: 'Bilen biri için PowerShell komutu (Python ve programı internetten kurar):'}),
       komutKutusu,
       h('div', {class: 'pencere-dugmeler'}, kopyaDugme)),
   );
-  const d = pencere('Ofisi bağla', govde, {genis: true});
+  const d = pencere('Ofisi kur', govde, {genis: true});
   if (sonra) d.addEventListener('close', sonra);
   return d;
 }

@@ -169,6 +169,96 @@ try {
 }
 `;
 
+// ---------------------------------------------------------------------------------------------------------------
+// Paket başlatıcısı (DENK-KAOS-Kurulum.cmd). Panel yayınında kurulum paketi varsa /kur/<KOD> bunu verir.
+// Akış: kurulacak bilgisayarda panel açılır, giriş yapılır, "Bu bilgisayara kur" denir; inen bu küçük dosya
+// çalıştırılır. Dosya paketi panelden indirir, özetini denetler, açar ve kurulumu kod gömülü olarak başlatır.
+// Paket elden ya da bellekle taşınmaz, kod elle yazılmaz. Kurulum bitince panel o ofisin sayfasında açılır.
+// Çıkış kodu 9: başlatıcı paketi indiremedi/açamadı (pencere açık kalır). Diğer kodlar kurulumun kendi kodudur.
+// KAOS_KURULUM_EK ortam değişkeni (yalnız sınama ve teknisyen): KUR.cmd'ye eklenecek seçenekler.
+
+const PAKET_CMD_BAS = [
+  '@echo off',
+  'setlocal',
+  'chcp 65001 >nul',
+  'title DENK K.A.O.S. Dijital Personel - Kurulum',
+  'set "PSModulePath="',
+  'set "KAOS_KURULUM=%~f0"',
+  '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:KAOS_KURULUM,[Text.Encoding]::UTF8); $i=$s.IndexOf(\'#PS-\'+\'BASLA\'); Invoke-Expression $s.Substring($i)"',
+  'set "KAOS_SONUC=%ERRORLEVEL%"',
+  'if "%KAOS_SONUC%"=="9" ( echo. & pause )',
+  'exit /b %KAOS_SONUC%',
+];
+
+const PAKET_PS = String.raw`#PS-BASLA
+$ErrorActionPreference = 'Stop'
+$PANEL = '__PANEL__'
+$KOD = '__KOD__'
+$ZIP = '__ZIP__'
+$SHA = '__SHA__'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$kok = $null
+try {
+  Write-Host ''
+  Write-Host '  DENK K.A.O.S. Dijital Personel' -ForegroundColor Cyan
+  Write-Host ''
+  # ProgramData: yol kullanıcı adından bağımsızdır (Türkçe karakterli ya da boşluklu kullanıcı adı sorun çıkarmaz).
+  $kok = Join-Path $env:ProgramData ('KAOS-Kurulum-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  [void](New-Item -ItemType Directory -Force -Path $kok)
+  $zipYol = Join-Path $kok $ZIP
+  Write-Host '  Kurulum paketi indiriliyor (__MB__ MB)...'
+  $wc = New-Object Net.WebClient
+  try { $wc.DownloadFile($PANEL + '/indir/' + $ZIP, $zipYol) }
+  catch { throw ('Kurulum paketi indirilemedi. İnternet bağlantısını denetleyip dosyayı yeniden çalıştırın. (' + $_.Exception.InnerException.Message + ')') }
+  finally { $wc.Dispose() }
+  # Değişken adı $SHA ile aynı olmamalı: PowerShell büyük/küçük harf ayırmaz.
+  $ozetci = [Security.Cryptography.SHA256]::Create()
+  $akis = [IO.File]::OpenRead($zipYol)
+  try { $ozet = ([BitConverter]::ToString($ozetci.ComputeHash($akis))).Replace('-', '') } finally { $akis.Dispose(); $ozetci.Dispose() }
+  if ($ozet -ne $SHA) { throw 'İndirilen paket eksik ya da bozuk. Dosyayı yeniden çalıştırın; sürerse hizmet sağlayıcınıza haber verin.' }
+  Write-Host '  Paket açılıyor...'
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::ExtractToDirectory($zipYol, $kok)
+  $kur = Get-ChildItem -LiteralPath $kok -Recurse -Filter 'KUR.cmd' | Select-Object -First 1
+  if (-not $kur) { throw 'Paketin içinde KUR.cmd bulunamadı.' }
+  Write-Host '  Kurulum başlatılıyor...'
+  $satir = '"' + $kur.FullName + '" -Kod ' + $KOD + ' -Panel ' + $PANEL + ' -Baslat'
+  if ($env:KAOS_KURULUM_EK) { $satir += ' ' + $env:KAOS_KURULUM_EK }
+  $p = Start-Process -FilePath $env:ComSpec -ArgumentList ('/c "' + $satir + '"') -NoNewWindow -Wait -PassThru
+  $sonuc = $p.ExitCode
+  try { Remove-Item -LiteralPath $kok -Recurse -Force -ErrorAction SilentlyContinue } catch {}
+  exit $sonuc
+} catch {
+  Write-Host ''
+  Write-Host ('  KURULUM BAŞLATILAMADI: ' + $_.Exception.Message) -ForegroundColor Red
+  Write-Host '  Bu pencerenin fotoğrafını çekip hizmet sağlayıcınıza gönderin.'
+  if ($kok) { try { Remove-Item -LiteralPath $kok -Recurse -Force -ErrorAction SilentlyContinue } catch {} }
+  exit 9
+}
+`;
+
+export type PaketBilgisi = {dosya: string; sha256: string; boyut: number};
+
+/** paket.json içeriğini doğrular; başlatıcıya gömülecek her değer sabit biçimdedir (tırnak, boşluk, satır sonu taşıyamaz). */
+export function paketBilgisi(j: unknown): PaketBilgisi | null {
+  if (!j || typeof j !== 'object') return null;
+  const {dosya, sha256, boyut} = j as Record<string, unknown>;
+  if (typeof dosya !== 'string' || !/^[A-Za-z0-9._-]{1,80}\.zip$/.test(dosya)) return null;
+  if (typeof sha256 !== 'string' || !/^[0-9A-Fa-f]{64}$/.test(sha256)) return null;
+  if (typeof boyut !== 'number' || !Number.isFinite(boyut) || boyut <= 0) return null;
+  return {dosya, sha256: sha256.toUpperCase(), boyut};
+}
+
+/** Paketi panelden indirip kurulumu kod gömülü başlatan dosya. Kod ya da panel adresi biçimsizse null. */
+export function paketKurulumDosyasi(panelUrl: string, kod: string, paket: PaketBilgisi): string | null {
+  const k = kod.toUpperCase();
+  if (!KOD_RE.test(k) || !/^https?:\/\/[A-Za-z0-9.:-]+$/.test(panelUrl)) return null;
+  const mb = (paket.boyut / 1048576).toFixed(1).replace('.', ',');
+  const ps = PAKET_PS.replace('__PANEL__', panelUrl).replace('__KOD__', k).replace('__ZIP__', paket.dosya)
+    .replace('__SHA__', paket.sha256).replace('__MB__', mb);
+  return [...PAKET_CMD_BAS, ps].join('\r\n').replace(/\r?\n/g, '\r\n');
+}
+
 const KOD_RE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
 
 /** Kod biçimi geçersizse null. Kodun geçerliliği burada sorulmaz (kod tahmini için kapı olmasın); eşleşme sunucuda denetlenir. */

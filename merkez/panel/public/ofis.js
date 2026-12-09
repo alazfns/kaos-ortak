@@ -8,7 +8,7 @@ import {
   gorevDurum, aracHal, GOREV_DURUM, BITMIS, KALEM, KAYNAK, PROGRAM, KOMUT_ADI, KOMUT_DURUM, ISLEM_ADI,
   onayla, duyur, hataKutusu, bosDurum, yukleniyor, sekmeKlavyesi, kalanSure, odakKoru,
 } from './ui.js';
-import {ofisDurumu, gostergeler, eslemeGoster, kurulumPaketi} from './durum.js';
+import {ofisDurumu, gostergeler, eslemeGoster, paketSurumu} from './durum.js';
 
 const BOLUMLER = [
   ['calisma', 'Çalışma', 'canli'],
@@ -1489,11 +1489,11 @@ export function ofisEkrani(ofisId, ilkBolum) {
             satir('Kimlik nesli', h('span', {class: 'sayi', text: `${d.nesil} (kabul edilen en düşük: ${d.nesil_min})`})),
             satir('Son kalp atışı', d.son_kalp ? goreliZaman(d.son_kalp) : 'yok'),
             c.iptal ? satir('İptal', tarihSaat(c.iptal)) : null)
-        : bosDurum('anahtar', 'Bu ofiste eşleşmiş cihaz yok', 'Eşleştirme kodu üretip ofis bilgisayarında kurulum komutunu çalıştırın.'),
+        : bosDurum('anahtar', 'Bu ofiste eşleşmiş cihaz yok', 'Bu paneli kurulum yapılacak bilgisayarda açın ve "Bu bilgisayara kur" deyin.'),
       d.esleme_bitis ? h('p', {class: 'bilgi-satir'}, ik('saat'),
-        h('span', {}, 'Bekleyen bir eşleştirme kodu var, kalan süre ', kalanSure(d.esleme_bitis), '. Kod güvenlik için yalnız üretildiğinde gösterilir.')) : null,
+        h('span', {}, 'Bekleyen bir eşleştirme kodu var, kalan süre ', kalanSure(d.esleme_bitis), '. Kod güvenlik için yalnız üretildiğinde gösterilir; "Bu bilgisayara kur" yenisini üretir.')) : null,
       h('div', {class: 'dugme-grup'},
-        h('button', {type: 'button', class: 'dugme birincil', dataset: {odak: 'kod'}, on: {click: yeniKod}}, ik('anahtar'), c ? 'Yeniden eşleştir' : 'Eşleştirme kodu üret'),
+        h('button', {type: 'button', class: 'dugme birincil', dataset: {odak: 'kod'}, on: {click: yeniKod}}, ik(c ? 'anahtar' : 'asagi'), c ? 'Yeniden eşleştir' : 'Bu bilgisayara kur'),
         c && !iptalEdildi ? h('button', {type: 'button', class: 'dugme tehlike-cizgi', dataset: {odak: 'iptal'}, on: {click: cihazIptal}}, ik('engel'), 'Cihazı iptal et') : null,
         h('button', {type: 'button', class: `dugme ${d.ofis.askida ? 'ikincil' : 'tehlike-cizgi'}`, dataset: {odak: 'aski'}, on: {click: askiDegistir}}, ik(d.ofis.askida ? 'oynat' : 'beklet'), d.ofis.askida ? 'Askıdan çıkar' : 'Ofisi askıya al')),
     );
@@ -1556,9 +1556,11 @@ export function ofisEkrani(ofisId, ilkBolum) {
         : h('p', {class: 'soluk', text: 'Henüz komut verilmedi.'}),
     );
     const paketKart = h('section', {class: 'panel kart'},
-      h('div', {class: 'panel-ust'}, h('h2', {text: 'Kurulum paketi'})),
-      h('p', {class: 'soluk kucuk', text: 'Ofis bilgisayarına tek seferde kurulum: çalışma ortamı, program, Windows izinleri ve otomatik başlatma paketin içindedir. Paket her ofis için aynıdır; ofisi kurulum sırasında girilen eşleştirme kodu belirler. Önce bu sayfada kodu üretin, sonra paketi kurun.'}),
-      kurulumPaketi());
+      h('div', {class: 'panel-ust'}, h('h2', {text: 'Kurulum'})),
+      h('p', {class: 'soluk kucuk', text: 'Kurulum bu panelden başlar: paneli kurulum yapılacak bilgisayarda açın, giriş yapın ve bu ofisin Cihaz bölümünde "' + (c ? 'Yeniden eşleştir' : 'Bu bilgisayara kur') + '" deyin. İnen küçük dosya çalıştırılınca kurulum paketini bu panelden kendisi indirir, ofisin kodunu kendisi girer ve kurulum bitince paneli bu ofisin sayfasında açar. Paketi elden ya da bellekle taşımak, kod yazmak gerekmez.'}),
+      h('div', {class: 'dugme-grup'},
+        h('button', {type: 'button', class: 'dugme birincil', on: {click: yeniKod}}, ik('asagi'), c ? 'Bu bilgisayara yeniden kur' : 'Bu bilgisayara kur')),
+      paketSurumu());
     odakKoru(el.cihaz, () => el.cihaz.replaceChildren(h('div', {class: 'kart-izgara'}, cihazKart, paketKart, islemKart, taniKart, komutKart)));
   }
 

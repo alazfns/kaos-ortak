@@ -5,9 +5,14 @@
 # program dosyalari -> yerel sinama -> ofise baglama -> otomatik baslatma -> baslatma ve dogrulama -> rapor.
 # Internetten yalniz panele baglanir; kurulan her sey paketin icindedir (surum.json'daki ozetlerle denetlenir).
 #
+# Deneme donemi karari (Alaz, 2026-12-09): kurulumun denendigi bilgisayarlar kendi makinelerimizdir. Windows onaylari
+# (yonetici onayi, SmartScreen, guvenlik duvari sorusu) engel sayilmaz, onaylanir; olcu kurulumun calismasidir.
+# Sikilastirma kurulum calistiktan sonra ayri istir. Ayrinti ve kapsam: kurulum/README.md.
+#
 # Kullanim (KUR.cmd cift tiklaninca pencereli calisir):
 #   kurulum.ps1 [-Kod XXXX-XXXX-XXXX] [-Panel https://...] [-Sessiz] [-Yoneticisiz]
 #               [-UykuyuKapatma] [-DefenderIstisnasi] [-Kok <klasor>] [-GorevAdi <ad>]
+#   -Baslat           pencere acilinca kurulumu kendiliginden baslatir (panelden inen baslatici bunu verir)
 #   -Sessiz           pencere acmaz, konsola yazar (teknisyen ve sinama icin); -Kod gerekir (bilgisayar zaten bagli degilse)
 #   -Yoneticisiz      yonetici onayi istemez; guvenlik duvari, izin onarimi ve uyku ayari atlanir
 #   -UykuyuKapatma    "prizdeyken uyuma" ayarina dokunmaz (varsayilan: uyku kapatilir)
@@ -17,6 +22,7 @@ param(
   [string]$Kod = '',
   [string]$Panel = 'https://kaos-panel.yenoktao.workers.dev',
   [switch]$Sessiz,
+  [switch]$Baslat,
   [switch]$Yoneticisiz,
   [switch]$UykuyuKapatma,
   [switch]$DefenderIstisnasi,
@@ -192,7 +198,7 @@ function Bagli-Mi {
   if (-not (Test-Path -LiteralPath $ayar) -or -not (Test-Path -LiteralPath (Join-Path $VERI 'kimlik.bin'))) { return $false }
   try {
     $j = [IO.File]::ReadAllText($ayar, [Text.Encoding]::UTF8) | ConvertFrom-Json
-    if ($j.ofis) { $D.Ofis = [string]$j.ad; return $true }
+    if ($j.ofis) { $D.Ofis = [string]$j.ad; $D.OfisId = [string]$j.ofis; return $true }
   } catch {}
   return $false
 }
@@ -782,6 +788,12 @@ $dugme.Add_Click({
   $script:Bitti = $true
   $liste.Invalidate()
   Sonucu-Goster $s
+  # Kurulum bitince panel bu ofisin sayfasında açılır: ofisin çevrimiçi olduğu oradan görülür.
+  if ($s.Basarili -and $D.OfisId -match '^[0-9a-fA-F-]{36}$') {
+    $adres = $Panel.TrimEnd('/') + '/#/ofis/' + $D.OfisId
+    try { Start-Process $adres; Gunluk ('Panel açıldı: ' + $adres) } catch { Gunluk ('Panel açılamadı: ' + $_.Exception.Message) }
+    [void](Gunlugu-Yaz)
+  }
 })
 $rapor.Add_LinkClicked({ if ($script:RaporYolu) { Start-Process $script:RaporYolu } })
 $form.Add_FormClosing({ param($s, $e) if ($script:Calisiyor) { $e.Cancel = $true } })
@@ -815,4 +827,6 @@ if ($OnizlemeDosyasi) {
   exit 0
 }
 
+# -Baslat: panelden inen başlatıcı kodu kendisi verir; pencere açılınca kurulum düğmeye basılmış gibi başlar.
+if ($Baslat) { $form.Add_Shown({ if ($kodKutu.Text.Trim() -or $D.Bagliydi) { $dugme.PerformClick() } }) }
 [void]$form.ShowDialog()
