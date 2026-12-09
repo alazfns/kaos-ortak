@@ -38,7 +38,7 @@ export const OTURUM_MUTLAK_SN = 14 * 24 * 3600;
 const PENCERE_SN = 15 * 60;
 const SINIR = {giris: 5, girisIp: 20, kurulum: 5, esle: 10, davet: 5};
 export const DAVET_SURE_SN = 7 * 24 * 3600;
-export const ESLEME_SURE_SN = 60 * 60;
+export const ESLEME_SURE_SN = 30 * 24 * 3600;   // 30 gün: müşteriye gönderilen kurulum bağlantısı geç açılsa da çalışsın (Alaz, 9 Ara). Kod yine tek kullanımlık.
 const KULLANICI_RE = /^[a-z0-9._-]{3,40}$/;
 export const PROGRAMLAR = ['luca', 'eta'] as const;
 

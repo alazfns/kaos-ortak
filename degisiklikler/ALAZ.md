@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 06:25 · [Alaz] panel: eşleştirme/kurulum bağlantısı 30 gün geçerli
+- Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/durum.js`, `merkez/panel/test/e2e.mjs`
+- Ne: `ESLEME_SURE_SN` 1 saatten 30 güne çıktı. Kod yine tek kullanımlık; yeni kod üretilince eskisi geçersiz (iptal yolu bu).
+- Neden: Alaz'ın kararı: müşteriye giden kurulum bağlantısı geç açılsa da çalışsın, müşteri panele girmek zorunda kalmasın.
+- Doğrulama: panel e2e (aşağıdaki çıktı), tsc temiz.
+- Durum: bitti
+
 ## 2026-12-09 06:15 · [Alaz] kurulum: yönetici kalıntısında kendini yükseltir, eski servisi zorla kapatır
 - Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts`
 - Ne: Önceki kurulum yönetici olarak yapıldıysa (veri/kod dosyaları kullanıcıya yazılamıyor) dosya bir kez UAC onayı isteyip kendini yönetici olarak yeniden başlatır ve izinleri asıl kullanıcının SID'ine verir. Eski servisi kapatma beklemesi 90 sn'den 20 sn'ye indi; kapanmayan `kaos_ofis calistir` süreçleri zorla durdurulur. İzin verme kullanıcı adı yerine SID ile.

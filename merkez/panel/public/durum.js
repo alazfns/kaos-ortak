@@ -64,7 +64,7 @@ export function eslemeGoster(esleme, ofisAd, {sonra} = {}) {
       ),
     ),
     h('ul', {class: 'bilgi-listesi'},
-      h('li', {text: 'Bağlantı ve kod bir kez kullanılır, 1 saat geçerlidir. Bu pencere kapanınca bir daha gösterilmez.'}),
+      h('li', {text: 'Bağlantı ve kod bir kez kullanılır, 30 gün geçerlidir. Yeni kod üretilirse eskisi geçersiz olur. Bu pencere kapanınca bir daha gösterilmez.'}),
       h('li', {text: 'Tarayıcı ya da Windows "bu dosya zararlı olabilir / Windows bilgisayarınızı korudu" diyebilir: "Sakla" ve "Ek bilgi → Yine de çalıştır" seçilir.'}),
       h('li', {text: 'Yeni kod üretilirse bu bağlantı geçersiz olur.'}),
     ),

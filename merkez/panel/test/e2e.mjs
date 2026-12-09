@@ -341,7 +341,7 @@ try {
   ok('ofis A açıldı + eşleştirme kodu', ofisA.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(ofisA.veri.esleme.kod));
   // Bayrak adı ofis komut satırıyla aynı olmalı (ofis/kaos_ofis/__main__.py: esle --panel … --kod …).
   ok('kurulum komutu tek satır: indirir, eşler, başlatır', ofisA.veri.esleme.komut.includes(`python -m kaos_ofis esle --panel ${ORIGIN} --kod ${ofisA.veri.esleme.kod}`) && ofisA.veri.esleme.komut.includes('Invoke-WebRequest') && ofisA.veri.esleme.komut.includes('kaos_ofis calistir') && ofisA.veri.esleme.komut.includes('"$d/kaos-ortak-main/ofis"') && !/[\r\n]/.test(ofisA.veri.esleme.komut), ofisA.veri.esleme.komut);
-  ok('kod 1 saat geçerli', Math.abs(ofisA.veri.esleme.bitis - simdi() - 3600) < 5);
+  ok('kod 30 gün geçerli', Math.abs(ofisA.veri.esleme.bitis - simdi() - 30 * 24 * 3600) < 5);
   {
     const ind = ofisA.veri.esleme.indir;
     ok('eşleştirmede kurulum dosyası bağlantısı var', ind === `${ORIGIN}/kur/${ofisA.veri.esleme.kod}`, ind);

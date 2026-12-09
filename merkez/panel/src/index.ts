@@ -108,7 +108,7 @@ async function yonlendir(req: Request, env: Env, url: URL): Promise<Response> {
   }
   const kur = /^\/kur\/([A-Za-z0-9-]{14})$/.exec(yol);
   if (kur) {
-    // Çift tıklanan kurulum dosyası: kod ve panel adresi gömülü. Kod tek kullanımlık ve 1 saatlik; geçerliliği eşlemede denetlenir.
+    // Çift tıklanan kurulum dosyası: kod ve panel adresi gömülü. Kod tek kullanımlık ve 30 günlük; geçerliliği eşlemede denetlenir.
     if (yontem !== 'GET' && yontem !== 'HEAD') return bos();
     const dosya = kurulumDosyasi(panelKoken(env, url), kur[1]);
     if (!dosya) return bos();
