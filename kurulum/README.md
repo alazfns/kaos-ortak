@@ -120,20 +120,26 @@ gönderilince kendiliğinden, GitHub'da Actions sekmesinden de elle başlar. Kur
 ## Ne denendi, ne denenmedi
 
 Denendi (gerçek çıktıyla):
-- **Temiz Windows'ta sıfırdan** (GitHub Actions, Windows Server 2022 ve 2025): `uctan_uca.py --gercek` 28/28. Gerçek konuma yönetici
-  izinleriyle kurulum, 4 izin, servis, panele bağlanma, güvenlik duvarı kuralları, klasör izni, uyku ayarı, yeniden kurma, kaldırma.
-- Geliştirme bilgisayarında (Windows 11) yalıtılmış kipte 23/23.
+- **Temiz Windows'ta sıfırdan, panelden inen başlatıcıyla** (GitHub Actions, Windows Server 2022 ve 2025, 10 Aralık, `43a0fa2`):
+  `uctan_uca.py --gercek` 30/30 ve `--gercek --pencereli` 31/31. Panel başlatıcıyı verdi, başlatıcı paketi panelden indirip özetini
+  denetledi, gerçek konuma yönetici izinleriyle kurdu; 4 izin, servis, panele bağlanma, güvenlik duvarı kuralları, klasör izni,
+  uyku ayarı, yeniden kurma, kaldırma. Pencereli koşuda kurulum penceresi kendiliğinden başladı, "Kurulum tamamlandı" dedi,
+  paneli ofis sayfasında açma çağrısı günlüğe düştü, başlatıcı tarayıcıyı beklemeden bitti.
+- Geliştirme bilgisayarında (Windows 11, tr-TR) yalıtılmış kipte 25/25, pencereli 26/26; paket boşluklu ve Türkçe karakterli klasörden.
 - Hata yolları: bozuk paket, yanlış biçimli kod, bağlı olmayan bilgisayarda kodsuz çalıştırma, merkeze ulaşılamama, panelin reddettiği kod,
   eksik klasörden çalıştırma. Hepsi açık mesajla durdu, yarım servis bırakmadı.
 - PowerShell 7 penceresinden başlatma (temiz koşuda kusur olarak çıktı, düzeltildi).
-- Pencerenin üç hali (başlangıç, sürüyor, tamam) görüntü olarak üretildi; marka kimliği doğru.
-- Canlı panelden paket indirme: dosya özeti `paket.json` ile aynı.
+- Panelde "Ofisi kur" penceresi yerel panelde gözle görüldü; panel `e2e.mjs` 180/180.
+- Canlı panel (10 Aralık): paket iniyor, özeti `paket.json` ile aynı; `/kur/<KOD>` paket başlatıcısını veriyor.
 
 Denenmedi:
+- **Canlı panelden, gerçek bir tarayıcıyla indirip çift tıklayarak kurulum.** Otomatik denemeler dosyayı programla indirir; tarayıcıdan
+  inen dosyada Windows'un "internetten indirildi" işareti olur ve SmartScreen / tarayıcı uyarısı çıkabilir. İlk gerçek deneme Alaz'da.
+- Tarayıcıda panel sayfasının kurulum sonunda gerçekten göründüğü (yalnız açma çağrısının hatasız bittiği günlükten okundu).
 - Windows'un yönetici onay penceresi (UAC) gerçek pencereyle: temiz makinelerde oturum zaten yöneticiydi.
-- Pencereden elle tıklayarak kurulum, standart (yönetici olmayan) kullanıcı, Windows 10 / 11 masaüstünde temiz kurulum.
-- Defender istisnası seçeneği, SmartScreen davranışı, üçüncü parti antivirüs.
-- Canlı panele bağlanarak kurulum ve gerçek müşteri bilgisayarı (WhatsApp köprüsü ve muhasebe programıyla birlikte).
+- Standart (yönetici olmayan) kullanıcı, Windows 10 / 11 masaüstünde temiz kurulum.
+- Defender istisnası seçeneği, üçüncü parti antivirüs.
+- Gerçek müşteri bilgisayarı (WhatsApp köprüsü ve muhasebe programıyla birlikte).
 
 ## Ediz tarafı ne yapmış, burada ne farklı
 

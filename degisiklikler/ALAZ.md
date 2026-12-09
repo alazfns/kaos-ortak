@@ -2,12 +2,19 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-10 00:50 · [Alaz] canlı: panelden "Bu bilgisayara kur" yayında (panel `cf2061ab`, paket 2026.12.10)
+- Dosyalar: `kurulum/README.md` (denenen / denenmeyen güncellendi); canlıda `kaos-panel`
+- Ne: `python kurulum/paketle.py --panele` ile `43a0fa2` kodundan paket üretildi ve panel elle yayınlandı (sürüm `cf2061ab-2ab2-4600-8c27-ac0e883e5666`). Canlı panelde artık ofis açınca ve Cihaz bölümünde "Bu bilgisayara kur" var; inen dosya paketi canlı panelden indirip kurar. Eski paket adresi (`/indir/DENK-KAOS-Kurulum-2026.12.09.zip`) artık 404; Ediz'e WhatsApp'tan giden eski bağlantı çalışmaz, kurulum panelden yapılır.
+- Neden: Alaz'ın istediği akışın sahada denenebilmesi için canlıda olması gerek.
+- Doğrulama: temiz Windows Server 2022 ve 2025 (`43a0fa2`): `--gercek` 30/30, `--gercek --pencereli` 31/31. Canlı yoklama: `/indir/paket.json` commit `43a0fa2`; zip 200, SHA-256 `D9DE370EDDFAEA7C6968EE9047E719ABB35641440167187F42E6761B1FBB113D` (indirilenle aynı); `/kur/<örnek kod>` 200, `X-KAOS-Kurulum: paket`, `DENK-KAOS-Kurulum.cmd`; `durum.js` yeni pencereyi içeriyor. Denenmedi: canlı panelden gerçek tarayıcıyla indirip çift tıklayarak kurulum (SmartScreen dahil), gerçek UAC onayı, panelin kurulum sonunda tarayıcıda göründüğü.
+- Durum: karşı tarafın bakması gerek (ilk gerçek deneme Alaz'da: "Ediz 2" ofisi)
+
 ## 2026-12-10 00:25 · [Alaz] kurulum: başlatıcı tarayıcıyı beklemez, deneme dönemi kararı raporda ve devir belgesinde
 - Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts`, `kurulum/paket/kurulum.ps1`, `.github/workflows/kurulum-denemesi.yml`, `mimari/EDIZE-KURULUM-2026-12-09.md`, `mimari/ekran-2026-12-09/34-bu-bilgisayara-kur.jpg`
 - Ne: Temiz Windows'taki pencereli deneme gerçek bir hata yakaladı: kurulum bitince paneli açıyor, bilgisayarda tarayıcı kapalıysa başlatıcı (`Start-Process -Wait` bütün alt süreçleri beklediği için) tarayıcı kapanana kadar bitmiyor, geçici paket klasörü kalıyordu. Başlatıcı artık yalnız kurulumun kendisini bekliyor. Pencereli deneme iş akışında zorunlu adım oldu. Alaz'ın deneme dönemi kararı (makineler bizim, Windows izinleri kurulumu durdurmaz, sıkılaştırma sonra) kurulum raporunun izin bölümüne ve Ediz'e devir belgesinin "beklenenler" başına yazıldı; devir belgesine yeni pencerenin ekran görüntüsü eklendi.
 - Neden: Sahada tarayıcı çoğu zaman kapalıdır; başlatıcı asılı kalmamalı. Karar, kurulumu okuyan ve çalıştıran herkesçe görülmeli.
 - Doğrulama: önceki gönderimde (`5c1013b`) temiz Windows Server 2022 ve 2025: panelden inen başlatıcıyla kurulum 30/30; pencereli adım 6/8 (yukarıdaki hata). Düzeltmeden sonra yerelde `uctan_uca.py --pencereli` 26/26, penceresiz 25/25, `tsc` temiz. Yerel panelde "Ofisi kur" penceresi gözle görüldü (ekran 34). Düzeltmenin temiz Windows sonucu ve canlıya alma bir sonraki kayıtta.
-- Durum: açık / devam ediyor
+- Durum: bitti
 
 ## 2026-12-09 23:58 · [Alaz] kurulum panelden başlar: "Bu bilgisayara kur" (paket taşınmaz, kod yazılmaz, sonunda panel açılır)
 - Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/durum.js`, `merkez/panel/public/ofis.js`, `merkez/panel/test/e2e.mjs`, `kurulum/paket/kurulum.ps1`, `kurulum/paket/OKU-BENI.txt`, `kurulum/deneme/uctan_uca.py`, `kurulum/README.md`, `.github/workflows/kurulum-denemesi.yml`, `mimari/EDIZE-KURULUM-2026-12-09.md`
