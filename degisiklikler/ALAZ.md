@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 22:10 · [Alaz] panel: Denetim sekmesi canlıya alındı
+- Dosyalar: yok (yayın; kod bir önceki kayıtta)
+- Ne: Alaz'ın onayıyla ("okey yap bakalım") kaos-panel yeni bilgisayardan yayınlandı (sürüm bdd8cb98). Sırlar Cloudflare'de olduğu gibi kaldı (sırlar dosyası verilmedi); `--var` ile PANEL_URL, GATE_URL, MODEL_URL önceki canlı değerlerle verildi. kaos-gate ve kaos-model değişmedi, yayınlanmadı.
+- Neden: Denetçinin kaydı her ofisin panelinde görünsün.
+- Doğrulama: canlıda `/` 200 (HSTS, CSP'de kapının wss kökeni), `/api/ben` → kurulu true giriş false, girişsiz `/api/ofisler` 401, `/api/ofisler/<id>/denetim` 401 (uç tanınıyor; tanımsız uç 404), canlı `ofis.js` Denetim sekmesini, `app.js` denetim yolunu içeriyor. Girişli ekran ve imzalı `merkez.py denetim` canlıda denenmedi (panel sırrı bu bilgisayarda yok, parola girilmedi).
+- Durum: açık. Ofis servislerinde denetçi yok: ofislere yeni sürüm kurulana kadar sekme boş görünür.
+
 ## 2026-12-09 21:30 · [Alaz] denetçi: emir gerçekten bitti mi, kaydı ve panelde Denetim sekmesi
 - Dosyalar: `cekirdek/kaos_cekirdek/denetci.py` (yeni), `cekirdek/kaos_cekirdek/depo.py` (şema 7: `audits`, `audit_log`), `cekirdek/tests/test_denetci.py` (yeni), `ofis/kaos_ofis/servis.py`, `ofis/kaos_ofis/olaylar.py`, `ofis/kaos_ofis/__main__.py`, `ofis/tests/test_servis.py`, `ofis/README.md`, `merkez/panel/src/ofis.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/ofis.js`, `merkez/panel/public/app.js`, `merkez/panel/public/app.css`, `merkez/panel/test/e2e.mjs`, `merkez/panel/README.md`, `mimari/MERKEZ-PROTOKOLU.md`, `araclar/merkez.py`
 - Ne: Alaz'ın isteği: "ana amaç emirin bitip bitmediğini denetlemek, veriler saklansın, her ofisin paneline denetim kaydı yeri". Denetçi iş deposunu döngüden bağımsız ve salt okuyarak yeniden inceler: tamam kalemin kanıtı, yazmanın programdan geri okunması, belirsiz/yarım yazma, cevapsız soru, açık kalem, sonuç mesajının yetkiliye gerçekten gitmesi. Hüküm: bitti / şüpheli / eksik / takıldı / gecikiyor (açık ve 24 saati aşmış) / iptal. Servis dakikada bir tur atar; hüküm her değiştiğinde `audit_log`'a silinmeyen bir satır yazılır. Panele `denetim` olayı gider (yalnız hüküm, iddia, sabit bulgu kodu ve sayı; hangi kalem olduğu ofiste kalır). Panelde ofis sayfasına "Denetim" sekmesi: hüküm sayıları, işlerin son hükmü (göreve tıklayınca Çalışma'da açılır), denetim kaydı (sayfalı). Ofiste `python -m kaos_ofis denetim [--simdi] [--json]`, merkezde `python araclar/merkez.py denetim <ofis> [--sonuc supheli]`.
