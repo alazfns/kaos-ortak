@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-10 01:50 · [Alaz] panelde asıl yol yeniden tek tık: kurulum bağlantısı; komut yedek
+- Dosyalar: `merkez/panel/public/durum.js`, `merkez/panel/public/ofis.js`, `kurulum/README.md`; canlıda `kaos-panel`
+- Ne: Alaz komut yolunu (kopyala, Windows + R, yapıştır) kabul etmedi: kurulum tek tık olmalı. "Ofisi kur" penceresinde asıl yol artık kurulum bağlantısı ("Kurulum bağlantısını kopyala" ve "Bu bilgisayara kur"): bağlantıya tıklanır, inen dosya açılır, gerisi kendiliğinden ve onaysız. Komut "Windows dosyayı engellerse" başlığı altında yedek olarak durur. Sunucu tarafı değişmedi (`/kur/<KOD>` dosya, `/kur/<KOD>/ps` komut). Prova için canlı panelde "Alaz PC deneme 2" ofisi açıldı; bağlantı ve komut Alaz'ın kendi WhatsApp sohbetine gönderildi.
+- Neden: Sahada kurulumu merkezden giden kişi yapıyor; tek tıkla bitmesi isteniyor.
+- Doğrulama: yalnız sözdizimi (`node --check`) ve canlı yayın sonrası yoklama; pencere gözle denenmedi. Dosya yolu bu sürümde gerçek masaüstünde yalnız Akıllı Uygulama Denetimi açık bilgisayarda denendi ve engellendi; denetimin kapalı olduğu bilgisayarda tarayıcıdan indirip açma (SmartScreen adımı dahil) henüz denenmedi, ilk deneme Alaz'ın ikinci bilgisayarında. Akıllı Uygulama Denetimi açık bilgisayarda gerçek tek tık için imzalı kurulum dosyası gerekir; yok.
+- Durum: açık / devam ediyor
+
 ## 2026-12-10 01:30 · [Alaz] kurulum yönetici onayı sormadan kurar; gerçek bilgisayarda onaysız geçti, canlıda (panel `af00324f`, paket `f794ebe`)
 - Dosyalar: `kurulum/paket/kurulum.ps1`, `kurulum/paket/kaldir.ps1`, `kurulum/paket/OKU-BENI.txt`, `kurulum/README.md`; canlıda `kaos-panel` (sürüm `af00324f-7d3b-4c3b-9180-36712915ca0d`)
 - Ne: Alaz'ın talimatı: kurulum izin sormasın, kendi başına geçsin. Windows izinleri adımı artık önce onaysız yolu dener: klasöre kullanıcı yazabiliyorsa, güvenlik duvarında dışarı bağlantı açıksa ve uyku ayarı kullanıcı yetkisiyle değişiyorsa yönetici onay penceresi hiç açılmaz. Biri tutmazsa eski yol (tek onay) devreye girer ve verilen izin bir kez verildikten sonra yeniden sorulmaz (`izinler.json`, `-IzinleriYenile`). `KALDIR.cmd` de geri alınacak güvenlik duvarı kuralı yoksa onay sormaz. Windows'un güvenlik ayarlarına (UAC, Akıllı Uygulama Denetimi) dokunulmadı; yalnız gerekmeyen onay kaldırıldı.

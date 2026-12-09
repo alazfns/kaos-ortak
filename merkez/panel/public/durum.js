@@ -85,41 +85,41 @@ export function paketSurumu() {
   return satir;
 }
 
-/** Panelden kopyalanıp Windows'un "Çalıştır" kutusuna yapıştırılan tek satırlık kurulum komutu (dosya indirmez). */
+/** Dosyanın engellendiği bilgisayarlar için yedek: Windows'un "Çalıştır" kutusuna yapıştırılan tek satırlık komut (dosya indirmez). */
 export function kurulumKomutu(esleme) {
   return `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol='Tls12'; iex (irm '${esleme.indir}/ps')"`;
 }
 
 /**
- * Eşleştirme penceresi. Asıl yol: panel kurulum yapılacak bilgisayarda açılır, kurulum komutu kopyalanır, Windows + R ile çalıştırılır.
- * Komut kodu taşır ve paketi panelden indirir: kod elle yazılmaz, paket elden ya da bellekle taşınmaz, diske dosya inmez
- * (tarayıcı uyarısı, SmartScreen ve Windows 11 Akıllı Uygulama Denetimi devreye girmez).
+ * Eşleştirme penceresi. Asıl yol tek tıktır: kurulum bağlantısı (ya da bu bilgisayarda düğme) küçük kurulum dosyasını indirir,
+ * dosya açılınca paketi panelden indirir, kodu kendisi girer, onay sormadan kurar ve paneli açar.
+ * Yedek yol: Windows dosyayı engellerse (Windows 11 Akıllı Uygulama Denetimi) aynı kurulumu yapan komut.
  */
 export function eslemeGoster(esleme, ofisAd, {sonra} = {}) {
   const komut = kurulumKomutu(esleme);
-  const komutDugme = h('button', {type: 'button', class: 'dugme birincil', on: {click: e => kopyala(komut, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Kurulum komutunu kopyala'}));
+  const indirDugme = h('a', {class: 'dugme birincil', href: esleme.indir, download: 'DENK-KAOS-Kurulum.cmd'}, ik('asagi'), h('span', {class: 'etiket', text: 'Bu bilgisayara kur'}));
+  const baglantiDugme = h('button', {type: 'button', class: 'dugme birincil', on: {click: e => kopyala(esleme.indir, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Kurulum bağlantısını kopyala'}));
+  const komutDugme = h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(komut, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Kurulum komutunu kopyala'}));
   const komutKutusu = h('pre', {class: 'komut-satiri', tabindex: '0', 'aria-label': 'Kurulum komutu'}, h('code', {text: komut}));
-  const indirDugme = h('a', {class: 'dugme ikincil', href: esleme.indir, download: 'DENK-KAOS-Kurulum.cmd'}, ik('asagi'), h('span', {class: 'etiket', text: 'Kurulum dosyasını indir'}));
   const govde = h('div', {class: 'esleme'},
-    h('p', {class: 'soluk', text: `${ofisAd} için kurulum hazır. Bu paneli kurulum yapılacak bilgisayarda açtıysanız üç adım kaldı.`}),
-    h('div', {class: 'pencere-dugmeler'}, komutDugme),
+    h('p', {class: 'soluk', text: `${ofisAd} için kurulum hazır. Kurulum tek tıktır: bağlantıya tıklanır, inen dosya açılır, gerisi kendiliğinden olur.`}),
+    h('div', {class: 'pencere-dugmeler'}, baglantiDugme, indirDugme),
+    h('pre', {class: 'komut-satiri', tabindex: '0', 'aria-label': 'Kurulum bağlantısı'}, h('code', {text: esleme.indir})),
     paketSurumu(),
     h('ol', {class: 'bilgi-listesi'},
-      h('li', {text: '"Kurulum komutunu kopyala" deyin.'}),
-      h('li', {text: 'Klavyede Windows tuşu + R\'ye basın. Açılan "Çalıştır" kutusuna Ctrl + V ile yapıştırıp Enter\'a basın.'}),
-      h('li', {text: 'Kurulum penceresi açılır ve kendiliğinden başlar: kod yazmak, paket taşımak gerekmez. Windows yönetici onayı isterse "Evet" deyin.'}),
-      h('li', {text: 'Yaklaşık bir dakikada biter; panel bu ofisin sayfasında açılır, ofis "Çevrimiçi" görünür.'})),
-    h('p', {class: 'soluk kucuk', text: 'Bu yolda bilgisayara dosya indirilmez; tarayıcının "zararlı olabilir" uyarısı ve Windows\'un indirilen dosya engelleri (SmartScreen, Akıllı Uygulama Denetimi) çıkmaz.'}),
-    komutKutusu,
-    h('h3', {class: 'kucuk-baslik', text: 'Kurulum başka bir bilgisayarda yapılacaksa'}),
-    h('p', {class: 'soluk kucuk', text: 'En sağlamı o bilgisayarda bu panele girip aynı düğmeye basmaktır. Giremiyorsanız kopyaladığınız komutu o bilgisayara gönderin (WhatsApp yeterli) ve orada Windows + R ile çalıştırın.'}),
+      h('li', {text: 'Kurulum başka bilgisayarda yapılacaksa "Kurulum bağlantısını kopyala" deyip bağlantıyı oraya gönderin (WhatsApp yeterli) ve orada tıklayın. Bu bilgisayara kurulacaksa "Bu bilgisayara kur" deyin.'}),
+      h('li', {text: 'DENK-KAOS-Kurulum dosyası iner; açın. Windows "bilgisayarınızı korudu" derse "Ek bilgi → Yine de çalıştır".'}),
+      h('li', {text: 'Kurulum kendiliğinden başlar ve yaklaşık yarım dakikada biter: kod yazmak, paket taşımak, onay vermek gerekmez. Bitince panel bu ofisin sayfasında açılır.'})),
     h('ul', {class: 'bilgi-listesi'},
-      h('li', {text: 'Komut bu ofise özeldir, bir kez kullanılır, 30 gün geçerlidir. Yeni kod üretilirse eskisi geçersiz olur.'}),
-      h('li', {text: 'Bu pencere kapanınca komut bir daha gösterilmez; gerekirse Cihaz bölümünden yenisi üretilir.'})),
+      h('li', {text: 'Bağlantı bu ofise özeldir, bir kez kullanılır, 30 gün geçerlidir. Yeni kod üretilirse eskisi geçersiz olur.'}),
+      h('li', {text: 'Bu pencere kapanınca bağlantı bir daha gösterilmez; gerekirse Cihaz bölümünden yenisi üretilir.'})),
     h('details', {class: 'esleme-elle'},
-      h('summary', {text: 'Diğer yollar (dosya olarak indir, elle kurulum)'}),
-      h('p', {class: 'soluk kucuk', text: 'Dosya olarak: aynı kurulumu yapan DENK-KAOS-Kurulum dosyası. Windows 11\'de Akıllı Uygulama Denetimi açıksa bu dosya onay sorulmadan engellenir; o bilgisayarlarda yukarıdaki komutu kullanın.'}),
-      h('div', {class: 'pencere-dugmeler'}, indirDugme),
+      h('summary', {text: 'Windows dosyayı engellerse (komutla kurulum)'}),
+      h('p', {class: 'soluk kucuk', text: 'Windows 11\'de Akıllı Uygulama Denetimi açıksa inen dosya "Bir Uygulama Denetimi ilkesi bu dosyayı engelledi" diye açılmaz ve "yine de çalıştır" seçeneği çıkmaz. O bilgisayarda aynı kurulumu şu komut yapar: komutu kopyalayın, Windows tuşu + R\'ye basın, Ctrl + V ile yapıştırıp Enter\'a basın.'}),
+      h('div', {class: 'pencere-dugmeler'}, komutDugme),
+      komutKutusu),
+    h('details', {class: 'esleme-elle'},
+      h('summary', {text: 'Elle kurulum (paket ve kod ayrı)'}),
       h('div', {class: 'esleme-kod-satiri'},
         h('div', {},
           h('div', {class: 'kucuk-baslik', text: 'Eşleştirme kodu'}),

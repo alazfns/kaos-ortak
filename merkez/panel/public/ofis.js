@@ -1557,7 +1557,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
     );
     const paketKart = h('section', {class: 'panel kart'},
       h('div', {class: 'panel-ust'}, h('h2', {text: 'Kurulum'})),
-      h('p', {class: 'soluk kucuk', text: 'Kurulum bu panelden başlar: paneli kurulum yapılacak bilgisayarda açın, giriş yapın ve bu ofisin Cihaz bölümünde "' + (c ? 'Yeniden eşleştir' : 'Bu bilgisayara kur') + '" deyin. Açılan pencereden kurulum komutunu kopyalayıp Windows + R ile çalıştırın: komut kurulum paketini bu panelden kendisi indirir, ofisin kodunu kendisi girer ve kurulum bitince paneli bu ofisin sayfasında açar. Paketi elden ya da bellekle taşımak, kod yazmak gerekmez.'}),
+      h('p', {class: 'soluk kucuk', text: 'Kurulum bu panelden başlar: bu ofisin Cihaz bölümünde "' + (c ? 'Yeniden eşleştir' : 'Bu bilgisayara kur') + '" deyin; kurulum bağlantısı çıkar, kurulacak bilgisayarda o bağlantıya tıklanır. Kurulum tek tıktır: açılan penceredeki bağlantı (ya da "Bu bilgisayara kur" düğmesi) küçük bir kurulum dosyası indirir; dosya açılınca kurulum paketini bu panelden kendisi indirir, ofisin kodunu kendisi girer, onay sormadan kurar ve bitince paneli bu ofisin sayfasında açar. Paketi elden ya da bellekle taşımak, kod yazmak gerekmez.'}),
       h('div', {class: 'dugme-grup'},
         h('button', {type: 'button', class: 'dugme birincil', on: {click: yeniKod}}, ik('asagi'), c ? 'Bu bilgisayara yeniden kur' : 'Bu bilgisayara kur')),
       paketSurumu());

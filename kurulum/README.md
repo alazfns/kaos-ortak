@@ -28,21 +28,24 @@ Kurulumu okuyan ya da çalıştıran herkes (insan, Claude, Codex) için geçerl
 
 ## Sahada gidişat
 
-Kurulum **panelden** başlar. Paket elden ya da bellekle taşınmaz, kod elle yazılmaz.
+Kurulum **panelden** başlar ve **tek tıktır**. Paket elden ya da bellekle taşınmaz, kod elle yazılmaz, Windows onay sormaz.
+Merkez ofisi panelde açar, çıkan kurulum bağlantısını kurulacak bilgisayara gönderir; orada bağlantıya tıklanır, inen dosya açılır.
 
-1. **Panelde ofisi tanımla** (önceden ya da sahada): Panel → "Yeni ofis" → ad ve muhasebe programı.
-2. **Kurulum yapılacak bilgisayarda paneli aç ve giriş yap.** Ofisin sayfası → Cihaz → **"Bu bilgisayara kur"** →
-   **"Kurulum komutunu kopyala"**. Komutun içinde o ofisin tek kullanımlık kodu ve panel adresi vardır.
-3. **Windows tuşu + R**, açılan "Çalıştır" kutusuna **Ctrl + V**, **Enter**. Komut kurulum betiğini panelden okuyup çalıştırır:
-   paketi panelden indirir (10,8 MB), özetini denetler, açar ve kurulum penceresini kod girilmiş olarak başlatır.
-   Windows bir kez yönetici onayı ister: "Evet". Bu yolda diske dosya inmediği için tarayıcının "zararlı olabilir" uyarısı,
-   SmartScreen ve Windows 11'in Akıllı Uygulama Denetimi devreye girmez.
+1. **Merkezde, panelde ofisi tanımla:** Panel → "Yeni ofis" → ad ve muhasebe programı. "Ofisi kur" penceresi açılır
+   (sonradan: ofisin sayfası → Cihaz → "Bu bilgisayara kur").
+2. **"Kurulum bağlantısını kopyala"** de ve bağlantıyı kurulacak bilgisayara gönder (WhatsApp yeterli). Bağlantı o ofise özeldir,
+   içinde tek kullanımlık kod vardır. Kurulum panelin açık olduğu bilgisayara yapılacaksa aynı penceredeki "Bu bilgisayara kur" yeter.
+3. **Kurulacak bilgisayarda bağlantıya tıkla, inen `DENK-KAOS-Kurulum` dosyasını aç.** Windows "bilgisayarınızı korudu" derse
+   "Ek bilgi → Yine de çalıştır". Dosya kurulum paketini panelden kendisi indirir (10,8 MB), özetini denetler, açar ve kurulumu
+   kod girilmiş olarak başlatır. Panele o bilgisayarda giriş yapmak gerekmez.
+   **Windows dosyayı hiç açmıyorsa** ("Bir Uygulama Denetimi ilkesi bu dosyayı engelledi": Windows 11 Akıllı Uygulama Denetimi açık)
+   aynı pencerede "Windows dosyayı engellerse" altındaki komut kullanılır: kopyala → Windows + R → Ctrl + V → Enter.
 4. 8 adım yaklaşık yarım dakikada biter. Kurulum bitince **panel o ofisin sayfasında açılır**; ofis "Çevrimiçi" olur.
 5. WhatsApp ve muhasebe programı bağlantısı kurulumdan ayrıdır; mevcut WhatsApp oturumuna dokunulmaz, QR sıfırlanmaz.
 
-O bilgisayarda panele girilemiyorsa kopyalanan komut oraya gönderilir (WhatsApp yeterli) ve orada Windows + R ile çalıştırılır.
-Aynı kurulumu yapan dosya (`DENK-KAOS-Kurulum.cmd`) ve elle kurulum (zip'i indir, ayıkla, `KUR`'a çift tıkla, kodu yaz) yedek yollardır;
-pencerede "Diğer yollar" altında durur. **İkisi de Akıllı Uygulama Denetimi açık Windows 11'de engellenir** (aşağıdaki tablo).
+Akıllı Uygulama Denetimi açık bilgisayarda gerçek tek tık ancak **imzalı kurulum dosyasıyla** olur (kod imzalama sertifikası gerekir;
+henüz yok). O zamana kadar o bilgisayarlarda komut yolu kullanılır. Elle kurulum (zip'i indir, ayıkla, `KUR`'a çift tıkla, kodu yaz)
+en son yedektir ve aynı engele takılır.
 
 Betiği ve dosyayı panel üretir (`merkez/panel/src/kurulum-dosyasi.ts`; komut için `/kur/<KOD>/ps`, dosya için `/kur/<KOD>`). Yayında paket yoksa aynı adres eski tek dosyalık
 kurulumu verir (Python ve programı internetten kurar). Paketi üretmek ve panele koymak (yayından önce):
