@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 03:50 · [Alaz] panel: kurulum komutu tek satır (indir, eşle, başlat)
+- Dosyalar: `merkez/panel/src/ortak.ts`, `merkez/panel/public/durum.js`, `merkez/panel/test/e2e.mjs`
+- Ne: eşleştirme penceresindeki komut artık boş bir Windows bilgisayarında PowerShell'e yapıştırılan tek satır: kodu GitHub'dan `%ProgramData%\KAOS\kod` altına indirir, açar, eşler, eşleşme başarılıysa servisi başlatır. Git gerekmez, yalnız Python 3.11+.
+- Neden: eski komut (`python -m kaos_ofis esle …`) kodun bilgisayarda olduğunu varsayıyordu; Ediz sahada "No module named kaos_ofis" ve "git yok" ile iki kez takıldı.
+- Doğrulama: panel e2e 134/134. Komut bu bilgisayarın PowerShell 5.1'inde yanlış kodla koşuldu: indirdi, açtı, eşleme reddetti (çıkış 1), servis başlamadı. Doğru kodla tam yol yayında **denenmedi**. İlk denemede yollardaki ters bölü JS dizgesinde yutuluyordu; yollar düz bölüyle yazıldı, test bunu da denetliyor.
+- Durum: bitti.
+
 ## 2026-12-09 03:42 · [Alaz] panel: eşleştirme kodu 1 saat, davet kodu 7 gün
 - Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/public/app.js`, `merkez/panel/public/durum.js`, `merkez/panel/test/e2e.mjs`, `merkez/panel/README.md`, `mimari/MERKEZ-PROTOKOLU.md`, `mimari/EDIZE-DEVIR-2026-12-09.md`
 - Ne: eşleştirme kodunun süresi 15 dakikadan 1 saate, davet kodunun süresi 24 saatten 7 güne çıktı. Panel yeniden yayınlandı.

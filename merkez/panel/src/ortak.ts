@@ -29,7 +29,14 @@ export interface Env {
 
 /** Ofis servisinin eşleştirme komutu. Tek kaynak burasıdır; arayüz sunucudan gelen metni gösterir.
  *  Bayrak adları ofis komut satırıyla aynı olmalıdır (ofis/kaos_ofis/__main__.py: `esle --panel … --kod …`). */
-export const KURULUM_KOMUTU = 'python -m kaos_ofis esle --panel {PANEL_URL} --kod {KOD}';
+// Tek satır, boş bir Windows bilgisayarında PowerShell'e yapıştırılır: kodu indirir, eşler, servisi başlatır.
+// Git gerekmez (yalnız Python 3.11+). Eşleşme başarısızsa servis başlatılmaz. Yollar / ile yazılır: PowerShell kabul eder,
+// ters bölü ise JS dizgesinde kaçış olarak yutulur.
+export const KURULUM_KOMUTU =
+  '$d="$env:ProgramData/KAOS/kod"; New-Item -ItemType Directory -Force $d | Out-Null; ' +
+  'Invoke-WebRequest https://github.com/alazfns/kaos-ortak/archive/refs/heads/main.zip -OutFile "$d/kaos.zip"; ' +
+  'Expand-Archive "$d/kaos.zip" $d -Force; cd "$d/kaos-ortak-main/ofis"; ' +
+  'python -m kaos_ofis esle --panel {PANEL_URL} --kod {KOD}; if ($LASTEXITCODE -eq 0) { python -m kaos_ofis calistir }';
 
 // RPC sınırından geçen değerler. Derin özyinelemeli tip RPC tip çıkarımını boğduğu için gevşek tutuldu.
 export type Json = unknown;

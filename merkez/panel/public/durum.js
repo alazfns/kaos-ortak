@@ -49,7 +49,7 @@ export function eslemeGoster(esleme, ofisAd, {sonra} = {}) {
   const kopyaDugme = h('button', {type: 'button', class: 'dugme birincil', on: {click: e => kopyala(esleme.komut, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Komutu kopyala'}));
   const kodDugme = h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(esleme.kod, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Yalnız kodu kopyala'}));
   const govde = h('div', {class: 'esleme'},
-    h('p', {class: 'soluk', text: `${ofisAd} için ofis bilgisayarında, KAOS ofis servisinin kurulu olduğu yerde şu komutu çalıştırın:`}),
+    h('p', {class: 'soluk', text: `${ofisAd} için ofis bilgisayarında PowerShell'i açıp bu tek satırı yapıştırın. Kodu indirir, ofisi eşler ve servisi başlatır; pencere açık kaldıkça servis çalışır. Gereken tek şey Python 3.11+.`}),
     komutKutusu,
     h('div', {class: 'esleme-kod-satiri'},
       h('div', {},

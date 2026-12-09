@@ -333,7 +333,7 @@ try {
   const ofisA = await post('/api/ofisler', {ad: 'Örnek Ofis A', program: 'luca'});
   ok('ofis A açıldı + eşleştirme kodu', ofisA.durum === 201 && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(ofisA.veri.esleme.kod));
   // Bayrak adı ofis komut satırıyla aynı olmalı (ofis/kaos_ofis/__main__.py: esle --panel … --kod …).
-  ok('kurulum komutu şablondan (--panel bayrağı)', ofisA.veri.esleme.komut === `python -m kaos_ofis esle --panel ${ORIGIN} --kod ${ofisA.veri.esleme.kod}`, ofisA.veri.esleme.komut);
+  ok('kurulum komutu tek satır: indirir, eşler, başlatır', ofisA.veri.esleme.komut.includes(`python -m kaos_ofis esle --panel ${ORIGIN} --kod ${ofisA.veri.esleme.kod}`) && ofisA.veri.esleme.komut.includes('Invoke-WebRequest') && ofisA.veri.esleme.komut.includes('kaos_ofis calistir') && ofisA.veri.esleme.komut.includes('"$d/kaos-ortak-main/ofis"') && !/[\r\n]/.test(ofisA.veri.esleme.komut), ofisA.veri.esleme.komut);
   ok('kod 1 saat geçerli', Math.abs(ofisA.veri.esleme.bitis - simdi() - 3600) < 5);
   const A = ofisA.veri.ofis.id;
   const ofisB = await post('/api/ofisler', {ad: 'Örnek Ofis B', program: 'eta'});
