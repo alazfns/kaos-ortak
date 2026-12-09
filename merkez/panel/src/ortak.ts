@@ -123,6 +123,22 @@ export function kodNormal(g: unknown): string | null {
   return /^[0-9A-HJKMNP-TV-Z]{12}$/.test(s) ? s : null;
 }
 
+/** Aktivasyon kodu: uzaktan kurulumda bağlantıdan ayrı bir yoldan söylenen 6 rakam. Deneme hakkı sınırlıdır (dizin.ts). */
+export function aktivasyonUret(): string {
+  for (;;) {
+    const [a, b, c, d] = rastgele(4);
+    const n = ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
+    if (n < 4_294_000_000) return String(n % 1_000_000).padStart(6, '0');   // eşit dağılım için üstteki artık atılır
+  }
+}
+
+/** Yazılan aktivasyon kodunu tek biçime indirir: yalnız rakamlar, tam 6 hane. */
+export function aktivasyonNormal(g: unknown): string | null {
+  if (typeof g !== 'string' && typeof g !== 'number') return null;
+  const s = String(g).replace(/[\s-]/g, '');
+  return /^\d{6}$/.test(s) ? s : null;
+}
+
 export const kodGoster = (k: string) => `${k.slice(0, 4)}-${k.slice(4, 8)}-${k.slice(8)}`;
 
 export function kurulumKomutu(panelUrl: string, kod: string): string {

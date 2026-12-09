@@ -42,6 +42,10 @@ class SahtePanel:
         self.ofis = "ofis-" + uuid.uuid4().hex[:8]
         self.nesil, self.nesil_min = 1, 1
         self.kod = "ABCD-EFGH"
+        self.aktivasyon: str | None = None      # doluysa eşleştirme bu kodu da ister (uzaktan kurulum)
+        self.aktivasyon_hakki = 5
+        self.makine: str | None = None          # eşleşen bilgisayarın izi (makine kilidi)
+        self.makine_redleri = 0
         self.saat_kaymasi = 0.0
         self.bozuk = 0                 # sıradaki kaç istek 503 dönsün
         self.komut_kuyrugu: list[dict] = []
@@ -97,7 +101,16 @@ class SahtePanel:
             j = json.loads(govde.decode("utf-8"))
             if j.get("kod") != self.kod:
                 return 404, None
+            if self.aktivasyon:
+                if not j.get("aktivasyon"):
+                    return 403, {"hata": "aktivasyon_gerekli"}
+                if j["aktivasyon"] != self.aktivasyon:
+                    self.aktivasyon_hakki -= 1
+                    if self.aktivasyon_hakki <= 0:
+                        self.kod = None
+                    return 403, {"hata": "aktivasyon", "kalan": max(0, self.aktivasyon_hakki)}
             self.kod = None                       # tek kullanımlık
+            self.makine = (j.get("cihaz") or {}).get("makine")
             self.nesil = max(self.nesil + 1, self.nesil_min)
             self.nesil_min = self.nesil
             self.cihaz = j.get("cihaz")
@@ -118,11 +131,18 @@ class SahtePanel:
         t = int(self.simdi())
         if abs(t - int(zaman_b)) > 300:
             return 401, {"hata": "zaman", "zaman": t}
-        beklenen = H(self.anahtar(int(nesil_b)), f"POST\n{yol}\n{zaman_b}\n{hashlib.sha256(govde).hexdigest()}")
+        makine_b = b.get("X-KAOS-Makine") or ""
+        beklenen = H(self.anahtar(int(nesil_b)), f"POST\n{yol}\n{zaman_b}\n{hashlib.sha256(govde).hexdigest()}" +
+                     (f"\n{makine_b}" if makine_b else ""))
         if not hmac.compare_digest(imza, beklenen) or int(nesil_b) > self.nesil:
             return 401, {"hata": "kimlik"}
         if int(nesil_b) < self.nesil_min:
             return 403, {"hata": "iptal"}
+        if self.makine and makine_b != self.makine:
+            self.makine_redleri += 1
+            return 403, {"hata": "makine"}
+        if not self.makine and makine_b:
+            self.makine = makine_b                # kilitten önce eşleşmiş ofis: ilk görülen iz kaydedilir
         j = json.loads(govde.decode("utf-8"))
         if uc == "kalp":
             self.kalpler.append(j)

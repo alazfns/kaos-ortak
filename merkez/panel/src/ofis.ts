@@ -109,7 +109,9 @@ const MUHASEBE_DURUMLARI = ['hazir', 'oturum_yok', 'bilinmiyor'];
 const ARAC_HALLERI = ['completed', 'in_progress', 'retryable_error', 'blocked', 'outcome_unknown'];
 const KAYNAKLAR = ['model', 'recete', 'yoklama'];
 
-export type CihazBilgisi = {ad: string | null; isletim: string | null; surum: string | null};
+export type CihazBilgisi = {ad: string | null; isletim: string | null; surum: string | null; makine?: string | null};
+/** Bilgisayarın izi: SHA-256, 64 onaltılık karakter (ofis/kaos_ofis/makine.py). */
+export const MAKINE_RE = /^[0-9a-f]{64}$/;
 export type EsleCevabi = {
   ofis: string; ad: string; nesil: number;
   gate: {url: string | null; anahtar: string | null};
@@ -233,7 +235,8 @@ export class OfisKayit extends DurableObject<Env> {
     const nesil = Math.max(this.al('nesil', 0) + 1, this.al('nesil_min', 1));
     this.koy('nesil', nesil);
     this.koy('nesil_min', nesil);
-    this.koy('cihaz', {...cihaz, eslesme: simdi(), nesil, iptal: null});
+    this.koy('cihaz', {...cihaz, makine: cihaz.makine ?? null, eslesme: simdi(), nesil, iptal: null});
+    this.koy('makine_red', null);
     this.koy('son_kalp', null);
     this.koy('durum', null);
     this.islemEkle('esleme');
@@ -258,7 +261,7 @@ export class OfisKayit extends DurableObject<Env> {
   }
 
   /** İmzalı cihaz isteği: zaman, imza, nesil denetimi; sonra uca göre işleme. */
-  async cihazIstegi(yontem: string, yol: string, nesilB: string, zamanB: string, imzaB: string, govde: ArrayBuffer): Promise<CihazCevabi> {
+  async cihazIstegi(yontem: string, yol: string, nesilB: string, zamanB: string, imzaB: string, govde: ArrayBuffer, makineB = ''): Promise<CihazCevabi> {
     const red = (durum: number, kod: string, ek?: JsonNesne): CihazCevabi => ({durum, govde: {hata: kod, ...ek}});
     if (!this.hazir() || !this.id) return red(401, 'kimlik');
     const nesil = Number(nesilB);
@@ -268,10 +271,25 @@ export class OfisKayit extends DurableObject<Env> {
     const t = simdi();
     if (Math.abs(t - zaman) > IMZA_PENCERE_SN) return red(401, 'zaman', {zaman: t});
     const anahtar = await hmacHex(this.env.PANEL_SECRET!, `cihaz:${this.id}:${nesil}`);
-    const beklenen = await hmacHex(anahtar, `${yontem}\n${yol}\n${zamanB}\n${await sha256hex(govde)}`);
+    // Bilgisayarın izi gönderildiyse imzaya da girer (başlık yolda değiştirilemez). Eski kurulum göndermez.
+    const makine = makineB.toLowerCase();
+    if (makine && !MAKINE_RE.test(makine)) return red(401, 'kimlik');
+    const beklenen = await hmacHex(anahtar, `${yontem}\n${yol}\n${zamanB}\n${await sha256hex(govde)}${makine ? `\n${makine}` : ''}`);
     if (!sabitEsit(imza, beklenen)) return red(401, 'kimlik');
     if (nesil > this.al('nesil', 0)) return red(401, 'kimlik');
     if (nesil < this.al('nesil_min', 1)) return red(403, 'iptal');
+    // Makine kilidi: kimlik eşleştiği bilgisayara bağlıdır. Anahtar doğru olsa da başka izle (ya da izsiz) gelen istek
+    // reddedilir ve panelde görünür. Kilitten önce eşleşmiş ofis ilk gönderdiği ize kilitlenir.
+    const c = this.al<({makine?: string | null} & JsonNesne) | null>('cihaz', null);
+    if (c?.makine) {
+      if (makine !== c.makine) {
+        const r = this.al<{ilk: number; sayi: number} | null>('makine_red', null);
+        this.koy('makine_red', {ilk: r?.ilk ?? t, son: t, sayi: (r?.sayi ?? 0) + 1, iz: makine ? makine.slice(-8) : null});
+        return red(403, 'makine');
+      }
+    } else if (c && makine) {
+      this.koy('cihaz', {...c, makine});
+    }
     let b: unknown;
     try {
       b = JSON.parse(dec.decode(govde));
@@ -605,7 +623,9 @@ export class OfisKayit extends DurableObject<Env> {
         olusturma: this.al('olusturma', 0),
         askida: this.al('askida', false),
       },
-      cihaz: this.al('cihaz', null),
+      cihaz: this.cihazGoster(),
+      // Kilitli kimlik başka bir bilgisayardan (ya da izsiz) kullanılmak istendiyse: ilk ve son zaman, kaç kez.
+      makine_red: this.al('makine_red', null),
       yazilim: this.al('yazilim', null),
       nesil: this.al('nesil', 0),
       nesil_min: this.al('nesil_min', 1),
@@ -623,6 +643,12 @@ export class OfisKayit extends DurableObject<Env> {
       islemler: this.islemListesi(),
       yonetim: {kapi: yonetimYapilandirildi(this.env, 'kapi'), model: yonetimYapilandirildi(this.env, 'model')},
     };
+  }
+
+  /** Panele giden cihaz bilgisi: bilgisayarın izi tam gösterilmez, yalnız son 8 karakteri (kilit var mı, hangi iz). */
+  private cihazGoster(): Json {
+    const c = this.al<({makine?: string | null} & JsonNesne) | null>('cihaz', null);
+    return c ? {...c, makine: c.makine ? c.makine.slice(-8) : null} : null;
   }
 
   async gorevler(durum: string | null, once: string | null, adet: number): Promise<JsonNesne | null> {

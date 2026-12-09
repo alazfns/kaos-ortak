@@ -237,7 +237,8 @@ class Servis:
                                  receteler=self.eklentiler.receteler,
                                  masaustu_hazir=(lambda: self.masaustu()[0]) if self.masaustu_araci_var else None)
         self.uretici = OlayUretici(self.ayar.db_yolu, self.sdb, bool(self.ayar.canli_ayrinti))
-        self.panel = panel or PanelIstemci(self.ayar.panel_url, self.ayar.ofis, self.ayar.nesil, self.kimlik["panel_anahtar"])
+        self.panel = panel or PanelIstemci(self.ayar.panel_url, self.ayar.ofis, self.ayar.nesil, self.kimlik["panel_anahtar"],
+                                           makine=self.kimlik.get("makine") or "")
         self.kapi = None
         if self.ayar.gate_url and self.kimlik.get("gate_anahtar"):
             try:

@@ -200,9 +200,10 @@ function cerezAl(r) {
   return m ? `kaos_oturum=${m[1]}` : '';
 }
 
-async function cihaz(kimlik, yol, govdeNesne, {zaman = simdi(), imzaBoz = false, govdeDegistir = null, ofisBasligi} = {}) {
+async function cihaz(kimlik, yol, govdeNesne, {zaman = simdi(), imzaBoz = false, govdeDegistir = null, ofisBasligi, makine = '', makineImzasiz = false} = {}) {
   const govde = JSON.stringify(govdeNesne);
-  let imza = H(kimlik.panelAnahtar, `POST\n${yol}\n${zaman}\n${sha(govde)}`);
+  // Bilgisayarın izi gönderiliyorsa imzaya da girer (ofis/kaos_ofis/panel_istemci.py ile aynı kural).
+  let imza = H(kimlik.panelAnahtar, `POST\n${yol}\n${zaman}\n${sha(govde)}${makine && !makineImzasiz ? `\n${makine}` : ''}`);
   if (imzaBoz) imza = (imza[0] === 'a' ? 'b' : 'a') + imza.slice(1);
   const r = await fetch(TABAN + yol, {
     method: 'POST',
@@ -212,6 +213,7 @@ async function cihaz(kimlik, yol, govdeNesne, {zaman = simdi(), imzaBoz = false,
       'X-KAOS-Nesil': String(kimlik.nesil),
       'X-KAOS-Zaman': String(zaman),
       'X-KAOS-Imza': imza,
+      ...(makine ? {'X-KAOS-Makine': makine} : {}),
     },
     body: govdeDegistir ?? govde,
   });
@@ -713,6 +715,70 @@ try {
   r = await post(`/api/ofisler/${A}/aski`, {askida: false});
   r = await cihaz(kA2, '/api/cihaz/kalp', {});
   ok('askıdan çıkınca "etkin"', r.veri.ofis_durumu === 'etkin');
+
+  baslik('Uzaktan kurulum: aktivasyon kodu');
+  const ofisC = await post('/api/ofisler', {ad: 'Örnek Ofis C', program: 'eta'});
+  const C = ofisC.veri.ofis.id;
+  ok('olağan kodda aktivasyon yok', ofisC.durum === 201 && ofisC.veri.esleme.aktivasyon === null);
+  const akt = await post(`/api/ofisler/${C}/esleme-kodu`, {aktivasyon: true});
+  ok('aktivasyonlu kod: 6 rakam ayrı verilir, bağlantıda yer almaz',
+    akt.durum === 200 && /^\d{6}$/.test(akt.veri.aktivasyon) && !akt.veri.indir.includes(akt.veri.aktivasyon) && !akt.veri.komut.includes(akt.veri.aktivasyon));
+  r = await post('/api/cihaz/esle', {kod: ofisC.veri.esleme.kod, cihaz: cihazBilgi});
+  ok('aktivasyonlu kod üretilince önceki bağlantı geçersiz', r.durum === 404);
+  r = await post('/api/cihaz/esle', {kod: akt.veri.kod, cihaz: cihazBilgi});
+  ok('aktivasyon kodu verilmeden eşleşmez (403 aktivasyon_gerekli)', r.durum === 403 && r.veri.hata === 'aktivasyon_gerekli');
+  const yanlis = akt.veri.aktivasyon === '000000' ? '111111' : '000000';
+  r = await post('/api/cihaz/esle', {kod: akt.veri.kod, aktivasyon: yanlis, cihaz: cihazBilgi});
+  ok('yanlış aktivasyon kodu reddedilir, kalan hak bildirilir', r.durum === 403 && r.veri.hata === 'aktivasyon' && r.veri.kalan === 4);
+  r = await istek(`/api/ofisler/${C}`);
+  ok('yanlış denemeler ofisi eşleştirmez', r.veri.cihaz === null);
+  const esleC = await post('/api/cihaz/esle', {kod: akt.veri.kod, aktivasyon: `${akt.veri.aktivasyon.slice(0, 3)} ${akt.veri.aktivasyon.slice(3)}`, cihaz: cihazBilgi});
+  ok('doğru aktivasyon koduyla eşleşir (boşluklu yazım da kabul)', esleC.durum === 200 && esleC.veri.ofis === C && esleC.veri.nesil === 1);
+  r = await post('/api/cihaz/esle', {kod: akt.veri.kod, aktivasyon: akt.veri.aktivasyon, cihaz: cihazBilgi});
+  ok('aktivasyonlu kod da tek kullanımlık', r.durum === 404);
+  const akt2 = await post(`/api/ofisler/${C}/esleme-kodu`, {aktivasyon: true});
+  const yanlis2 = akt2.veri.aktivasyon === '000000' ? '111111' : '000000';
+  let sonAkt = null;
+  for (let i = 0; i < 5; i++) sonAkt = await post('/api/cihaz/esle', {kod: akt2.veri.kod, aktivasyon: yanlis2, cihaz: cihazBilgi});
+  ok('beşinci yanlışta kalan hak 0', sonAkt.durum === 403 && sonAkt.veri.hata === 'aktivasyon' && sonAkt.veri.kalan === 0);
+  r = await post('/api/cihaz/esle', {kod: akt2.veri.kod, aktivasyon: akt2.veri.aktivasyon, cihaz: cihazBilgi});
+  ok('hak bitince kod ölür: doğru aktivasyon da kabul edilmez', r.durum === 404);
+
+  baslik('Makine kilidi');
+  const kC = kimlikAl(esleC.veri);
+  const izA = 'a'.repeat(64);
+  const izB = 'b'.repeat(64);
+  r = await cihaz(kC, '/api/cihaz/kalp', {surum: '0.1.0'});
+  ok('kilitten önce eşleşmiş ofis izsiz kabul edilir', r.durum === 200);
+  r = await istek(`/api/ofisler/${C}`);
+  ok('kilitsiz ofiste iz görünmez', r.veri.cihaz.makine === null && r.veri.makine_red === null);
+  r = await cihaz(kC, '/api/cihaz/kalp', {surum: '0.1.0'}, {makine: izA, makineImzasiz: true});
+  ok('iz başlığı imzaya girmemişse istek reddedilir', r.durum === 401);
+  r = await cihaz(kC, '/api/cihaz/kalp', {surum: '0.1.0'}, {makine: 'kisa'});
+  ok('biçimsiz iz reddedilir', r.durum === 401);
+  r = await cihaz(kC, '/api/cihaz/kalp', {surum: '0.1.0'}, {makine: izA});
+  ok('ilk görülen ize kilitlenir', r.durum === 200);
+  r = await cihaz(kC, '/api/cihaz/kalp', {surum: '0.1.0'}, {makine: izB});
+  ok('başka bilgisayarın iziyle gelen istek 403 makine', r.durum === 403 && r.veri.hata === 'makine');
+  r = await cihaz(kC, '/api/cihaz/olaylar', {olaylar: []});
+  ok('kilitli ofiste izsiz istek de reddedilir', r.durum === 403 && r.veri.hata === 'makine');
+  r = await cihaz(kC, '/api/cihaz/kalp', {surum: '0.1.0'}, {makine: izA});
+  ok('kilitli olduğu bilgisayar çalışmaya devam eder', r.durum === 200);
+  r = await istek(`/api/ofisler/${C}`);
+  ok('panel kilidi ve reddedilen kullanımı gösterir, tam izi göstermez',
+    r.veri.cihaz.makine === 'aaaaaaaa' && r.veri.makine_red?.sayi === 2 && r.veri.makine_red.iz === null && !JSON.stringify(r.veri).includes(izA));
+  const kodC3 = await post(`/api/ofisler/${C}/esleme-kodu`, {});
+  const esleC3 = await post('/api/cihaz/esle', {kod: kodC3.veri.kod, cihaz: {...cihazBilgi, makine: izB}});
+  ok('yeniden eşleştirme kilidi yeni bilgisayara taşır', esleC3.durum === 200 && esleC3.veri.nesil === 2);
+  const kC3 = kimlikAl(esleC3.veri);
+  r = await cihaz(kC3, '/api/cihaz/kalp', {surum: '0.1.0'}, {makine: izB});
+  ok('yeni bilgisayar kabul edilir', r.durum === 200);
+  r = await cihaz(kC3, '/api/cihaz/kalp', {surum: '0.1.0'}, {makine: izA});
+  ok('eski bilgisayarın izi yeni kimlikle kabul edilmez', r.durum === 403 && r.veri.hata === 'makine');
+  r = await cihaz(kC, '/api/cihaz/kalp', {surum: '0.1.0'}, {makine: izA});
+  ok('eski bilgisayarın eski kimliği iptal sayılır', r.durum === 403 && r.veri.hata === 'iptal');
+  r = await istek(`/api/ofisler/${C}`);
+  ok('yeni eşleşmede iz eşleştirmeden gelir, eski red kaydı silinip yenisi sayılır', r.veri.cihaz.makine === 'bbbbbbbb' && r.veri.makine_red?.sayi === 1);
 
   baslik('Eşleştirme deneme sınırı');
   let son = 0;

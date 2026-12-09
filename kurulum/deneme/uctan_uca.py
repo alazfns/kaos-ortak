@@ -13,6 +13,7 @@ Gerekenler: Python 3.11+, git, Node.js ve `merkez/` altında `npm ci`.
 from __future__ import annotations
 
 import argparse
+import re
 import ctypes
 import hashlib
 import hmac
@@ -261,6 +262,8 @@ def main() -> int:
             if not kalp:
                 time.sleep(3)
         ok("panel: cihaz eşleşmiş ve servisten kalp atışı gelmiş", bool(kalp) and bool((j or {}).get("cihaz")), f"HTTP {durum}")
+        ok("panel: kimlik bu bilgisayara kilitlendi (makine kilidi)", bool(re.fullmatch(r"[0-9a-f]{8}", str(((j or {}).get("cihaz") or {}).get("makine")))),
+           json.dumps((j or {}).get("cihaz")))
         ok("panel: servis tetikçi durumunu bildiriyor", ((j or {}).get("durum") or {}).get("tetikci") == "acik", json.dumps((j or {}).get("durum")))
         g = ps(f"$g = Get-ScheduledTask -TaskName '{gorev}' -ErrorAction SilentlyContinue; if ($g) {{ $g.State.ToString() + '|' + "
                "$g.Principal.RunLevel + '|' + $g.Settings.ExecutionTimeLimit + '|' + $g.Settings.StopIfGoingOnBatteries + '|' + $g.Actions[0].Execute }")
@@ -288,6 +291,66 @@ def main() -> int:
         yazilan = kod.lower().replace("0", "o").replace("1", "l")
         cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", yazilan, *ek)
         ok("kullanılmış kodla çalıştırma: kurulumu bozmaz, uyarır", cikis == 0 and "kod kabul edilmedi" in cikti, cikti.replace(kod, "****"))
+
+        baslik("Uzaktan kurulum: aktivasyon kodlu bağlantı")
+        durum, j = imzali(sirlar["PANEL_SECRET"], "POST", f"/api/ofisler/{ofis}/esleme-kodu", {"aktivasyon": True})
+        kod2, akt = (j or {}).get("kod") or "", (j or {}).get("aktivasyon") or ""
+        gizle = lambda m: m.replace(kod, "****").replace(kod2 or "~", "****").replace(akt or "~", "******")  # noqa: E731
+        if ok("panel aktivasyon kodlu bağlantı üretti (kod bağlantıda yok)", durum == 200 and len(kod2) == 14 and len(akt) == 6 and akt.isdigit()
+              and akt not in str((j or {}).get("indir")), f"HTTP {durum}"):
+            cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", kod2, *ek)
+            ok("aktivasyon kodu verilmeden kurulum bağlanmaz", cikis != 0 and "aktivasyon kodu istiyor" in cikti, gizle(cikti))
+            yanlis = "111111" if akt == "000000" else "000000"
+            cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", kod2, "-Aktivasyon", yanlis, *ek)
+            ok("yanlış aktivasyon koduyla kurulum bağlanmaz", cikis != 0 and "Aktivasyon kodu yanlış" in cikti, gizle(cikti))
+            durum, j = imzali(sirlar["PANEL_SECRET"], "GET", f"/api/ofisler/{ofis}")
+            ok("panel: yanlış denemeler kimliği değiştirmedi (nesil 1)", (j or {}).get("nesil") == 1, f"HTTP {durum}")
+            cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", kod2, "-Aktivasyon", akt, *ek)
+            ok("doğru aktivasyon koduyla kurulum bağlanır, çıkış 0", cikis == 0 and "bağlandı" in cikti, gizle(cikti))
+            ok("aktivasyon kodu çıktıya ve günlüğe yazılmadı", akt not in cikti and not any(
+                re.search(r"(?<![0-9A-Fa-f])" + akt + r"(?![0-9A-Fa-f])", m) for m in (
+                    open(os.path.join(kok, "kurulum", d), encoding="utf-8", errors="replace").read()
+                    for d in os.listdir(os.path.join(kok, "kurulum")) if d.endswith((".log", ".html")))))
+            son, kalp = time.time() + 60, None
+            while time.time() < son and not kalp:
+                durum, j = imzali(sirlar["PANEL_SECRET"], "GET", f"/api/ofisler/{ofis}")
+                kalp = (j or {}).get("son_kalp")
+                if not kalp:
+                    time.sleep(3)
+            ok("panel: yeni kimlikle (nesil 2) kalp atışı geldi, kilit yerinde", bool(kalp) and (j or {}).get("nesil") == 2
+               and bool(((j or {}).get("cihaz") or {}).get("makine")), f"HTTP {durum}")
+
+            baslik("Makine kilidi: aynı anahtar başka bilgisayardan")
+            # Anahtar bu bilgisayardan çıkarılıp başka yerde kullanılıyormuş gibi: imza doğru, bilgisayarın izi yok / farklı.
+            anahtar = hmac.new(sirlar["PANEL_SECRET"].encode(), f"cihaz:{ofis}:2".encode(), hashlib.sha256).hexdigest()
+
+            def cihaz_istegi(iz: str) -> tuple[int, str]:
+                govde, zaman = b'{"surum":"0.1.0"}', str(int(time.time()))
+                imzalanan = "POST\n/api/cihaz/kalp\n" + zaman + "\n" + hashlib.sha256(govde).hexdigest() + (("\n" + iz) if iz else "")
+                basliklar = {"Content-Type": "application/json", "User-Agent": "kaos-ofis", "X-KAOS-Ofis": ofis, "X-KAOS-Nesil": "2",
+                             "X-KAOS-Zaman": zaman, "X-KAOS-Imza": hmac.new(anahtar.encode(), imzalanan.encode(), hashlib.sha256).hexdigest()}
+                if iz:
+                    basliklar["X-KAOS-Makine"] = iz
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(PANEL + "/api/cihaz/kalp", data=govde, method="POST", headers=basliklar),
+                                                timeout=20) as r:
+                        return r.status, r.read().decode("utf-8", "replace")
+                except urllib.error.HTTPError as h:
+                    return h.code, h.read().decode("utf-8", "replace")
+
+            http, metin = cihaz_istegi("")
+            ok("doğru anahtar, bilgisayar izi yok: panel reddeder (403 makine)", http == 403 and '"makine"' in metin, f"HTTP {http} {metin[:120]}")
+            http, metin = cihaz_istegi("c" * 64)
+            ok("doğru anahtar, başka bilgisayarın izi: panel reddeder (403 makine)", http == 403 and '"makine"' in metin, f"HTTP {http} {metin[:120]}")
+            durum, j = imzali(sirlar["PANEL_SECRET"], "GET", f"/api/ofisler/{ofis}")
+            ok("panel reddedilen kullanımı gösterir (2 istek)", ((j or {}).get("makine_red") or {}).get("sayi") == 2, json.dumps((j or {}).get("makine_red")))
+            r = subprocess.run([py, "-X", "utf8", "-m", "kaos_ofis", "tani", "--json"], capture_output=True, text=True, encoding="utf-8", env=ortam)
+            try:
+                tani2 = {x["ad"]: (x["hal"], x["aciklama"]) for x in json.loads(r.stdout)}
+            except ValueError:
+                tani2 = {}
+            ok("asıl bilgisayarda servis çalışıyor, tanı kimliği 'bu bilgisayara kilitli' gösteriyor",
+               tani2.get("servis", ("",))[0] == "iyi" and "bu bilgisayara kilitli" in tani2.get("esleme", ("", ""))[1], json.dumps(tani2, ensure_ascii=False)[:500])
 
         baslik("Kaldırma (KALDIR.cmd, veri dahil)")
         cikis, cikti = calistir(os.path.join(kok, "kurulum", "KALDIR.cmd"), "-Sessiz", "-VeriyiDeSil",

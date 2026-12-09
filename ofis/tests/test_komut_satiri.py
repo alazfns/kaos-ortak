@@ -12,6 +12,7 @@ import os
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from yardimci import SahteKapi, SahtePanel, Senaryo, bekle, ofis_kur
 
@@ -19,8 +20,10 @@ from kaos_cekirdek import depo as D
 
 from kaos_ofis import __main__ as komut
 from kaos_ofis import eklenti
+from kaos_ofis import makine
 from kaos_ofis import servis as S
 from kaos_ofis.ayarlar import OfisAyari, guvenli_adres
+from kaos_ofis.sifre import KimlikHatasi
 
 EKLENTI_DIZINI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "eklentiler")
 
@@ -286,6 +289,99 @@ class Ayarlar(unittest.TestCase):
         a.yaz()
         with open(os.path.join(d, "ofis.json"), encoding="utf-8") as f:
             self.assertIs(json.load(f)["yalniz_izle"], True, "yazılırken bayrak korunur")
+
+
+class AktivasyonVeMakineKilidi(Taban):
+    """Uzaktan kurulumun aktivasyon kodu ve kimliğin eşleştiği bilgisayara kilitlenmesi."""
+
+    def setUp(self):
+        super().setUp()
+        self.kaynak = ["test:bilgisayar-A"]
+        yama = mock.patch.object(makine, "_kaynaklar", lambda: list(self.kaynak))
+        yama.start()
+        self.addCleanup(yama.stop)
+
+    def test_aktivasyon_kodu_isteyen_kurulum_kodsuz_ve_yanlis_kodla_eslesmez(self):
+        d = self.bos_dizin()
+        self.panel.aktivasyon = "482913"
+        kod, _, hata = kos("esle", "--panel", self.panel.url, "--kod", "ABCD-EFGH", "--dizin", d)
+        self.assertEqual(kod, 3, "aktivasyon kodu gerekli: kurulum penceresi bu çıkış koduyla sorar")
+        self.assertIn("aktivasyon kodu istiyor", hata)
+        self.assertFalse(OfisAyari.oku(d).eslesti())
+        kod, _, hata = kos("esle", "--panel", self.panel.url, "--kod", "ABCD-EFGH", "--aktivasyon", "111111", "--dizin", d)
+        self.assertEqual(kod, 4)
+        self.assertIn("yanlış", hata)
+        self.assertIn("kalan deneme: 4", hata)
+        self.assertFalse(OfisAyari.oku(d).eslesti())
+        self.assertNotIn("482913", hata)
+        kod, _, hata = kos("esle", "--panel", self.panel.url, "--kod", "ABCD-EFGH", "--aktivasyon", " 482913 ", "--dizin", d)
+        self.assertEqual(kod, 0, hata)
+        self.assertTrue(OfisAyari.oku(d).eslesti())
+
+    def test_aktivasyon_deneme_hakki_bitince_kod_olur(self):
+        d = self.bos_dizin()
+        self.panel.aktivasyon, self.panel.aktivasyon_hakki = "482913", 2
+        for _ in range(2):
+            kod, _, hata = kos("esle", "--panel", self.panel.url, "--kod", "ABCD-EFGH", "--aktivasyon", "000000", "--dizin", d)
+            self.assertEqual(kod, 4)
+        self.assertIn("deneme hakkı bitti", hata)
+        kod, _, _ = kos("esle", "--panel", self.panel.url, "--kod", "ABCD-EFGH", "--aktivasyon", "482913", "--dizin", d)
+        self.assertEqual(kod, 1, "hak bitince doğru kod da kabul edilmez; merkez yeni bağlantı üretir")
+
+    def test_esleme_bilgisayarin_izini_panele_ve_kimlige_yazar_ham_kaynak_gitmez(self):
+        d = self.bos_dizin()
+        kod, cikti, hata = kos("esle", "--panel", self.panel.url, "--kod", "ABCD-EFGH", "--dizin", d)
+        self.assertEqual(kod, 0, hata)
+        iz = makine.parmak()
+        self.assertTrue(makine.gecerli(iz))
+        self.assertEqual(self.panel.cihaz["makine"], iz)
+        self.assertEqual(self.panel.makine, iz)
+        self.assertEqual(OfisAyari.oku(d).kimlik()["makine"], iz)
+        self.assertIn("bu bilgisayara kilitlendi", cikti)
+        self.assertNotIn("bilgisayar-A", json.dumps(self.panel.cihaz), "panele yalnız özet gider")
+        with open(OfisAyari.oku(d).ayar_yolu, encoding="utf-8") as f:
+            self.assertNotIn(iz, f.read(), "iz ayar dosyasına değil korumalı kimliğe yazılır")
+
+    def test_baska_bilgisayara_tasinan_kimlik_acilmaz_servis_baslamaz(self):
+        d = self.bos_dizin()
+        self.assertEqual(kos("esle", "--panel", self.panel.url, "--kod", "ABCD-EFGH", "--dizin", d)[0], 0)
+        self.assertEqual(self.servis(d).panel.makine, makine.parmak())
+        self.kaynak = ["test:bilgisayar-B"]              # aynı dosyalar, başka bilgisayar
+        with self.assertRaises(KimlikHatasi) as h:
+            OfisAyari.oku(d).kimlik()
+        self.assertIn("başka bir bilgisayarda eşleştirilmiş", str(h.exception))
+        with self.assertRaises(S.ServisHatasi):
+            S.Servis(d, log=lambda _m: None, model=Senaryo().katman(), kapi_sinifi=SahteKapi)
+        kod, _, hata = kos("tani", "--dizin", d, "--json")
+        self.assertIn("başka bir bilgisayarda", hata)
+
+    def test_panel_baska_izle_gelen_istegi_reddeder_ofis_kalici_durur(self):
+        d = self.bos_dizin()
+        self.assertEqual(kos("esle", "--panel", self.panel.url, "--kod", "ABCD-EFGH", "--dizin", d)[0], 0)
+        s = self.servis(d)
+        self.assertTrue(s.panel_adimi(), "eşleşen bilgisayardan gelen istek kabul edilir")
+        # Anahtar bu bilgisayardan çıkarılıp başka yerde kullanılıyor: iz farklı (ya da hiç yok) gider.
+        s.panel.makine = "f" * 64
+        s._kalp_iste.set()
+        self.assertFalse(s.panel_adimi())
+        self.assertEqual(s.panel_durumu["hata"], S.IPTAL)
+        self.assertEqual(self.panel.makine_redleri, 1)
+        self.assertTrue(s.cekirdek.depo.ofis_durdu(), "kilitli kimliği başka bilgisayar kullanamaz")
+        s.panel.makine = ""
+        s._kalp_iste.set()
+        self.assertFalse(s.panel_adimi(), "kilitli ofiste izsiz istek de reddedilir")
+        self.assertEqual(self.panel.makine_redleri, 2)
+
+    def test_kilitten_once_kurulmus_ofis_ilk_calismada_bu_bilgisayara_kilitlenir(self):
+        d = ofis_kur(self.panel)                         # kimlikte iz yok (eski kurulum)
+        self.assertIsNone(self.panel.makine)
+        s = self.servis(d)
+        iz = makine.parmak()
+        self.assertEqual(s.panel.makine, iz)
+        self.assertEqual(OfisAyari.oku(d).kimlik()["makine"], iz, "iz kimliğe işlendi")
+        s._kalp_iste.set()
+        self.assertTrue(s.panel_adimi())
+        self.assertEqual(self.panel.makine, iz, "panel ilk gördüğü izi kaydeder")
 
 
 if __name__ == "__main__":

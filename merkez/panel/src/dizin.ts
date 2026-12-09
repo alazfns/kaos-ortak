@@ -6,6 +6,8 @@ import {
   type Env,
   type Json,
   type JsonNesne,
+  aktivasyonNormal,
+  aktivasyonUret,
   b64url,
   hmacHex,
   kodGoster,
@@ -25,7 +27,8 @@ const SEMA = `
 CREATE TABLE IF NOT EXISTS sahipler (id TEXT PRIMARY KEY, kullanici TEXT UNIQUE NOT NULL, parola TEXT NOT NULL, olusturma INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS oturumlar (ozet TEXT PRIMARY KEY, sahip TEXT NOT NULL, olusturma INTEGER NOT NULL, son INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS ofisler (sira INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, ad TEXT NOT NULL, program TEXT NOT NULL, olusturma INTEGER NOT NULL, ozet TEXT);
-CREATE TABLE IF NOT EXISTS esleme (ozet TEXT PRIMARY KEY, ofis TEXT NOT NULL, bitis INTEGER NOT NULL, kullanildi INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS esleme (ozet TEXT PRIMARY KEY, ofis TEXT NOT NULL, bitis INTEGER NOT NULL, kullanildi INTEGER NOT NULL DEFAULT 0,
+  aktivasyon TEXT, hatali INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS esleme_ofis ON esleme(ofis);
 CREATE TABLE IF NOT EXISTS davetler (ozet TEXT PRIMARY KEY, acan TEXT NOT NULL, bitis INTEGER NOT NULL, kullanildi INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS denemeler (anahtar TEXT NOT NULL, zaman INTEGER NOT NULL);
@@ -43,7 +46,9 @@ const YONETICI = 'yonetici';
 export const ESLEME_SURE_SN = 30 * 24 * 3600;   // 30 gün: uzak ofise gönderilen kurulum bağlantısı geç açılsa da çalışsın (Alaz, 9 Ara). Kod yine tek kullanımlık.
 export const PROGRAMLAR = ['luca', 'eta'] as const;
 
-export type Sonuc = {durum: number; hata?: string; bekle?: number; veri?: JsonNesne};
+export type Sonuc = {durum: number; hata?: string; bekle?: number; veri?: JsonNesne; ek?: JsonNesne};
+/** Aktivasyon kodu kaç yanlış denemeden sonra geçersiz olur (kurulum kodu da onunla birlikte ölür). */
+export const AKTIVASYON_HAKKI = 5;
 
 /** Yönetici oturumu. `ofis` eski sütundur, kullanılmaz. */
 type Oturum = {sahip: string; kullanici: string; ofis: string | null};
@@ -60,6 +65,10 @@ export class Dizin extends DurableObject<Env> {
       const var_ = this.sql.exec<{name: string}>(`PRAGMA table_info(${t})`).toArray().some(r => r.name === c);
       if (!var_) this.sql.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
     }
+    // Aktivasyon kodlu uzaktan kurulum (10 Ara): aktivasyon = kodun özetiyle bağlı HMAC, hatali = yanlış deneme sayısı.
+    const eslemeSutunlari = this.sql.exec<{name: string}>('PRAGMA table_info(esleme)').toArray().map(r => r.name);
+    if (!eslemeSutunlari.includes('aktivasyon')) this.sql.exec('ALTER TABLE esleme ADD COLUMN aktivasyon TEXT');
+    if (!eslemeSutunlari.includes('hatali')) this.sql.exec('ALTER TABLE esleme ADD COLUMN hatali INTEGER NOT NULL DEFAULT 0');
   }
 
   // ---------- deneme sınırı ----------
@@ -242,16 +251,20 @@ export class Dizin extends DurableObject<Env> {
     return {durum: 201, veri: {ofis: {id, ad: a, program, olusturma: t}, esleme}};
   }
 
-  async kodYenile(ozet: string, ofis: string, panelUrl: string, sure: unknown): Promise<Sonuc> {
+  async kodYenile(ozet: string, ofis: string, panelUrl: string, sure: unknown, aktivasyonlu = false): Promise<Sonuc> {
     const ben = this.oturumBul(ozet);
     if (!ben) return {durum: 401, hata: 'oturum'};
     if (ben.ofis && ben.ofis !== ofis) return {durum: 404};
     if (!this.sql.exec('SELECT 1 FROM ofisler WHERE id = ?', ofis).toArray().length) return {durum: 404};
-    return {durum: 200, veri: await this.kodYaz(ofis, panelUrl, sure)};
+    return {durum: 200, veri: await this.kodYaz(ofis, panelUrl, sure, aktivasyonlu)};
   }
 
-  /** Yeni kod üretir; ofisin önceki kodları geçersiz olur. Depoda yalnız HMAC özeti durur. */
-  private async kodYaz(ofis: string, panelUrl: string, sure: unknown): Promise<JsonNesne> {
+  /**
+   * Yeni kod üretir; ofisin önceki kodları geçersiz olur. Depoda yalnız HMAC özeti durur.
+   * `aktivasyonlu`: uzaktan kurulum. Bağlantı tek başına çalışmaz; eşleştirme ayrıca 6 rakamlı aktivasyon kodunu ister.
+   * Merkez bağlantıyı gönderir, aktivasyon kodunu ayrı bir yoldan (telefonla) söyler: bağlantıyı ele geçiren kuramaz.
+   */
+  private async kodYaz(ofis: string, panelUrl: string, sure: unknown, aktivasyonlu = false): Promise<JsonNesne> {
     let sn = ESLEME_SURE_SN;
     if (this.env.TEST_KISA_SURE === '1' && typeof sure === 'number' && Number.isFinite(sure)) {
       sn = Math.min(ESLEME_SURE_SN, Math.max(1, Math.floor(sure)));
@@ -260,13 +273,15 @@ export class Dizin extends DurableObject<Env> {
     const ozet = await hmacHex(this.env.PANEL_SECRET!, `esle:${kod}`);
     const bitis = simdi() + sn;
     this.sql.exec('DELETE FROM esleme WHERE ofis = ? OR bitis < ?', ofis, simdi() - 86400);
-    this.sql.exec('INSERT INTO esleme (ozet, ofis, bitis) VALUES (?, ?, ?)', ozet, ofis, bitis);
+    const aktivasyon = aktivasyonlu ? aktivasyonUret() : null;
+    const aktivasyonOzeti = aktivasyon ? await hmacHex(this.env.PANEL_SECRET!, `aktivasyon:${ozet}:${aktivasyon}`) : null;
+    this.sql.exec('INSERT INTO esleme (ozet, ofis, bitis, aktivasyon) VALUES (?, ?, ?, ?)', ozet, ofis, bitis, aktivasyonOzeti);
     const goster = kodGoster(kod);
-    return {kod: goster, bitis, sure: sn, komut: kurulumKomutu(panelUrl, goster), indir: `${panelUrl}/kur/${goster}`};
+    return {kod: goster, bitis, sure: sn, komut: kurulumKomutu(panelUrl, goster), indir: `${panelUrl}/kur/${goster}`, aktivasyon};
   }
 
   /** Cihaz eşleştirme. Yanlış, süresi geçmiş ve kullanılmış kodun hepsi aynı 404'tür. */
-  async esle(kod: unknown, ip: string, cihaz: CihazBilgisi, panelUrl: string): Promise<Sonuc> {
+  async esle(kod: unknown, aktivasyon: unknown, ip: string, cihaz: CihazBilgisi, panelUrl: string): Promise<Sonuc> {
     const anahtar = `esle:${ip}`;
     const bekle = this.sinirda(anahtar, SINIR.esle);
     if (bekle) return {durum: 429, hata: 'deneme_siniri', bekle};
@@ -274,18 +289,32 @@ export class Dizin extends DurableObject<Env> {
     const ozet = k ? await hmacHex(this.env.PANEL_SECRET!, `esle:${k}`) : null;
     const r = ozet
       ? this.sql
-          .exec<{ofis: string}>('SELECT ofis FROM esleme WHERE ozet = ? AND kullanildi = 0 AND bitis > ?', ozet, simdi())
+          .exec<{ofis: string; aktivasyon: string | null; hatali: number}>(
+            'SELECT ofis, aktivasyon, hatali FROM esleme WHERE ozet = ? AND kullanildi = 0 AND bitis > ?', ozet, simdi())
           .toArray()[0]
       : undefined;
     if (!r || !ozet) {
       this.hataYaz(anahtar);
       return {durum: 404};
     }
+    if (r.aktivasyon) {
+      // Uzaktan kurulum: kod doğru ama aktivasyon kodu da gerekli. Yanlış deneme sayılır; hak bitince kod ölür.
+      const a = aktivasyonNormal(aktivasyon);
+      if (!a) return {durum: 403, hata: 'aktivasyon_gerekli'};
+      if (!sabitEsit(await hmacHex(this.env.PANEL_SECRET!, `aktivasyon:${ozet}:${a}`), r.aktivasyon)) {
+        this.hataYaz(anahtar);
+        const kalan = AKTIVASYON_HAKKI - (r.hatali + 1);
+        if (kalan <= 0) this.sql.exec('DELETE FROM esleme WHERE ozet = ?', ozet);
+        else this.sql.exec('UPDATE esleme SET hatali = hatali + 1 WHERE ozet = ?', ozet);
+        return {durum: 403, hata: 'aktivasyon', ek: {kalan: Math.max(0, kalan)}};
+      }
+    }
     // Önce tüket (eşzamanlı ikinci kullanım göremesin), ofis tarafı başarısız olursa geri aç.
     this.sql.exec('UPDATE esleme SET kullanildi = 1 WHERE ozet = ?', ozet);
     try {
       const veri = await this.ofisNesnesi(r.ofis).esle(cihaz, panelUrl);
       if (!veri) throw new Error('ofis kaydı yok');
+      this.temizle(anahtar);            // geçerli kodla eşleşen istemcinin önceki yanlış denemeleri sayılmaz
       return {durum: 200, veri: veri as unknown as JsonNesne};
     } catch (e) {
       this.sql.exec('UPDATE esleme SET kullanildi = 0 WHERE ozet = ?', ozet);

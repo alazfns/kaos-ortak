@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 from kaos_cekirdek import Ayar
 
+from . import makine
 from .sifre import KimlikHatasi, kimlik_oku, kimlik_yaz
 
 AYAR_DOSYASI, KIMLIK_DOSYASI = "ofis.json", "kimlik.bin"
@@ -126,6 +127,19 @@ class OfisAyari:
         k = kimlik_oku(self.kimlik_yolu)
         if not isinstance(k, dict) or not k.get("panel_anahtar"):
             raise KimlikHatasi("kimlik dosyası eksik: yeniden eşleştirin")
+        # Makine kilidi: kimlik hangi bilgisayarda eşleştirildiyse yalnız orada kullanılır (makine.py).
+        bu = makine.parmak()
+        if makine.gecerli(k.get("makine")):
+            if bu and bu != k["makine"]:
+                raise KimlikHatasi("bu kurulum başka bir bilgisayarda eşleştirilmiş, bu bilgisayarda çalışmaz: "
+                                   "panelden yeni kurulum bağlantısı alıp yeniden eşleştirin")
+        elif bu:
+            # Makine kilidinden önce kurulmuş ofis: iz ilk okumada kimliğe işlenir, panel de ilk istekte kaydeder.
+            k["makine"] = bu
+            try:
+                kimlik_yaz(self.kimlik_yolu, k)
+            except (OSError, KimlikHatasi):
+                pass
         return k
 
     def kimlik_yaz(self, kimlik: dict) -> bool:

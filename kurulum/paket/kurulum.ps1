@@ -10,8 +10,10 @@
 # Sikilastirma kurulum calistiktan sonra ayri istir. Ayrinti ve kapsam: kurulum/README.md.
 #
 # Kullanim (KUR.cmd cift tiklaninca pencereli calisir):
-#   kurulum.ps1 [-Kod XXXX-XXXX-XXXX] [-Panel https://...] [-Sessiz] [-Yoneticisiz]
+#   kurulum.ps1 [-Kod XXXX-XXXX-XXXX] [-Aktivasyon 123456] [-Panel https://...] [-Sessiz] [-Yoneticisiz]
 #               [-UykuyuKapatma] [-DefenderIstisnasi] [-Kok <klasor>] [-GorevAdi <ad>]
+#   -Aktivasyon       uzaktan kurulumda merkezin ayrica soyledigi 6 rakamli kod. Verilmezse ve kurulum kodu bunu
+#                     istiyorsa pencere sorar; -Sessiz kipte verilmesi gerekir
 #   -Baslat           pencere acilinca kurulumu kendiliginden baslatir (panelden inen baslatici bunu verir)
 #   -IzinleriYenile   izinler daha once verilmis olsa da yonetici onayini yeniden ister
 #   -Sessiz           pencere acmaz, konsola yazar (teknisyen ve sinama icin); -Kod gerekir (bilgisayar zaten bagli degilse)
@@ -21,6 +23,7 @@
 #   -Kok / -GorevAdi  yalniz sinama: baska bir kok klasore ve gorev adina kurar
 param(
   [string]$Kod = '',
+  [string]$Aktivasyon = '',
   [string]$Panel = 'https://kaos-panel.yenoktao.workers.dev',
   [switch]$Sessiz,
   [switch]$Baslat,
@@ -138,6 +141,7 @@ function Surec([string]$Dosya, [string[]]$Arg, [string]$Dizin = '', [int]$ZamanA
   $p.WaitForExit()
   $r = [pscustomobject]@{ Kod = $p.ExitCode; Cikti = [string]$o.Result; Hata = [string]$e.Result }
   $yazilan = if ($D.Kod) { $psi.Arguments.Replace($D.Kod, '****') } else { $psi.Arguments }
+  $yazilan = $yazilan -replace '(--aktivasyon)\s+\S+', '$1 ******'      # aktivasyon kodu günlüğe yazılmaz
   Gunluk ('  $ ' + (Split-Path -Leaf $Dosya) + ' ' + $yazilan + ' -> ' + $r.Kod)
   return $r
 }
@@ -457,7 +461,29 @@ function Adim-sinama {
 function Adim-baglama {
   if ($D.Bagliydi -and -not $D.Kod) { return ('bu bilgisayar zaten bağlı' + $(if ($D.Ofis) { ': ' + $D.Ofis } else { '' })) }
   if (-not $D.Kod) { throw 'Kurulum kodu girilmedi. Kod, panelde ofisin sayfasından alınır.' }
-  $r = Py @('-m', 'kaos_ofis', 'esle', '--panel', $Panel, '--kod', $D.Kod) 120
+  # Uzaktan kurulum: kurulum kodu aktivasyon kodu da isteyebilir (merkez onu bağlantıdan ayrı bir yoldan söyler).
+  # esle komutunun çıkış kodu: 3 = aktivasyon kodu gerekli, 4 = aktivasyon kodu yanlış. Panel 5 yanlışta kodu öldürür.
+  $akt = ($Aktivasyon -replace '[^0-9]', '')
+  $r = $null
+  for ($n = 0; $n -lt 6; $n++) {
+    $arg = @('-m', 'kaos_ofis', 'esle', '--panel', $Panel, '--kod', $D.Kod)
+    if ($akt) { $arg += @('--aktivasyon', $akt) }
+    $r = Py $arg 120
+    if ($r.Kod -ne 3 -and $r.Kod -ne 4) { break }
+    $bitti = ($r.Kod -eq 4) -and (($r.Hata + $r.Cikti) -notmatch 'kalan deneme: \d')
+    if ($bitti) { throw 'Aktivasyon kodu çok kez yanlış girildi; bu kurulum bağlantısı artık geçersiz. Merkezden yeni bağlantı ve aktivasyon kodu isteyin.' }
+    if (-not $script:AktivasyonSor) {
+      if ($r.Kod -eq 3) { throw 'Bu kurulum aktivasyon kodu istiyor: kodu kurulum bağlantısını gönderen kişiden alın (-Aktivasyon 123456).' }
+      throw 'Aktivasyon kodu yanlış. Kodu kurulum bağlantısını gönderen kişiden yeniden alın.'
+    }
+    $uyari = ''
+    if ($r.Kod -eq 4) {
+      $uyari = 'Kod yanlış.'
+      if (($r.Hata + $r.Cikti) -match 'kalan deneme: (\d+)') { $uyari += ' Kalan deneme: ' + $Matches[1] }
+    }
+    $akt = & $script:AktivasyonSor $uyari
+    if (-not $akt) { throw 'Aktivasyon kodu girilmedi. Kodu kurulum bağlantısını gönderen kişiden alıp kurulumu yeniden başlatın.' }
+  }
   if ($r.Kod -ne 0) {
     if (Bagli-Mi) {
       Uyar 'Girilen kod kabul edilmedi (kullanılmış ya da süresi dolmuş); bilgisayar önceki bağlantısıyla devam ediyor.'
@@ -615,6 +641,7 @@ function Kurulumu-Yurut {
 }
 
 # ---------------------------------------------------------------- sessiz kip
+$script:AktivasyonSor = $null
 if ($Sessiz) {
   $D.Bagliydi = Bagli-Mi
   if ($Kod) {
@@ -674,6 +701,39 @@ function Gecis-Fircasi($dikdortgen) {
 }
 
 function Yazi($boyut, $stil = 'Regular') { return New-Object Drawing.Font 'Segoe UI', $boyut, ([Drawing.FontStyle]$stil) }
+
+# Aktivasyon kodu sorusu (uzaktan kurulum): 6 rakam döner, vazgeçilirse $null. Adim-baglama gerektiğinde çağırır.
+$script:AktivasyonSor = {
+  param([string]$uyari)
+  $f = New-Object Windows.Forms.Form
+  $f.Text = $URUN; $f.StartPosition = 'CenterParent'; $f.FormBorderStyle = 'FixedDialog'
+  $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.ShowInTaskbar = $false
+  $f.ClientSize = New-Object Drawing.Size 440, 226; $f.BackColor = [Drawing.Color]::White; $f.Font = Yazi 10
+  $b = New-Object Windows.Forms.Label
+  $b.Text = 'Aktivasyon kodu'; $b.Font = Yazi 13 'Bold'; $b.ForeColor = $LACIVERT; $b.SetBounds(24, 18, 392, 28)
+  $a = New-Object Windows.Forms.Label
+  $a.Text = 'Bu kurulum aktivasyon kodu istiyor. 6 rakamlı kodu size kurulum bağlantısını gönderen kişi verir.'
+  $a.ForeColor = $GRI; $a.SetBounds(24, 50, 392, 42)
+  $k = New-Object Windows.Forms.TextBox
+  $k.Font = New-Object Drawing.Font 'Consolas', 18; $k.MaxLength = 9; $k.TextAlign = 'Center'; $k.SetBounds(24, 100, 170, 36)
+  $u = New-Object Windows.Forms.Label
+  $u.Text = $uyari; $u.ForeColor = $KIRMIZI; $u.SetBounds(206, 102, 214, 40)
+  $t = New-Object Windows.Forms.Button
+  $t.Text = 'Devam'; $t.Font = Yazi 10 'Bold'; $t.SetBounds(296, 168, 120, 38); $t.FlatStyle = 'Flat'; $t.FlatAppearance.BorderSize = 0
+  $t.BackColor = $MAVI; $t.ForeColor = [Drawing.Color]::White; $t.DialogResult = 'OK'
+  $v = New-Object Windows.Forms.Button
+  $v.Text = 'Vazgeç'; $v.SetBounds(184, 168, 100, 38); $v.FlatStyle = 'Flat'; $v.DialogResult = 'Cancel'
+  $f.Controls.AddRange(@($b, $a, $k, $u, $t, $v)); $f.AcceptButton = $t; $f.CancelButton = $v
+  $f.Add_Shown({ $k.Focus() }.GetNewClosure())
+  try {
+    while ($true) {
+      if ($f.ShowDialog($form) -ne 'OK') { return $null }
+      $g = ($k.Text -replace '[^0-9]', '')
+      if ($g.Length -eq 6) { return $g }
+      $u.Text = 'Kod 6 rakam olmalı.'
+    }
+  } finally { $f.Dispose() }
+}
 
 $form = New-Object Windows.Forms.Form
 $form.Text = $URUN + ' · Kurulum'

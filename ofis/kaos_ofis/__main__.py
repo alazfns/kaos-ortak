@@ -25,7 +25,7 @@ import tempfile
 import time
 import uuid
 
-from . import SURUM, eklenti, kendini_sina, tani
+from . import SURUM, eklenti, kendini_sina, makine, tani
 from .ayarlar import OfisAyari, guvenli_adres
 from .panel_istemci import PanelHatasi, PanelIstemci, esle
 from .sifre import KimlikHatasi
@@ -61,12 +61,17 @@ def _esle(a) -> int:
             kod = ""
     if not kod:
         return _hata("eşleştirme kodu gerekli (panelde ofis sayfasından üretilir, tek kullanımlıktır)")
+    iz = makine.parmak()
     cihaz = {"ad": (a.cihaz_adi or socket.gethostname())[:60], "isletim": f"{platform.system()} {platform.release()}"[:60],
              "surum": SURUM}
+    if iz:
+        cihaz["makine"] = iz
     try:
-        j = esle(panel, kod, cihaz)
+        j = esle(panel, kod, cihaz, aktivasyon=(a.aktivasyon or "").strip() or None)
     except PanelHatasi as h:
-        return _hata(h.aciklama)
+        _hata(h.aciklama)
+        # Kurulum penceresi bu kodlara bakar: 3 = aktivasyon kodu gerekli, 4 = aktivasyon kodu yanlış.
+        return {"aktivasyon_gerekli": 3, "aktivasyon": 4}.get(h.kod, 1)
     gate, model = j.get("gate") or {}, j.get("model") or {}
     ayar.ofis, ayar.ad, ayar.nesil = str(j["ofis"]), str(j.get("ad") or ""), int(j["nesil"])
     ayar.panel_url = panel
@@ -75,7 +80,7 @@ def _esle(a) -> int:
         ayar.program = a.program
     # Önce kimlik, sonra ayar: ayar dosyası yeni nesli gösteriyorsa anahtarı da yerindedir.
     korumali = ayar.kimlik_yaz({"panel_anahtar": j["panel"]["anahtar"], "gate_anahtar": gate.get("anahtar") or "",
-                                "model_belirtec": model.get("belirtec") or ""})
+                                "model_belirtec": model.get("belirtec") or "", "makine": iz})
     ayar.yaz()
     if os.path.exists(ayar.db_yolu):
         depo = D.Depo(ayar.db_yolu)
@@ -91,6 +96,7 @@ def _esle(a) -> int:
     print(f"Eşleşti: {ayar.ad or ayar.ofis} (nesil {ayar.nesil}).")
     print(f"  veri klasörü : {ayar.dizin}")
     print(f"  kimlik       : {'Windows korumasıyla saklandı' if korumali else 'DÜZ DOSYA (yalnız geliştirme)'}")
+    print(f"  makine kilidi: {'bu bilgisayara kilitlendi (iz …' + makine.kisa(iz) + ')' if iz else 'YOK (bilgisayarın izi okunamadı)'}")
     print(f"  kapı         : {'var' if ayar.gate_url and gate.get('anahtar') else 'YOK (anlık mesaj ve canlı görünüm kapalı)'}")
     print(f"  model geçidi : {'var' if ayar.model_url and model.get('belirtec') else 'YOK (servis başlamaz)'}")
     if durdu:
@@ -405,6 +411,7 @@ def main(argv: list[str] | None = None) -> int:
     k = komut("esle", "bu bilgisayarı panelde açılan ofise bağlar")
     k.add_argument("--panel", help="panel adresi, https://…")
     k.add_argument("--kod", help="tek kullanımlık eşleştirme kodu (verilmezse sorulur)")
+    k.add_argument("--aktivasyon", help="uzaktan kurulumda merkezin ayrıca söylediği aktivasyon kodu (6 rakam)")
     k.add_argument("--program", help="muhasebe programı etiketi: luca | eta")
     k.add_argument("--cihaz-adi", dest="cihaz_adi", help="panelde görünecek bilgisayar adı (varsayılan: bilgisayarın adı)")
     komut("calistir", "servisi çalıştırır")

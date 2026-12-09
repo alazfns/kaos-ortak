@@ -20,9 +20,10 @@ class PanelHatasi(Exception):
     """tur: ag (ulaşılamadı; yeniden denenir) | kimlik (anahtar kabul edilmedi) | iptal (cihaz kimliği iptal
     edilmiş) | istek (gönderdiğimiz şey reddedildi) | sunucu (panel hatası; yeniden denenir)."""
 
-    def __init__(self, tur: str, aciklama: str, http: int | None = None):
+    def __init__(self, tur: str, aciklama: str, http: int | None = None, kod: str = ""):
         super().__init__(f"{tur}: {aciklama}")
         self.tur, self.aciklama, self.http = tur, aciklama, http
+        self.kod = kod                 # panelin hata kodu (ör. "aktivasyon_gerekli", "aktivasyon", "makine")
 
     @property
     def gecici(self) -> bool:
@@ -48,12 +49,24 @@ def _istek(yontem: str, url: str, govde: bytes | None, basliklar: dict, zaman_as
         raise PanelHatasi(SUNUCU, "panelden okunamayan cevap geldi")
 
 
-def esle(taban_url: str, kod: str, cihaz: dict, zaman_asimi: float = 20.0) -> dict:
-    """Eşleştirme kodunu kimliğe çevirir. Kod yanlış, eski ya da kullanılmışsa hepsi aynı hatadır."""
-    govde = json.dumps({"kod": kod.strip().upper(), "cihaz": cihaz}, ensure_ascii=False).encode("utf-8")
+def esle(taban_url: str, kod: str, cihaz: dict, zaman_asimi: float = 20.0, aktivasyon: str | None = None) -> dict:
+    """Eşleştirme kodunu kimliğe çevirir. Kod yanlış, eski ya da kullanılmışsa hepsi aynı hatadır.
+
+    Uzaktan kurulum için üretilen kod ayrıca aktivasyon kodu ister: verilmediyse hata kodu "aktivasyon_gerekli",
+    yanlışsa "aktivasyon" (ikisi de tur=istek). Aktivasyon kodunu merkez, bağlantıdan ayrı bir yoldan söyler."""
+    istek = {"kod": kod.strip().upper(), "cihaz": cihaz}
+    if aktivasyon:
+        istek["aktivasyon"] = aktivasyon.strip()
+    govde = json.dumps(istek, ensure_ascii=False).encode("utf-8")
     http, j = _istek("POST", taban_url.rstrip("/") + "/api/cihaz/esle", govde, {}, zaman_asimi)
     if http == 200 and j.get("ofis") and (j.get("panel") or {}).get("anahtar"):
         return j
+    if http == 403 and j.get("hata") == "aktivasyon_gerekli":
+        raise PanelHatasi(ISTEK, "bu kurulum aktivasyon kodu istiyor (kodu kurulumu gönderen kişi verir)", http, "aktivasyon_gerekli")
+    if http == 403 and j.get("hata") == "aktivasyon":
+        kalan = j.get("kalan")
+        ek = f"; kalan deneme: {kalan}" if isinstance(kalan, int) and kalan > 0 else "; deneme hakkı bitti, merkezden yeni bağlantı isteyin"
+        raise PanelHatasi(ISTEK, "aktivasyon kodu yanlış" + ek, http, "aktivasyon")
     if http in (404, 400):
         raise PanelHatasi(ISTEK, "eşleştirme kodu kabul edilmedi (yanlış, süresi dolmuş ya da kullanılmış)", http)
     if http == 429:
@@ -62,9 +75,10 @@ def esle(taban_url: str, kod: str, cihaz: dict, zaman_asimi: float = 20.0) -> di
 
 
 class PanelIstemci:
-    def __init__(self, taban_url: str, ofis: str, nesil: int, anahtar: str, zaman_asimi: float = 20.0):
+    def __init__(self, taban_url: str, ofis: str, nesil: int, anahtar: str, zaman_asimi: float = 20.0, makine: str = ""):
         self.taban = taban_url.rstrip("/")
         self.ofis, self.nesil, self.anahtar = ofis, int(nesil), anahtar
+        self.makine = makine           # bu bilgisayarın izi (makine.py); doluysa her istekte gider ve imzaya girer
         self.zaman_asimi = zaman_asimi
         self.saat_farki = 0.0          # sunucu saati - yerel saat (sn)
         self.son_basari = 0.0
@@ -80,11 +94,12 @@ class PanelIstemci:
     def _imzali(self, yol: str, govde_nesnesi: dict, _yeniden: bool = True) -> dict:
         govde = json.dumps(govde_nesnesi, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         zaman = str(int(time.time() + self.saat_farki))
-        imza = hmac.new(self.anahtar.encode("utf-8"),
-                        f"POST\n{yol}\n{zaman}\n{hashlib.sha256(govde).hexdigest()}".encode("utf-8"), hashlib.sha256).hexdigest()
-        http, j = _istek("POST", self.taban + yol, govde,
-                         {"X-KAOS-Ofis": self.ofis, "X-KAOS-Nesil": str(self.nesil), "X-KAOS-Zaman": zaman, "X-KAOS-Imza": imza},
-                         self.zaman_asimi)
+        imzalanan = f"POST\n{yol}\n{zaman}\n{hashlib.sha256(govde).hexdigest()}" + (f"\n{self.makine}" if self.makine else "")
+        imza = hmac.new(self.anahtar.encode("utf-8"), imzalanan.encode("utf-8"), hashlib.sha256).hexdigest()
+        basliklar = {"X-KAOS-Ofis": self.ofis, "X-KAOS-Nesil": str(self.nesil), "X-KAOS-Zaman": zaman, "X-KAOS-Imza": imza}
+        if self.makine:
+            basliklar["X-KAOS-Makine"] = self.makine
+        http, j = _istek("POST", self.taban + yol, govde, basliklar, self.zaman_asimi)
         if http == 200:
             self.son_basari = time.time()
             return j
@@ -98,6 +113,10 @@ class PanelIstemci:
             return self._imzali(yol, govde_nesnesi, _yeniden=False)
         if http == 403 and kod == "iptal":
             raise PanelHatasi(IPTAL, "cihaz kimliği merkezden iptal edilmiş; yeniden eşleştirme gerekli", http)
+        if http == 403 and kod == "makine":
+            # Kimlik başka bir bilgisayara kilitli: bu bilgisayar o ofis adına çalışamaz (iptal ile aynı sonuç).
+            raise PanelHatasi(IPTAL, "bu ofis kimliği başka bir bilgisayara kilitli; bu bilgisayarda çalışmaz, yeniden eşleştirme gerekli",
+                              http, "makine")
         if http in (401, 403):
             raise PanelHatasi(KIMLIK, f"panel kimliği kabul etmedi ({kod or http})", http)
         if http in (400, 413, 422):

@@ -222,7 +222,7 @@ function yeniOfis() {
     try {
       const r = await api('/ofisler', {yontem: 'POST', govde: {ad, program: f.get('program')}});
       d.close();
-      eslemeGoster(r.esleme, r.ofis.ad, {sonra: () => (location.hash = `#/ofis/${r.ofis.id}`)});
+      eslemeGoster(r.esleme, r.ofis.ad, {ofisId: r.ofis.id, sonra: () => (location.hash = `#/ofis/${r.ofis.id}`)});
       if (!location.hash.startsWith('#/ofis/')) ofislerEkrani();
     } catch (er) {
       hataEl.textContent = hataMetni(er);

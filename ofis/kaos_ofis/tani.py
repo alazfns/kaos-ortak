@@ -16,7 +16,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import SURUM
+from . import SURUM, makine
 
 IYI, UYARI, KOTU, BILGI = "iyi", "uyari", "kotu", "bilgi"
 
@@ -85,7 +85,9 @@ def calistir(ayar, kimlik: dict | None, eklentiler=None, canli: dict | None = No
     if not ayar.eslesti() or not kimlik:
         s.append(_satir("esleme", KOTU, "bu bilgisayar bir ofisle eşleştirilmemiş (python -m kaos_ofis esle)"))
     else:
-        s.append(_satir("esleme", IYI, f"ofis kimliği var, nesil {ayar.nesil}", ayar.nesil))
+        iz = makine.kisa(kimlik.get("makine") or "")
+        s.append(_satir("esleme", IYI, f"ofis kimliği var, nesil {ayar.nesil}" +
+                        (f", bu bilgisayara kilitli (iz …{iz})" if iz else ", makine kilidi yok"), ayar.nesil))
         t0 = time.time()
         http = _http(ayar.panel_url.rstrip("/") + "/api/zaman")
         s.append(_satir("panel", IYI if http == 200 else KOTU,

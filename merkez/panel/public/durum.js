@@ -2,6 +2,7 @@
 // Kalp atışı bayatsa (çevrimiçi eşiği aşıldıysa) kalpten gelen bilgi "Bilinmiyor" yazılır, son bilinen değer ipucunda durur.
 
 import {DURUM_ADI, goreli, simdi, h, rozet, pencere, kopyala, ik, kalanSure} from './ui.js';
+import {api, hataMetni} from './api.js';
 
 export const CEVRIMICI_SN = 11 * 60;
 
@@ -93,26 +94,79 @@ export function kurulumKomutu(esleme) {
 /**
  * Eşleştirme penceresi. Asıl yol tek tıktır: kurulum bağlantısı (ya da bu bilgisayarda düğme) küçük kurulum dosyasını indirir,
  * dosya açılınca paketi panelden indirir, kodu kendisi girer, onay sormadan kurar ve paneli açar.
+ * Uzaktan kurulum: `ofisId` verildiyse pencereden aktivasyon kodlu bağlantı üretilebilir. O bağlantı tek başına çalışmaz;
+ * kurulum 6 rakamlı aktivasyon kodunu sorar. Bağlantı gönderilir, kod ayrı bir yoldan (telefonla) söylenir.
  * Yedek yol: Windows dosyayı engellerse (Windows 11 Akıllı Uygulama Denetimi) aynı kurulumu yapan komut.
  */
-export function eslemeGoster(esleme, ofisAd, {sonra} = {}) {
+export function eslemeGoster(esleme, ofisAd, {sonra, ofisId} = {}) {
+  let govde = eslemeGovdesi(esleme, ofisAd, ofisId ? aktivasyonluUret : null);
+  const d = pencere('Ofisi kur', govde, {genis: true});
+  if (sonra) d.addEventListener('close', sonra);
+  return d;
+
+  async function aktivasyonluUret(dugme, hataEl) {
+    dugme.disabled = true;
+    hataEl.hidden = true;
+    try {
+      const e = await api(`/ofisler/${ofisId}/esleme-kodu`, {yontem: 'POST', govde: {aktivasyon: true}});
+      const yeni = eslemeGovdesi(e, ofisAd, aktivasyonluUret);
+      govde.replaceWith(yeni);
+      govde = yeni;
+    } catch (er) {
+      hataEl.textContent = `Bağlantı üretilemedi: ${hataMetni(er)}`;
+      hataEl.hidden = false;
+      dugme.disabled = false;
+    }
+  }
+}
+
+function eslemeGovdesi(esleme, ofisAd, aktivasyonluUret) {
   const komut = kurulumKomutu(esleme);
-  const indirDugme = h('a', {class: 'dugme birincil', href: esleme.indir, download: 'DENK-KAOS-Kurulum.cmd'}, ik('asagi'), h('span', {class: 'etiket', text: 'Bu bilgisayara kur'}));
+  const aktivasyon = typeof esleme.aktivasyon === 'string' && esleme.aktivasyon ? esleme.aktivasyon : null;
+  const indirDugme = h('a', {class: `dugme ${aktivasyon ? 'ikincil' : 'birincil'}`, href: esleme.indir, download: 'DENK-KAOS-Kurulum.cmd'}, ik('asagi'), h('span', {class: 'etiket', text: 'Bu bilgisayara kur'}));
   const baglantiDugme = h('button', {type: 'button', class: 'dugme birincil', on: {click: e => kopyala(esleme.indir, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Kurulum bağlantısını kopyala'}));
   const komutDugme = h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(komut, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Kurulum komutunu kopyala'}));
   const komutKutusu = h('pre', {class: 'komut-satiri', tabindex: '0', 'aria-label': 'Kurulum komutu'}, h('code', {text: komut}));
-  const govde = h('div', {class: 'esleme'},
-    h('p', {class: 'soluk', text: `${ofisAd} için kurulum hazır. Kurulum tek tıktır: bağlantıya tıklanır, inen dosya açılır, gerisi kendiliğinden olur.`}),
+  const uretHata = h('p', {class: 'form-hata', role: 'alert', hidden: true});
+  return h('div', {class: 'esleme'},
+    h('p', {class: 'soluk', text: aktivasyon
+      ? `${ofisAd} için uzaktan kurulum hazır. Bağlantıyı gönderin; aktivasyon kodunu ayrı bir yoldan söyleyin. Bağlantı, kod olmadan kurulum yapmaz.`
+      : `${ofisAd} için kurulum hazır. Kurulum tek tıktır: bağlantıya tıklanır, inen dosya açılır, gerisi kendiliğinden olur.`}),
+    aktivasyon
+      ? h('div', {class: 'esleme-kod-satiri'},
+          h('div', {},
+            h('div', {class: 'kucuk-baslik', text: 'Aktivasyon kodu (bağlantıyla birlikte göndermeyin)'}),
+            h('div', {class: 'esleme-kod sayi', text: `${aktivasyon.slice(0, 3)} ${aktivasyon.slice(3)}`, 'aria-label': `Aktivasyon kodu ${aktivasyon.split('').join(' ')}`})),
+          h('div', {class: 'esleme-sure'},
+            h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => kopyala(aktivasyon, e.currentTarget)}}, ik('kopyala'), h('span', {class: 'etiket', text: 'Kodu kopyala'}))))
+      : null,
     h('div', {class: 'pencere-dugmeler'}, baglantiDugme, indirDugme),
     h('pre', {class: 'komut-satiri', tabindex: '0', 'aria-label': 'Kurulum bağlantısı'}, h('code', {text: esleme.indir})),
     paketSurumu(),
-    h('ol', {class: 'bilgi-listesi'},
-      h('li', {text: 'Kurulum başka bilgisayarda yapılacaksa "Kurulum bağlantısını kopyala" deyip bağlantıyı oraya gönderin (WhatsApp yeterli) ve orada tıklayın. Bu bilgisayara kurulacaksa "Bu bilgisayara kur" deyin.'}),
-      h('li', {text: 'DENK-KAOS-Kurulum dosyası iner; açın. Windows "bilgisayarınızı korudu" derse "Ek bilgi → Yine de çalıştır".'}),
-      h('li', {text: 'Kurulum kendiliğinden başlar ve yaklaşık yarım dakikada biter: kod yazmak, paket taşımak, onay vermek gerekmez. Bitince panel bu ofisin sayfasında açılır.'})),
+    aktivasyon
+      ? h('ol', {class: 'bilgi-listesi'},
+          h('li', {text: '"Kurulum bağlantısını kopyala" deyip bağlantıyı kurulacak bilgisayara gönderin (WhatsApp yeterli).'}),
+          h('li', {text: 'Aktivasyon kodunu ayrı bir yoldan söyleyin (telefonla). Bağlantı başkasının eline geçse de kod olmadan kurulum yapılamaz.'}),
+          h('li', {text: 'Karşı taraf bağlantıya tıklar, inen DENK-KAOS-Kurulum dosyasını açar; kurulum bağlanma adımında aktivasyon kodunu sorar. Kod girilince kurulum biter ve panel bu ofisin sayfasında açılır.'}),
+          h('li', {text: 'Kod 5 kez yanlış girilirse bağlantı geçersiz olur; buradan yenisi üretilir.'}))
+      : h('ol', {class: 'bilgi-listesi'},
+          h('li', {text: 'Kurulum başka bilgisayarda yapılacaksa "Kurulum bağlantısını kopyala" deyip bağlantıyı oraya gönderin (WhatsApp yeterli) ve orada tıklayın. Bu bilgisayara kurulacaksa "Bu bilgisayara kur" deyin.'}),
+          h('li', {text: 'DENK-KAOS-Kurulum dosyası iner; açın. Windows "bilgisayarınızı korudu" derse "Ek bilgi → Yine de çalıştır".'}),
+          h('li', {text: 'Kurulum kendiliğinden başlar ve yaklaşık yarım dakikada biter: kod yazmak, paket taşımak, onay vermek gerekmez. Bitince panel bu ofisin sayfasında açılır.'})),
     h('ul', {class: 'bilgi-listesi'},
       h('li', {text: 'Bağlantı bu ofise özeldir, bir kez kullanılır, 30 gün geçerlidir. Yeni kod üretilirse eskisi geçersiz olur.'}),
-      h('li', {text: 'Bu pencere kapanınca bağlantı bir daha gösterilmez; gerekirse Cihaz bölümünden yenisi üretilir.'})),
+      h('li', {text: 'Kurulan yazılım yalnız kurulduğu bilgisayarda çalışır: ofis kimliği o bilgisayara kilitlenir, başka bilgisayara taşınırsa panel kabul etmez.'}),
+      h('li', {text: aktivasyon
+        ? 'Bu pencere kapanınca bağlantı ve aktivasyon kodu bir daha gösterilmez; gerekirse Cihaz bölümünden yenisi üretilir.'
+        : 'Bu pencere kapanınca bağlantı bir daha gösterilmez; gerekirse Cihaz bölümünden yenisi üretilir.'})),
+    !aktivasyon && aktivasyonluUret
+      ? h('details', {class: 'esleme-elle'},
+          h('summary', {text: 'Uzaktan kurulum (aktivasyon kodlu bağlantı)'}),
+          h('p', {class: 'soluk kucuk', text: 'Bağlantıyı kurulumu sizin yapmayacağınız bir yere gönderiyorsanız aktivasyon kodlu bağlantı üretin: bağlantı tek başına çalışmaz, kurulum sizden alınan 6 rakamlı kodu sorar. Üretince yukarıdaki bağlantı geçersiz olur.'}),
+          h('div', {class: 'pencere-dugmeler'},
+            h('button', {type: 'button', class: 'dugme ikincil', on: {click: e => aktivasyonluUret(e.currentTarget, uretHata)}}, ik('anahtar'), h('span', {class: 'etiket', text: 'Aktivasyon kodlu bağlantı üret'}))),
+          uretHata)
+      : null,
     h('details', {class: 'esleme-elle'},
       h('summary', {text: 'Windows dosyayı engellerse (komutla kurulum)'}),
       h('p', {class: 'soluk kucuk', text: 'Windows 11\'de Akıllı Uygulama Denetimi açıksa inen dosya "Bir Uygulama Denetimi ilkesi bu dosyayı engelledi" diye açılmaz ve "yine de çalıştır" seçeneği çıkmaz. O bilgisayarda aynı kurulumu şu komut yapar: komutu kopyalayın, Windows tuşu + R\'ye basın, Ctrl + V ile yapıştırıp Enter\'a basın.'}),
@@ -133,9 +187,6 @@ export function eslemeGoster(esleme, ofisAd, {sonra} = {}) {
       kurulumPaketi({kod: esleme.kod}),
       h('p', {class: 'soluk kucuk', text: 'Elle kurulumda zip dosyasını açmadan önce sağ tık → Özellikler → "Engeli kaldır" deyin; yoksa Windows içindeki KUR dosyasını engelleyebilir.'})),
   );
-  const d = pencere('Ofisi kur', govde, {genis: true});
-  if (sonra) d.addEventListener('close', sonra);
-  return d;
 }
 
 export function gostergeRozeti(g) {

@@ -1487,9 +1487,13 @@ export function ofisEkrani(ofisId, ilkBolum) {
             satir('Yazılım sürümü', d.yazilim ?? c.surum),
             satir('Eşleşme', c.eslesme ? tarihSaat(c.eslesme) : null),
             satir('Kimlik nesli', h('span', {class: 'sayi', text: `${d.nesil} (kabul edilen en düşük: ${d.nesil_min})`})),
+            satir('Makine kilidi', c.makine ? `Bu bilgisayara kilitli (iz …${c.makine})` : 'Yok (eski sürüm; yazılım güncellenince kilitlenir)'),
             satir('Son kalp atışı', d.son_kalp ? goreliZaman(d.son_kalp) : 'yok'),
             c.iptal ? satir('İptal', tarihSaat(c.iptal)) : null)
         : bosDurum('anahtar', 'Bu ofiste eşleşmiş cihaz yok', 'Bu paneli kurulum yapılacak bilgisayarda açın ve "Bu bilgisayara kur" deyin.'),
+      d.makine_red ? h('p', {class: 'bilgi-satir', role: 'alert'}, ik('engel'),
+        h('span', {}, h('strong', {text: 'Bu ofisin kimliği başka bir bilgisayardan kullanılmak istendi ve reddedildi. '}),
+          `${d.makine_red.sayi} istek, ilki ${tarihSaat(d.makine_red.ilk)}, sonuncusu ${tarihSaat(d.makine_red.son)}. Kimlik kurulduğu bilgisayarın dışına çıkmış olabilir: "Cihazı iptal et" deyip yeniden eşleştirin.`)) : null,
       d.esleme_bitis ? h('p', {class: 'bilgi-satir'}, ik('saat'),
         h('span', {}, 'Bekleyen bir eşleştirme kodu var, kalan süre ', kalanSure(d.esleme_bitis), '. Kod güvenlik için yalnız üretildiğinde gösterilir; "Bu bilgisayara kur" yenisini üretir.')) : null,
       h('div', {class: 'dugme-grup'},
@@ -1578,7 +1582,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
       const e = await api(`/ofisler/${ofisId}/esleme-kodu`, {yontem: 'POST'});
       S.detay.esleme_bitis = e.bitis;
       cizCihaz();
-      const pen = eslemeGoster(e, d.ofis.ad);
+      const pen = eslemeGoster(e, d.ofis.ad, {ofisId});
       eslemeAcik = {pen, nesil: d.nesil};
       // Pencereyi kullanıcı kapattıysa komutu çalıştırmış olabilir: sonuç görünsün diye panel bir kez okunur.
       pen.addEventListener('close', () => {

@@ -21,7 +21,7 @@ import {
   type Uzak,
 } from './ortak';
 import {type Dizin, OTURUM_MUTLAK_SN, type Sonuc, YONETIM_OZETI} from './dizin';
-import {KOMUTLAR, type OfisKayit} from './ofis';
+import {KOMUTLAR, MAKINE_RE, type OfisKayit} from './ofis';
 import {kurulumDosyasi, paketBilgisi, paketKurulumBetigi, paketKurulumDosyasi} from './kurulum-dosyasi';
 
 export {Dizin} from './dizin';
@@ -176,7 +176,7 @@ function sonucCevabi(s: Sonuc, ek?: Record<string, string>): Response {
   if (s.durum === 404) return bos();
   const basliklar: Record<string, string> = {...ek};
   if (s.bekle) basliklar['Retry-After'] = String(s.bekle);
-  if (s.hata) return hata(s.durum, s.hata, s.bekle ? {bekle: s.bekle} : undefined, basliklar);
+  if (s.hata) return hata(s.durum, s.hata, s.bekle ? {...s.ek, bekle: s.bekle} : s.ek, basliklar);
   return json(s.veri ?? {tamam: true}, s.durum, basliklar);
 }
 
@@ -191,9 +191,11 @@ async function cihazEsle(req: Request, env: Env, url: URL): Promise<Response> {
     ad: c ? metin(c.ad, 80) : null,
     isletim: c ? metin(c.isletim, 80) : null,
     surum: c ? metin(c.surum, 40) : null,
+    // Bilgisayarın izi (ofis/kaos_ofis/makine.py): kimlik bu ize kilitlenir. Eski kurulum göndermez.
+    makine: c && typeof c.makine === 'string' && MAKINE_RE.test(c.makine) ? c.makine : null,
   };
   if (!cihaz.ad) return hata(400, 'istek', {neden: 'cihaz.ad'});
-  const s = await dizin(env).esle(g.kod, istemciIp(req), cihaz, panelKoken(env, url));
+  const s = await dizin(env).esle(g.kod, g.aktivasyon, istemciIp(req), cihaz, panelKoken(env, url));
   return sonucCevabi(s);
 }
 
@@ -209,6 +211,7 @@ async function cihazUcu(req: Request, env: Env, yol: string): Promise<Response> 
     req.headers.get('X-KAOS-Zaman') ?? '',
     req.headers.get('X-KAOS-Imza') ?? '',
     b,
+    req.headers.get('X-KAOS-Makine') ?? '',
   );
   return r.govde === null ? bos(r.durum) : json(r.govde, r.durum);
 }
@@ -337,7 +340,7 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
     return sonucCevabi(await d.ofisler(ozet, imlecSayi(url.searchParams.get('once')), sayiParam(url.searchParams.get('adet'), 50, 100)));
   }
   if (rota.ad === 'ofisAc') return sonucCevabi(await d.ofisAc(ozet, g.ad, g.program, koken, g.sure_sn));
-  if (rota.ad === 'kod') return sonucCevabi(await d.kodYenile(ozet, rota.ofis, koken, g.sure_sn));
+  if (rota.ad === 'kod') return sonucCevabi(await d.kodYenile(ozet, rota.ofis, koken, g.sure_sn, g.aktivasyon === true));
 
   if (!('ofis' in rota)) return bos();
   // Ofise özgü uçlar: önce oturum + ofis varlığı (Dizin), sonra ofisin kendi nesnesi.
