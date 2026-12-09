@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 04:30 · [Alaz] mimari: hafıza ihtiyaçları ve 12 saha vakası
+- Dosyalar: `mimari/HAFIZA-IHTIYACLARI-2026-12-09.md`
+- Ne: Ediz'in WhatsApp'tan verdiği hafıza ihtiyaçları, kayıt türleri ve 12 anonim vaka repoya yazıldı.
+- Neden: hafıza eklentisi bu girdiye göre tasarlanacak; iki taraf da aynı metni görsün.
+- Doğrulama: belge, kod yok.
+- Durum: karşı tarafın bakması gerek (Ediz yanlış aktarılan yer varsa düzeltsin).
+
 ## 2026-12-09 03:50 · [Alaz] panel: kurulum komutu tek satır (indir, eşle, başlat)
 - Dosyalar: `merkez/panel/src/ortak.ts`, `merkez/panel/public/durum.js`, `merkez/panel/test/e2e.mjs`
 - Ne: eşleştirme penceresindeki komut artık boş bir Windows bilgisayarında PowerShell'e yapıştırılan tek satır: kodu GitHub'dan `%ProgramData%\KAOS\kod` altına indirir, açar, eşler, eşleşme başarılıysa servisi başlatır. Git gerekmez, yalnız Python 3.11+.
