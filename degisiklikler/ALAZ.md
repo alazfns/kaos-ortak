@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 18:40 · [Alaz] panel yalnız ekibin; Claude için imzalı denetim aracı
+- Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/app.js`, `merkez/panel/public/ofis.js`, `merkez/panel/public/api.js`, `merkez/panel/test/e2e.mjs`, `araclar/merkez.py` (yeni)
+- Ne: Panel artık yalnız KAOS ekibinin (Alaz'ın kararı: "müşterinin bu panelle hiçbir işi yok"). Ofise bağlı (müşteri) hesap açılamıyor: davet, davet kabulü ve rol yolu reddediyor; eski ofise bağlı hesap giriş yapamıyor (`hesap_kapali`), oturumu geçersiz. Arayüzden "Tek ofis" dalları kalktı, davet metni "ekibe kullanıcı ekle" oldu. Yeni: panel sırrıyla imzalı `X-KAOS-Api` başlığı (yöntem + yol + gövde özeti, 5 dk), çerezsiz ortak yetkisi verir; giriş/kurulum/çıkış bu yolla yapılamaz. `araclar/merkez.py` bunu kullanır: ofisler (çevrimiçi, WhatsApp köprüsü, program, personel, kapı), ofis ayrıntısı, görevler, mesajlar, komut (tanı/durdur/devam/görev), kapıdan canlı mesaj ve cevabı bekleme, kurulum kodu, askı, kullanım. Sır repoda değil (`KAOS_PANEL_SIR`, `KAOS_PANEL_SIR_DOSYASI` ya da `../kaos-gate/.panel-secret`).
+- Neden: Panelin amacı ekibin (ve buradan bağlanan Claude'un) ofisleri, WhatsApp köprüsünü ve personeli uzaktan sürekli denetlemesi.
+- Doğrulama: `npx tsc --noEmit -p panel` temiz; `node panel/test/e2e.mjs` → 178/178 (müşteri testleri çıktı; yerine imzalı erişim: liste, ayrıntı, görev, mesaj, bilet, askı; yanlış sır, başka yol, eski imza, değiştirilmiş gövde reddi). Canlıya alındı (sürüm f961b5d4); `merkez.py ofisler`, `mesajlar`, `gorevler` canlıda çalıştı. `merkez.py mesaj` (kapıdan canlı mesaj) canlıda denenmedi: tek test ofisi çevrimdışı, diğer ofislere mesaj atılmadı. Eski müşteri hesabının girişte `hesap_kapali` alması yerelde test edilemedi (müşteri hesabı artık açılamıyor), canlıda da denenmedi.
+- Durum: açık. `ediz` hesabı hâlâ ofise bağlı, yani şu an panele giremiyor. Ortak yapılması Alaz'ın onayını bekliyor (`/api/yonetim/rol` {kullanici: "ediz", ofis: null}). Test hesabı `ediz.deneme.musteri` kapalı kalır.
+
 ## 2026-12-09 06:40 · [Alaz] kurulum: yönetici kalıntısı tüm KAOS klasöründe aranıyor
 - Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts`
 - Ne: `Yazilabilir` artık `%ProgramData%\KAOS` altındaki bütün klasör ve dosyaları dener; biri yazılamazsa kurulum yönetici onayı isteyip yeniden başlar.

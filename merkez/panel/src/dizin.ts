@@ -37,6 +37,8 @@ export const OTURUM_HAREKETSIZ_SN = 12 * 3600;
 export const OTURUM_MUTLAK_SN = 14 * 24 * 3600;
 const PENCERE_SN = 15 * 60;
 const SINIR = {giris: 5, girisIp: 20, kurulum: 5, esle: 10, davet: 5};
+/** Panel sırrıyla imzalı yönetim isteğinin oturum yerine geçen işareti (index.ts koyar). */
+export const YONETIM_OZETI = 'yonetim';
 export const DAVET_SURE_SN = 7 * 24 * 3600;
 export const ESLEME_SURE_SN = 30 * 24 * 3600;   // 30 gün: müşteriye gönderilen kurulum bağlantısı geç açılsa da çalışsın (Alaz, 9 Ara). Kod yine tek kullanımlık.
 const KULLANICI_RE = /^[a-z0-9._-]{3,40}$/;
@@ -120,6 +122,8 @@ export class Dizin extends DurableObject<Env> {
   }
 
   private oturumBul(ozet: string): Oturum | null {
+    // Panel sırrıyla imzalı yönetim isteği (index.ts doğrular): ortakla aynı yetki, hesapsız. Gerçek özet 64 hex olduğundan çakışmaz.
+    if (ozet === YONETIM_OZETI) return {sahip: 'yonetim', kullanici: 'yonetim', ofis: null};
     const r = this.sql
       .exec<{sahip: string; kullanici: string; ofis: string | null; olusturma: number; son: number}>(
         'SELECT o.sahip, s.kullanici, s.ofis, o.olusturma, o.son FROM oturumlar o JOIN sahipler s ON s.id = o.sahip WHERE o.ozet = ?',
@@ -127,6 +131,8 @@ export class Dizin extends DurableObject<Env> {
       )
       .toArray()[0];
     if (!r) return null;
+    // Panel yalnız KAOS ekibinin (ortak). Ofise bağlı (eski müşteri) hesabın oturumu geçersiz.
+    if (r.ofis) return null;
     const t = simdi();
     if (t - r.son > OTURUM_HAREKETSIZ_SN || t - r.olusturma > OTURUM_MUTLAK_SN) {
       this.sql.exec('DELETE FROM oturumlar WHERE ozet = ?', ozet);
@@ -197,6 +203,8 @@ export class Dizin extends DurableObject<Env> {
       this.hataYaz(cift, ipAnahtar);
       return {durum: 401, hata: 'giris'};
     }
+    // Ofise bağlı (eski müşteri) hesap: panel yalnız ekibin; parolası doğru olsa da oturum açılmaz.
+    if (s.ofis) return {durum: 403, hata: 'hesap_kapali'};
     this.temizle(cift, ipAnahtar);
     this.oturumAc(s.id, oturumOzeti);
     return {durum: 200, veri: {kullanici: k, rol: s.ofis ? 'musteri' : 'ortak', ofis: s.ofis ?? null}};
@@ -207,12 +215,9 @@ export class Dizin extends DurableObject<Env> {
     // oturumOzeti null: panel sırrıyla imzalı yönetim isteği (index.ts doğrular); hesap açılmadan da davet üretilebilir.
     const o = oturumOzeti ? this.oturumBul(oturumOzeti) : {sahip: 'yonetim', ofis: null};
     if (!o) return {durum: 401, hata: 'oturum'};
-    // Ofise bağlı hesabın daveti de kendi ofisine bağlı olur (ortak hesabı açtıramaz).
-    if (o.ofis) ofis = o.ofis;
-    // ofis verilirse ofise bağlı davet: açılan hesap yalnız o ofisi görür.
-    if (ofis !== null && ofis !== undefined && ofis !== '') {
-      if (typeof ofis !== 'string' || !this.sql.exec('SELECT 1 FROM ofisler WHERE id = ?', ofis).toArray().length) return {durum: 400, hata: 'ofis'};
-    } else ofis = null;
+    // Panel yalnız ekibin: ofise bağlı (müşteri) davet yok.
+    if (o.ofis || (ofis !== null && ofis !== undefined && ofis !== '')) return {durum: 400, hata: 'musteri_hesabi_yok'};
+    ofis = null;
     const kod = kodUret();
     const ozet = await hmacHex(this.env.PANEL_SECRET!, `davet:${kod}`);
     const bitis = simdi() + DAVET_SURE_SN;
@@ -244,6 +249,7 @@ export class Dizin extends DurableObject<Env> {
     if (!gecerli()) return {durum: 403, hata: 'davet_kodu'};
     if (varMi()) return {durum: 409, hata: 'kullanici_var'};
     const davetOfis = this.sql.exec<{ofis: string | null}>('SELECT ofis FROM davetler WHERE ozet = ?', ozet).one().ofis ?? null;
+    if (davetOfis) return {durum: 403, hata: 'davet_kodu'}; // eski müşteri daveti: panel yalnız ekibin
     this.sql.exec('UPDATE davetler SET kullanildi = 1 WHERE ozet = ?', ozet);
     const id = crypto.randomUUID();
     this.sql.exec('INSERT INTO sahipler (id, kullanici, parola, olusturma, ofis) VALUES (?, ?, ?, ?, ?)', id, k, kayit, simdi(), davetOfis);
@@ -312,7 +318,7 @@ export class Dizin extends DurableObject<Env> {
     };
   }
 
-  /** Yönetim yolu: hesabın rolü. ofis uuid = müşteri (yalnız o ofis), null = ortak. Son ortak müşteri yapılamaz. */
+  /** Yönetim yolu: hesapları listeler ya da bir hesabı ortak yapar. Ofise bağlı hesap artık açılamaz. */
   async rolDegistir(kullanici: unknown, ofis: unknown): Promise<Sonuc> {
     const liste = () => this.sql.exec<{kullanici: string; ofis: string | null}>('SELECT kullanici, ofis FROM sahipler ORDER BY olusturma').toArray()
       .map(r => ({kullanici: r.kullanici, rol: r.ofis ? 'musteri' : 'ortak', ofis: r.ofis ?? null}));
@@ -320,13 +326,9 @@ export class Dizin extends DurableObject<Env> {
     const k = typeof kullanici === 'string' ? kullanici.trim().toLowerCase() : '';
     const s = this.sql.exec<{id: string; ofis: string | null}>('SELECT id, ofis FROM sahipler WHERE kullanici = ?', k).toArray()[0];
     if (!s) return {durum: 404, hata: 'kullanici'};
-    let yeni: string | null = null;
-    if (ofis !== null && ofis !== undefined && ofis !== '') {
-      if (typeof ofis !== 'string' || !this.sql.exec('SELECT 1 FROM ofisler WHERE id = ?', ofis).toArray().length) return {durum: 400, hata: 'ofis'};
-      yeni = ofis;
-      const ortak = this.sql.exec<{n: number}>('SELECT COUNT(*) AS n FROM sahipler WHERE ofis IS NULL AND id != ?', s.id).one().n;
-      if (!ortak) return {durum: 409, hata: 'son_ortak'};
-    }
+    // Panel yalnız ekibin: hesap yalnız ortak yapılabilir (eski müşteri hesabı böyle açılır).
+    if (ofis !== null && ofis !== undefined && ofis !== '') return {durum: 400, hata: 'musteri_hesabi_yok'};
+    const yeni: string | null = null;
     this.sql.exec('UPDATE sahipler SET ofis = ? WHERE id = ?', yeni, s.id);
     return {durum: 200, veri: {kullanici: k, rol: yeni ? 'musteri' : 'ortak', ofis: yeni}};
   }

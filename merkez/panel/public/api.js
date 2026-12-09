@@ -46,6 +46,8 @@ export function hataMetni(e) {
     ag: 'Panele ulaşılamadı. İnternet bağlantısını kontrol edin.',
     oturum: 'Oturumunuz kapandı. Yeniden giriş yapın.',
     giris: 'Kullanıcı adı ya da parola yanlış.',
+    hesap_kapali: 'Bu hesap kapatıldı: panel yalnız KAOS ekibi içindir.',
+    musteri_hesabi_yok: 'Panel yalnız KAOS ekibi içindir; ofise bağlı hesap açılamaz.',
     deneme_siniri: `Çok fazla hatalı deneme. ${e.veri?.bekle ? Math.ceil(e.veri.bekle / 60) + ' dakika' : 'Bir süre'} sonra yeniden deneyin.`,
     kurulum_kodu: 'Kurulum kodu yanlış.',
     davet_kodu: 'Davet kodu yanlış, kullanılmış ya da süresi geçmiş.',

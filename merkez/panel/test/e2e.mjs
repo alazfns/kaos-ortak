@@ -367,51 +367,46 @@ try {
   const ofisB = await post('/api/ofisler', {ad: 'Örnek Ofis B', program: 'eta'});
   const B = ofisB.veri.ofis.id;
   {
-    // Müşteri hesabı: yalnız kendi ofisi; yönetim uçları kapalı.
-    const ortakCerez = cerez;
+    // Panel yalnız KAOS ekibinin: ofise bağlı (müşteri) hesap açılamaz.
     const md = await post('/api/davet', {ofis: B});
-    ok('ortak müşteri daveti açar (ofise bağlı)', md.durum === 201 && md.veri?.ofis === B);
-    const yanlisOfis = await post('/api/davet', {ofis: '00000000-0000-4000-8000-000000000000'});
-    ok('olmayan ofise müşteri daveti 400', yanlisOfis.durum === 400);
-    const mk = await post('/api/davet-kabul', {kod: md.veri.kod, kullanici: 'ornek.musteri', parola: 'musteri-parola-123'}, {oturum: false});
-    ok('müşteri davetiyle hesap açılır, rolü müşteri', mk.durum === 200 && mk.veri?.rol === 'musteri' && mk.veri?.ofis === B);
-    cerez = cerezAl(mk);
-    const benM = await istek('/api/ben');
-    ok('müşteri /ben: rol ve ofis', benM.veri?.rol === 'musteri' && benM.veri?.ofis === B);
-    const lm = await istek('/api/ofisler');
-    ok('müşteri ofis listesinde yalnız kendi ofisi', lm.durum === 200 && lm.veri.ofisler.length === 1 && lm.veri.ofisler[0].id === B);
-    ok('müşteri başka ofisin ayrıntısını göremez', (await istek(`/api/ofisler/${A}`)).durum === 404);
-    ok('müşteri başka ofisin görevlerini göremez', (await istek(`/api/ofisler/${A}/gorevler`)).durum === 404);
-    ok('müşteri kendi ofisinin ayrıntısını görür', (await istek(`/api/ofisler/${B}`)).durum === 200);
-    ok('müşteri kendi ofisinin görev ve mesajlarını görür', (await istek(`/api/ofisler/${B}/gorevler`)).durum === 200 && (await istek(`/api/ofisler/${B}/mesajlar`)).durum === 200);
-    ok('müşteri sohbet bileti alır', (await post(`/api/ofisler/${B}/bilet`, {})).durum === 200);
-    ok('müşteri yeni ofis açamaz', (await post('/api/ofisler', {ad: 'X', program: 'eta'})).durum === 403);
-    const md2 = await post('/api/davet', {ofis: A});
-    ok('müşterinin daveti kendi ofisine bağlanır (başka ofise davet açamaz)', md2.durum === 201 && md2.veri?.ofis === B);
-    ok('müşteri kendi ofisine eşleştirme kodu üretir', (await post(`/api/ofisler/${B}/esleme-kodu`, {})).durum === 200);
-    ok('müşteri başka ofise eşleştirme kodu üretemez', (await post(`/api/ofisler/${A}/esleme-kodu`, {})).durum === 404);
-    ok('müşteri başka ofisi askıya alamaz', (await post(`/api/ofisler/${A}/aski`, {askida: true})).durum === 404);
-    let ak = await post(`/api/ofisler/${B}/aski`, {askida: true});
-    ok('müşteri kendi ofisini askıya alır ve geri açar', ak.durum === 200 && (await post(`/api/ofisler/${B}/aski`, {askida: false})).durum === 200);
-    const gm = await post('/api/giris', {kullanici: 'ornek.musteri', parola: 'musteri-parola-123'}, {oturum: false});
-    ok('müşteri girişte rolünü alır', gm.durum === 200 && gm.veri?.rol === 'musteri' && gm.veri?.ofis === B);
-    cerez = ortakCerez;
+    ok('ofise bağlı (müşteri) davet açılamaz', md.durum === 400 && md.veri?.hata === 'musteri_hesabi_yok', JSON.stringify(md.veri));
     const rolImza = () => { const z = String(simdi()); return {'X-KAOS-Yonetim': `${z}.${H(vars.PANEL_SECRET, `admin:${z}.rol`)}`}; };
-    ok('imzasız rol değişikliği 404', (await post('/api/yonetim/rol', {kullanici: 'ornek.musteri', ofis: null}, {oturum: false})).durum === 404);
+    ok('imzasız rol değişikliği 404', (await post('/api/yonetim/rol', {kullanici: 'yonetim.davetli', ofis: null}, {oturum: false})).durum === 404);
     let rl = await post('/api/yonetim/rol', {}, {oturum: false, basliklar: rolImza()});
-    ok('rol listesi hesapları gösterir', rl.durum === 200 && rl.veri.hesaplar.some(x => x.kullanici === 'ornek.musteri' && x.rol === 'musteri'));
+    ok('rol listesi hesapları gösterir, hepsi ortak', rl.durum === 200 && rl.veri.hesaplar.length > 0 && rl.veri.hesaplar.every(x => x.rol === 'ortak'));
     rl = await post('/api/yonetim/rol', {kullanici: 'yonetim.davetli', ofis: A}, {oturum: false, basliklar: rolImza()});
-    ok('ortak müşteri yapılır', rl.durum === 200 && rl.veri.rol === 'musteri' && rl.veri.ofis === A);
+    ok('hesap müşteri yapılamaz', rl.durum === 400 && rl.veri?.hata === 'musteri_hesabi_yok');
     rl = await post('/api/yonetim/rol', {kullanici: 'yonetim.davetli', ofis: null}, {oturum: false, basliklar: rolImza()});
-    ok('müşteri yeniden ortak yapılır', rl.durum === 200 && rl.veri.rol === 'ortak');
-    const hesaplar = (await post('/api/yonetim/rol', {}, {oturum: false, basliklar: rolImza()})).veri.hesaplar;
-    for (const x of hesaplar.filter(x => x.rol === 'ortak').slice(1)) await post('/api/yonetim/rol', {kullanici: x.kullanici, ofis: A}, {oturum: false, basliklar: rolImza()});
-    const son = hesaplar.find(x => x.rol === 'ortak');
-    rl = await post('/api/yonetim/rol', {kullanici: son.kullanici, ofis: A}, {oturum: false, basliklar: rolImza()});
-    ok('son ortak müşteri yapılamaz', rl.durum === 409);
-    for (const x of hesaplar.filter(x => x.rol === 'ortak').slice(1)) await post('/api/yonetim/rol', {kullanici: x.kullanici, ofis: null}, {oturum: false, basliklar: rolImza()});
+    ok('hesap ortak yapılır', rl.durum === 200 && rl.veri.rol === 'ortak');
     const benO = await istek('/api/ben');
     ok('ortak /ben: rol ortak', benO.veri?.rol === 'ortak' && benO.veri?.ofis === null);
+
+    // Claude/araç erişimi: çerezsiz, panel sırrıyla imzalı (X-KAOS-Api). Ortakla aynı yetki.
+    const api = (yontem, yol, govde, {sir = vars.PANEL_SECRET, z = String(simdi()), imzaYol = yol} = {}) => {
+      const ham = govde === undefined ? '' : JSON.stringify(govde);
+      const imza = H(sir, `api:${z} ${yontem} ${imzaYol} ${sha(ham)}`);
+      const h = {'X-KAOS-Api': `${z}.${imza}`};
+      if (govde !== undefined) h['Content-Type'] = 'application/json';
+      return istek(yol, {yontem, oturum: false, basliklar: h, ham: govde === undefined ? undefined : ham});
+    };
+    let a1 = await api('GET', '/api/ofisler');
+    ok('imzalı istek ofis listesini görür (çerezsiz)', a1.durum === 200 && a1.veri.ofisler.some(o => o.id === A) && a1.veri.ofisler.some(o => o.id === B));
+    a1 = await api('GET', `/api/ofisler/${A}`);
+    ok('imzalı istek ofis ayrıntısını görür', a1.durum === 200 && JSON.stringify(a1.veri).includes(A));
+    ok('imzalı istek görev ve mesajları görür', (await api('GET', `/api/ofisler/${A}/gorevler`)).durum === 200 && (await api('GET', `/api/ofisler/${A}/mesajlar?adet=5`)).durum === 200);
+    ok('imzalı istek sohbet bileti alır', (await api('POST', `/api/ofisler/${A}/bilet`, {})).durum === 200);
+    ok('yanlış sırla imza gövdesiz 404', (await api('GET', '/api/ofisler', undefined, {sir: 'yanlis-sir'})).metin === '');
+    ok('başka yola ait imza geçmez', (await api('GET', `/api/ofisler/${A}`, undefined, {imzaYol: '/api/ofisler'})).durum === 404);
+    ok('10 dakikalık eski imza geçmez', (await api('GET', '/api/ofisler', undefined, {z: String(simdi() - 600)})).durum === 404);
+    {
+      const z = String(simdi());
+      const imza = H(vars.PANEL_SECRET, `api:${z} POST /api/ofisler/${A}/aski ${sha(JSON.stringify({askida: false}))}`);
+      const r = await istek(`/api/ofisler/${A}/aski`, {yontem: 'POST', oturum: false, basliklar: {'X-KAOS-Api': `${z}.${imza}`, 'Content-Type': 'application/json'}, ham: JSON.stringify({askida: true})});
+      ok('gövdesi değiştirilmiş imzalı istek geçmez', r.durum === 404);
+    }
+    ok('imzalı istekle giriş/kurulum yapılamaz', (await api('POST', '/api/giris', {kullanici: 'x', parola: 'y'})).durum === 404);
+    const ak = await api('POST', `/api/ofisler/${B}/aski`, {askida: true});
+    ok('imzalı istek ofisi askıya alır ve geri açar', ak.durum === 200 && (await api('POST', `/api/ofisler/${B}/aski`, {askida: false})).durum === 200);
   }
   ok('ofis B açıldı', ofisB.durum === 201 && /^[0-9a-f-]{36}$/.test(B));
   const s1 = await istek('/api/ofisler?adet=1');

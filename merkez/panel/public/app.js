@@ -25,7 +25,6 @@ function ustCiz() {
     ben?.giris
       ? h('div', {class: 'kullanici'},
           h('span', {class: 'kullanici-ad'}, ik('anahtar'), h('span', {text: ben.kullanici})),
-          ben.rol === 'musteri' ? rozet('Tek ofis', 'notr') : null,
           h('button', {type: 'button', class: 'dugme metin-dugme', on: {click: cikis}}, ik('cikis'), 'Çıkış'))
       : '',
   );
@@ -57,18 +56,13 @@ function yonlendir() {
   ustCiz();
   if (!ben.kurulu && !ben.giris) return location.hash === '#/davet' ? davetEkrani() : kurulumEkrani();
   if (!ben.giris) return location.hash === '#/davet' ? davetEkrani() : girisEkrani();
-  let m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(kullanim|cihaz))?$/.exec(location.hash);
-  // Müşteri hesabı yalnız kendi ofisini görür: liste yok, başka ofis adresi kendi ofisine döner.
-  if (ben.rol === 'musteri' && ben.ofis && m?.[1] !== ben.ofis) {
-    history.replaceState(null, '', `#/ofis/${ben.ofis}`);
-    m = [null, ben.ofis, undefined];
-  }
+  const m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(kullanim|cihaz))?$/.exec(location.hash);
   if (m) {
     if (ekran?.ofisId === m[1]) {
       ekran.bolum(m[2] ?? 'calisma');
       return;
     }
-    const e = ofisEkrani(m[1], m[2] ?? 'calisma', {musteri: ben.rol === 'musteri'});
+    const e = ofisEkrani(m[1], m[2] ?? 'calisma');
     goster(e.kok, {baslik: 'Ofis'});
     ekran = e;
     return;
@@ -169,11 +163,11 @@ function davetEkrani() {
 
 function davetVer() {
   const govde = h('div', {class: 'pencere-form'}, yukleniyor('Davet kodu üretiliyor'));
-  const d = pencere('Kullanıcı davet et', govde);
+  const d = pencere('Ekibe kullanıcı ekle', govde);
   api('/davet', {yontem: 'POST', govde: {}}).then(r => {
     const adres = `${location.origin}/#/davet`;
     govde.replaceChildren(
-      h('p', {text: 'Bu kodu davet ettiğiniz kişiye iletin. Kişi aşağıdaki adreste kendi kullanıcı adını ve parolasını belirler.'}),
+      h('p', {text: 'Panel yalnız KAOS ekibi içindir; müşteriye kod vermeyin. Bu kodu ekip arkadaşınıza iletin. Kişi aşağıdaki adreste kendi kullanıcı adını ve parolasını belirler.'}),
       h('div', {class: 'alan'}, h('div', {class: 'kucuk-baslik', text: 'Davet kodu'}), h('div', {class: 'esleme-kod sayi', text: r.kod})),
       h('div', {class: 'alan'}, h('div', {class: 'kucuk-baslik', text: 'Adres'}), h('code', {text: adres})),
       h('p', {class: 'soluk', text: 'Kod bir kez kullanılır ve 7 gün geçerlidir. Bu pencere kapanınca kod bir daha gösterilmez. Davet edilen kişi bütün ofisleri görür ve yönetir.'}),
@@ -211,7 +205,7 @@ function ofislerEkrani() {
     h('div', {class: 'sayfa-ust'},
       h('div', {}, h('h1', {text: 'Ofisler'}), sayac),
       h('div', {class: 'dugme-sira'},
-        h('button', {type: 'button', class: 'dugme ikincil', on: {click: davetVer}}, 'Kullanıcı davet et'),
+        h('button', {type: 'button', class: 'dugme ikincil', on: {click: davetVer}}, 'Ekibe kullanıcı ekle'),
         h('button', {type: 'button', class: 'dugme birincil', on: {click: yeniOfis}}, ik('arti'), 'Yeni ofis'))),
     liste,
     dahaFazla);

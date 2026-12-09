@@ -85,7 +85,7 @@ const taniSatiri = (k, v) => {
   return [k.replace(/_/g, ' '), typeof v === 'boolean' ? (v ? 'evet' : 'hayır') : v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)];
 };
 
-export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
+export function ofisEkrani(ofisId, ilkBolum) {
   const S = {
     id: ofisId,
     detay: null,
@@ -162,7 +162,7 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
 
   const kok = h('section', {class: 'ofis-ekran'},
     h('div', {class: 'ofis-ust'},
-      musteri ? h('span', {class: 'geri-bag', 'aria-hidden': 'true'}) : h('a', {class: 'geri-bag', href: '#/'}, ik('geri'), 'Ofisler'),
+      h('a', {class: 'geri-bag', href: '#/'}, ik('geri'), 'Ofisler'),
       h('div', {class: 'ofis-kimlik'}, el.baslik, el.program, el.aski),
       h('div', {class: 'ofis-eylem'}, el.kapi, yenileDugme),
     ),

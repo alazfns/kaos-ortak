@@ -20,7 +20,7 @@ import {
   simdi,
   type Uzak,
 } from './ortak';
-import {type Dizin, OTURUM_MUTLAK_SN, type Sonuc} from './dizin';
+import {type Dizin, OTURUM_MUTLAK_SN, type Sonuc, YONETIM_OZETI} from './dizin';
 import {KOMUTLAR, type OfisKayit} from './ofis';
 import {kurulumDosyasi} from './kurulum-dosyasi';
 
@@ -258,18 +258,35 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
   const rota = rotaBul(req.method, url.pathname);
   if (!rota) return bos();
 
+  // Claude/araç erişimi (araclar/merkez.py): çerez yerine panel sırrıyla imzalı istek. Ortakla aynı yetki.
+  // Başlık X-KAOS-Api: `zaman.H(PANEL_SECRET, "api:" + zaman + " " + YÖNTEM + " " + yol?sorgu + " " + sha256(gövde))`.
+  // İmza yöntem, yol ve gövdeye bağlı; 5 dakikadan eski imza geçmez. Yanlış imza: gövdesiz 404 (uç varlığı belli olmasın).
+  const apiBasligi = req.headers.get('X-KAOS-Api');
   let g: Record<string, unknown> = {};
+  let govde: ArrayBuffer | null = null;
   if (req.method === 'POST') {
-    const red = durumDenetimi(req, env, url);
-    if (red) return red;
-    const b = await govdeOku(req, SAHIP_GOVDE_SINIRI);
-    const j = b && jsonNesne(b);
+    if (!apiBasligi) {
+      const red = durumDenetimi(req, env, url);
+      if (red) return red;
+    }
+    govde = await govdeOku(req, SAHIP_GOVDE_SINIRI);
+    const j = govde && jsonNesne(govde);
     if (!j) return hata(400, 'istek');
     g = j;
   }
 
-  const ham = cerezOku(req, CEREZ);
-  const ozet = ham && /^[A-Za-z0-9_-]{43}$/.test(ham) ? await sha256hex(ham) : null;
+  let ozet: string | null;
+  if (apiBasligi) {
+    const [z, imza] = apiBasligi.split('.');
+    const zaman = Number(z);
+    const beklenen = await hmacHex(env.PANEL_SECRET!, `api:${z} ${req.method} ${url.pathname}${url.search} ${await sha256hex(govde ?? '')}`);
+    if (!imza || !Number.isSafeInteger(zaman) || Math.abs(simdi() - zaman) > 300 || !sabitEsit(imza, beklenen)) return bos();
+    if (rota.ad === 'kurulum' || rota.ad === 'giris' || rota.ad === 'davetKabul' || rota.ad === 'cikis') return bos();
+    ozet = YONETIM_OZETI;
+  } else {
+    const ham = cerezOku(req, CEREZ);
+    ozet = ham && /^[A-Za-z0-9_-]{43}$/.test(ham) ? await sha256hex(ham) : null;
+  }
   const d = dizin(env);
   const ip = istemciIp(req);
   const koken = panelKoken(env, url);
@@ -308,7 +325,7 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
       return sonucCevabi(await d.programDegistir(g.ofis, g.program));
     }
     case 'rolYonetim': {
-      // Arayüzsüz: hesabın rolünü değiştirir. {kullanici, ofis: uuid} = müşteri, {kullanici, ofis: null} = ortak; kullanici yoksa liste.
+      // Arayüzsüz: {kullanici} hesabı ortak yapar; kullanici yoksa liste. Ofise bağlı (müşteri) hesap artık açılamaz.
       const [z, imza] = (req.headers.get('X-KAOS-Yonetim') ?? '').split('.');
       const zaman = Number(z);
       const beklenen = await hmacHex(env.PANEL_SECRET!, `admin:${z}.rol`);
@@ -334,7 +351,6 @@ async function sahipUcu(req: Request, env: Env, url: URL): Promise<Response> {
   const o = await d.oturum(ozet, rota.ofis);
   if (!o) return hata(401, 'oturum');
   if (!o.ofis) return bos();
-  // Ofise bağlı hesap kendi ofisinde ortakla aynı yetkiye sahip; yalnız başka ofisleri görmez (oturum() bunu süzer).
   const ofis = ofisNesnesi(env, rota.ofis);
   const q = url.searchParams;
   const sonuc = (v: JsonNesne | null) => (v ? json(v) : bos());
