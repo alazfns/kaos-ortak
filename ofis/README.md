@@ -40,6 +40,13 @@ Hepsi `ofis/` klasöründen `python -m kaos_ofis <komut>` ile çalışır. Veri 
 `masaustu` (`{"kip": "ayni_oturum"}` ya da `"yurutucu"`), `model` (takma adlar), `canli_ayrinti`, `kalp_sn`,
 `cekirdek` (çekirdek `Ayar` alanlarını geçersiz kılar).
 
+**İlk hafta "yalnız izle"** (`"yalniz_izle": true`, varsayılan kapalı; `cekirdek` bölümü bunu kapatamaz): bot muhasebe programına
+yazmaz (yazma araçlarının tek geçidi çekirdekte `dongu.py` `_calistir_ic`: araç hiç çalıştırılmaz, programı yalnız okur ve
+`side_effects` tablosuna `yapardim` kaydı yazar; kalem 4. sınıfa, "yetkilinin üstlendiği", alınır, iş "tamamlandı" sayılmaz).
+Yetkili olmayan alıcıya giden mesaj kuyruğunda `yalniz_izle_tutuldu` olarak bekler, gönderilmez (`cekirdek.py` `outbox_gonder`).
+Yetkiliye (ofis personeli, panel) giden durum/soru/rapor mesajları gider; kapanış raporu "yazsaydım şunları yapardım" listesini içerir.
+Ofise özel kod yok: hafta bitince bayrak `false` yapılıp servis yeniden başlatılır.
+
 ## Merkeze ne gider, ne gitmez
 
 Giden olaylar yalnız üst veridir: görev durumu, sayılar, araç adı ve sonuç hâli, token sayıları. Belge içeriği,

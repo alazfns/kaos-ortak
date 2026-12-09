@@ -23,6 +23,8 @@ export interface Env {
   GATE_YONETIM_URL?: string;
   MODEL_YONETIM_URL?: string;
   PBKDF2_TUR?: string;
+  /** İsteğe bağlı JSON: model adı -> {giris, cikis, onbellek?, yazma?} (milyon belirteç başına USD). Tanımsızsa tutar gösterilmez. */
+  FIYATLAR?: string;
   /** Yalnız yerel test: "1" ise eşleştirme kodu süresi istekle kısaltılabilir. Yayında TANIMLANMAZ. */
   TEST_KISA_SURE?: string;
 }

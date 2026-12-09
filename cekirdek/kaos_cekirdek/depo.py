@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS outbox(
   state TEXT, created_at REAL, sent_at REAL, tries INTEGER DEFAULT 0, remote_id TEXT);
 CREATE TABLE IF NOT EXISTS usage(
   id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, step INTEGER, profile TEXT,
-  provider TEXT, model TEXT, input INTEGER, cached INTEGER, output INTEGER, at REAL);
+  provider TEXT, model TEXT, input INTEGER, cached INTEGER, output INTEGER, at REAL, cache_write INTEGER);
 CREATE TABLE IF NOT EXISTS office_state(k TEXT PRIMARY KEY, v TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS office_commands(
   id TEXT PRIMARY KEY, name TEXT, task_id TEXT, source TEXT, ok INTEGER, result TEXT, at REAL);
@@ -83,7 +83,8 @@ CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 #   3: office_state (ofis geneli durdurma), office_commands (komut bir kez uygulanır)
 #   4: tasks.wait_kind (dış beklemenin türü: masaüstünü bekleyen iş, masaüstü dönmeden uyandırılmaz)
 #   5: decisions.docs (kararın kapsadığı belge/satırlar), questions.taxpayer + questions.cond (görevler arası soru hafızası)
-SURUM = 5
+#   6: usage.cache_write (önbelleğe yazılan belirteç; eski satırlar NULL = bilinmiyor/0)
+SURUM = 6
 # Eski veritabanlarına eklenecek sütunlar (CREATE TABLE IF NOT EXISTS var olan tabloya sütun eklemez).
 EK_SUTUNLAR = {
     "tasks": [("sig", "TEXT"), ("kind", "TEXT"), ("recipe", "TEXT"), ("target", "TEXT"),
@@ -93,6 +94,7 @@ EK_SUTUNLAR = {
     "decisions": [("scope", "TEXT DEFAULT 'mukellef'"), ("authority", "TEXT"), ("replaced_at", "REAL"), ("docs", "TEXT")],
     "questions": [("taxpayer", "TEXT"), ("cond", "TEXT")],
     "outbox": [("remote_id", "TEXT")],
+    "usage": [("cache_write", "INTEGER")],
 }
 
 
@@ -213,6 +215,6 @@ class Depo:
         return cur.rowcount == 1
 
     def kullanim_yaz(self, tid: str, step: int, profil: str, k) -> None:
-        self.x("INSERT INTO usage(task_id,step,profile,provider,model,input,cached,output,at) "
-               "VALUES(?,?,?,?,?,?,?,?,?)", tid, step, profil, k.saglayici, k.model,
-               k.giris, k.onbellek, k.cikis, simdi())
+        self.x("INSERT INTO usage(task_id,step,profile,provider,model,input,cached,output,at,cache_write) "
+               "VALUES(?,?,?,?,?,?,?,?,?,?)", tid, step, profil, k.saglayici, k.model,
+               k.giris, k.onbellek, k.cikis, simdi(), getattr(k, "yazma", 0) or 0)

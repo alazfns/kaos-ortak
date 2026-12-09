@@ -2,6 +2,22 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 05:24 · [Alaz] paket: aylık tavan, yalnız izle kipi, 12 vakalık ölçüm düzeneği (+ token tesisatı yayını)
+- Dosyalar: `merkez/model/src/index.ts`, `merkez/model/test/*`, `cekirdek/kaos_cekirdek/{ayar,araclar,dongu,cekirdek,mesajlar}.py`, `ofis/kaos_ofis/ayarlar.py`, `cekirdek/tests/test_yalniz_izle.py`, `cekirdek/tests/test_belirsiz_yazma.py`, `olcum/` (yeni)
+- Ne: model geçidinde ofis başına aylık belirteç tavanı (`AYLIK_TAVAN` ya da `/v1/yonetim/ofis`; tanımsızsa yok, aşınca 429 `aylik_tavan`).
+  `ofis.json` `yalniz_izle: true`: programa yazma ve yetkili dışına mesaj yok, `side_effects.state='yapardim'` kaydı + kapanışta "yapardım" listesi.
+  `olcum/`: 12 anonim vakayı sahte programla koşan düzenek (SahteModel 12/12; gerçek model komutu README'de). Ölçüm, belirsiz yazma kaleminin 6'ya alınamadığı boşluğu buldu, `dongu.py`'de düzeltildi.
+  İki Sonnet ajanı paralel yazdı (paket + token tesisatı); Alaz tarafı doğruladı ve yayınladı.
+- Doğrulama: çekirdek 126/126, ofis 35/35, ölçüm 10/10, panel e2e 180/180, model e2e 67/67 (yerel geçit), tsc temiz. Model ve panel yayınlandı; canlı Ediz Deneme sayfası yeni şemayla açıldı.
+- Durum: bitti. Açık: aylık tavan dolunca çekirdek `aylik_tavan`ı ayrıca tanımıyor (iş ay sonuna kadar yeniden dener, yetkiliye haber gitmez); yalnız izlede `hedef_sec` çalışıyor; tekrar sayacı için `dongu.py`'de ayrı işaret gerekiyor; `FIYATLAR` girilmedi (tutar görünmez); gerçek modelle ölçüm koşulmadı.
+
+## 2026-12-09 05:13 · [Alaz] token tesisatı: önbellek yazma, adım başına belirteç, tahmini tutar
+- Dosyalar: `cekirdek/kaos_cekirdek/model.py`, `cekirdek/kaos_cekirdek/depo.py` (SURUM 6, `usage.cache_write`), `cekirdek/tests/test_belirtec.py`, `ofis/kaos_ofis/olaylar.py` (kullanım olayına tek alan: `yazma`), `merkez/panel/src/{ofis,fiyat,ortak}.ts`, `merkez/panel/public/ofis.js`, `merkez/panel/wrangler.jsonc` (boş `FIYATLAR`), `merkez/panel/README.md`, `merkez/panel/test/e2e.mjs`
+- Ne: Anthropic `cache_creation_input_tokens` ve OpenAI uyumlu `cache_write_tokens` okunur; panelde adım başına giriş/önbellek/yazma/çıkış, Kullanım sekmesinde `FIYATLAR` değişkeniyle günlük/aylık tahmini tutar (tanımsızsa tutar yok).
+- Neden: Alaz her ofiste ne kadar belirteç yakıldığını ve tahmini maliyeti panelden görmek istiyor.
+- Doğrulama: panel e2e 180/180, tsc temiz, çekirdek 116/116 (108 + 8 yeni), ofis testleri 35/35. Arayüz tarayıcıda görülmedi, canlıya yayın yok.
+- Durum: bitti. Tekrar engeli sayacı yok: olay gelmiyor (`dongu.py` tarafında olay gerekir).
+
 ## 2026-12-09 05:02 · [Alaz] panel: tek ofis hesabı kendi ofisinde tam yetkili; Ediz'in hesabı Ediz Deneme'ye bağlandı
 - Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/app.js`, `merkez/panel/public/ofis.js`, `merkez/panel/test/e2e.mjs`
 - Ne: ofise bağlı hesap artık kendi ofisinde ortakla aynı şeyi yapar (eşleştirme kodu, cihaz iptali, askı, davet). Tek sınır: başka ofisleri görmez,

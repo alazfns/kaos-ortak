@@ -118,7 +118,8 @@ class OlayUretici:
             olaylar.append(({"id": f"k:{u['task_id']}:{u['step']}:{u['id']}", "zaman": u["at"], "tur": "kullanim",
                              "gorev": u["task_id"],
                              "veri": {"adim": u["step"], "profil": u["profile"], "saglayici": u["provider"], "model": u["model"],
-                                      "giris": u["input"], "onbellek": u["cached"], "cikis": u["output"]}}, {}))
+                                      "giris": u["input"], "onbellek": u["cached"], "cikis": u["output"],
+                                      "yazma": u["cache_write"]}}, {}))
 
         # Uygulanan komutlar (kapıdan, kalp atışından ya da ofisteki komut satırından): sonucu merkeze bildirilir.
         yeni_komut = komut_i

@@ -9,7 +9,7 @@ Sağlayıcı anahtarı yalnız buradadır; ofiste model anahtarı durmaz. Sözle
 | Dosya | Ne |
 | --- | --- |
 | `src/index.ts` | Worker ve `OfisModel` (ofis başına bir Durable Object): kimlik, takma ad → model eşlemesi, sağlayıcı çağrısı, sayaç, günlük tavan, hız sınırı, yönetim uçları |
-| `test/e2e.mjs` | Uçtan uca test (yalnız Node 22 yerleşikleri), 37 denetim; yerelde ve yayında aynı dosya |
+| `test/e2e.mjs` | Uçtan uca test (yalnız Node 22 yerleşikleri), 67 denetim; yerelde ve yayında aynı dosya (`AYLIK_VAR_TEST=1` ile `AYLIK_TAVAN` varsayılan denetimi de koşar: sunucuyu `--var AYLIK_TAVAN:1` ile başlatıp yalnız o denetimlere bakın, diğerleri tavan yüzünden düşer) |
 | `wrangler.jsonc` | Yayın ayarı: `AI` bağı (Workers AI), `PROFILLER`, `SAGLAYICILAR`; tek sır `MODEL_SECRET` |
 | `wrangler.yerel.jsonc` | Yerel ayar: Workers AI bağı yok, modelsiz deneme sağlayıcısı (`SAHTE_SAGLAYICI=1`, model adı `yanki`) |
 
@@ -21,7 +21,14 @@ Kurallar:
   söyler (`workers-ai/@cf/meta/…`).
 - **İçerik saklanmaz.** Sayaç yalnız sayı tutar. Kullanımı bilinmeyen çağrı sıfır yazılmaz, ayrı sayılır.
 - **Sınırlar:** ofis başına dakikada 60 istek (61. istek 429 `hiz`), isteğe bağlı günlük belirteç tavanı (429
-  `gunluk_tavan` + `Retry-After`). Gün UTC ile döner.
+  `gunluk_tavan` + `Retry-After`) ve **aylık belirteç tavanı** (429 `aylik_tavan` + ay sonuna kadar `Retry-After`; gövdede
+  ayrıca `{"hata":"aylik_tavan"}`). Gün ve ay UTC ile döner. Aylık tavan ofis başına yönetim ucundan yazılır
+  (`POST /v1/yonetim/ofis {"ofis","aylik_tavan":N}`, `0` = bu ofiste tavan yok) ya da varsayılan olarak `AYLIK_TAVAN`
+  değişkeninden gelir: tek sayı (`"2000000"`, her ofis) ya da `{"<ofis_id>": N, "*": N}`; ofis ayarı değişkenin önündedir;
+  ikisi de yoksa tavan yoktur (eski davranış). Tavan, çağrı başında bu ayki toplamla denetlenir: son çağrı tavanı aşabilir
+  (çağrının kendisi kesilmez). `X-KAOS-Kalan` günlük ve aylık kalanın küçüğünü verir; `/v1/yonetim/kullanim` cevabı `ay_toplam`
+  ve `aylik_tavan_etkin` taşır. Çekirdek 429'u (`model.py`) kota sınıfına koyar: iş "model geçici olarak yanıt vermiyor (kota)"
+  diye dış beklemeye geçer ve artan aralıkla yeniden dener.
 - Yanlış ya da imzasız yönetim isteği gövdesiz 404 alır.
 
 Yayındaki eşleme (9 Aralık 2026): iki takma ad da Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. Bu model

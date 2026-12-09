@@ -298,6 +298,29 @@ def yazma_yurut(depo: D.Depo, tid: str, kalem: str, a: AracTanimi, girdi: dict, 
     return {"durum": "kaydedildi_ve_dogrulandi", "kanit": kanit}
 
 
+def yazma_taklit(depo: D.Depo, tid: str, kalem: str, a: AracTanimi, girdi: dict, on_ek: str = "") -> dict:
+    """"Yalnız izle" kipinde yazma aracının yerine geçer: programa YAZMAZ (a.yurut hiç çağrılmaz).
+    Programı yalnız okur (a.ara) ve ne yapılacağını "yapardım" kaydı olarak diske yazar.
+    Kalem 4. sınıfa (yetkilinin üstlendiği) alınır: kayıt yapılmadığı için "tamamlandı" sayılmaz, iş de takılmaz."""
+    assert a.anahtar and a.ara
+    anahtar = f"yapardim:{tid}:{a.ad}:{on_ek}{a.anahtar(girdi)}"
+    mevcut = sureli(lambda: a.ara(girdi), a.zaman_asimi)
+    ozet = {"arac": a.ad, "kalem": kalem, "girdi": girdi, "programda_zaten_var": mevcut is not None}
+    with depo.islem():
+        depo.x("INSERT OR IGNORE INTO side_effects(key,task_id,item_id,tool,input,state,result,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+               anahtar, tid, kalem, a.ad, _js(girdi), "yapardim", _js(ozet), D.simdi())
+        depo.x("UPDATE task_items SET evidence=?, klass=?, basis=?, updated_at=? WHERE task_id=? AND item_id=?",
+               _js({"yapardim": anahtar}), D.YETKILIDE,
+               "yalnız izle: programa yazılmadı, 'yapardım' kaydı alındı", D.simdi(), tid, kalem)
+    return {"durum": "yalniz_izle_yazilmadi", "yapardim": girdi, "programda_zaten_var": mevcut is not None,
+            "not": "Yalnız izleme kipi: programa YAZILMADI; yapılacak iş kayda alındı, yetkiliye rapor gider. Bu kalem için başka bir şey yapma."}
+
+
+def yapardim_kayitlari(depo: D.Depo, tid: str) -> list[dict]:
+    return [json.loads(r["result"]) for r in
+            depo.q("SELECT result FROM side_effects WHERE task_id=? AND state='yapardim' ORDER BY rowid", tid)]
+
+
 def _kapat(depo: D.Depo, anahtar: str, kalem: str, tid: str, kanit: Any, durum: str) -> None:
     with depo.islem():
         depo.x("UPDATE side_effects SET state=?, result=?, item_id=COALESCE(item_id, ?), updated_at=? WHERE key=?",

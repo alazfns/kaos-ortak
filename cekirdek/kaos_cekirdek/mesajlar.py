@@ -33,6 +33,18 @@ def kismi(ozet: str, kalemler) -> str:
     return f"{govde}\nDoğrulanan: {len(tamam)} kalem. Açık kalanlar:\n" + "\n".join(satirlar)
 
 
+def yapardim(ozet: str, kayitlar: list[dict]) -> str:
+    """Yalnız izle kipinde kapanış raporu: programa yazılmadı, yapılacaklar listelenir."""
+    if not kayitlar:
+        return ozet
+    satirlar = []
+    for k in kayitlar:
+        g = ", ".join(f"{a}={v}" for a, v in (k.get("girdi") or {}).items())
+        satirlar.append(f"- {k.get('arac')} ({k.get('kalem')}): {g}" + (" [programda zaten var]" if k.get("programda_zaten_var") else ""))
+    basi = (ozet.strip() + "\n") if ozet.strip() else ""
+    return basi + "Yalnız izleme kipindeyim, programa hiçbir şey yazmadım. Yazsaydım şunları yapardım:\n" + "\n".join(satirlar)
+
+
 def takildi(sebep: str) -> str:
     return f"Bu işte ilerleyemedim ({sebep}). Kontrol etmeniz gerekiyor; kayıtlar korunuyor."
 

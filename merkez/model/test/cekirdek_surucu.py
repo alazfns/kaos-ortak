@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Çekirdeğin OpenAIUyumlu sürücüsü model geçidiyle konuşabiliyor mu ve hata sınıfları doğru mu?
-Kullanım: python cekirdek_surucu.py <taban_url> <gecerli_belirtec> <iptal_belirtec> <askida_belirtec> <tavan_belirtec>
+Kullanım: python cekirdek_surucu.py <taban_url> <gecerli_belirtec> <iptal_belirtec> <askida_belirtec> <tavan_belirtec> <aylik_belirtec>
 Çıkış kodu 0 = hepsi geçti. e2e.mjs tarafından çağrılır."""
 import os
 import sys
@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from kaos_cekirdek.model import (Arac, Istek, ModelHatasi, ModelKatmani, OpenAIUyumlu,  # noqa: E402
                                  GECICI, KALICI, KOTA)
 
-taban, gecerli, iptal, askida, tavan = sys.argv[1:6]
+taban, gecerli, iptal, askida, tavan, aylik = sys.argv[1:7]
 hata = 0
 
 
@@ -45,6 +45,7 @@ denetle("yanlış anahtar kalıcı hata", sinif(gecerli[:-4] + "0000") == KALICI
 denetle("iptal edilmiş kimlik kalıcı hata", sinif(iptal) == KALICI)
 denetle("askıdaki ofis geçici hata", sinif(askida) == GECICI)
 denetle("günlük tavan kota hatası", sinif(tavan) == KOTA)
+denetle("aylık tavan kota hatası (model kullanılamıyor yoluyla aynı sınıf)", sinif(aylik) == KOTA)
 denetle("sağlayıcı kapalı geçici hata", sinif(gecerli, "[hata-503]") == GECICI)
 denetle("sağlayıcı kotası kota hatası", sinif(gecerli, "[hata-429]") == KOTA)
 denetle("bilinmeyen takma ad kalıcı hata", sinif(gecerli, model="kaos-olmayan") == KALICI)

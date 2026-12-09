@@ -24,6 +24,9 @@ class Ayar:
     son_adim_sayisi: int = 8           # bağlama giren son adım sayısı
     dis_bekleme_sn: tuple = (60, 300, 1800, 7200)
     deneme_receteleri: bool = False    # True: canli=False reçeteler de eşleşir. Gerçek ofiste KAPALI kalır.
+    # "İlk hafta yalnız izle": True iken yazma araçları programa YAZMAZ (yalnız "yapardım" kaydı tutulur) ve
+    # yetkili olmayan alıcıya mesaj gitmez. Tek geçit: dongu._calistir_ic (yazma) ve cekirdek.outbox_gonder (mesaj).
+    yalniz_izle: bool = False
 
     @classmethod
     def dosyadan(cls, yol: str) -> "Ayar":

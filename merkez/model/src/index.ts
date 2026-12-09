@@ -10,6 +10,7 @@ export interface Env {
   AI?: {run(model: string, input: unknown): Promise<unknown>};
   PROFILLER?: string;      // JSON: {"kaos-muhakeme": {"saglayici": "workers-ai", "model": "@cf/..."}}
   SAGLAYICILAR?: string;   // JSON: {"ad": {"taban": "https://.../v1", "anahtar": "SIR_ADI"}}
+  AYLIK_TAVAN?: string;    // varsayılan aylık belirteç tavanı: tek sayı ("2000000") ya da {"ofis_id": n, "*": n}; yok = tavan yok
   KAPALI?: string;         // "1": bütün çağrılar 503
   SAHTE_SAGLAYICI?: string; // "1": yalnız yerel testte, modelsiz deneme sağlayıcısı
   [k: string]: unknown;
@@ -249,9 +250,14 @@ async function sohbet(request: Request, env: Env): Promise<Response> {
   if (!TAKMA_RE.test(takma) || !Array.isArray(govde.messages) || !govde.messages.length) return hata(400, 'istek', 'model ve messages zorunlu');
   if (govde.stream === true) return hata(400, 'istek', 'akış (stream) desteklenmiyor');
 
-  const izin = await nesneCagir<Izin>(env, k.ofis, '/izin', {nesil: k.nesil});
+  const izin = await nesneCagir<Izin>(env, k.ofis, '/izin', {nesil: k.nesil, ofis: k.ofis});
   if (!izin.izin) {
-    return hata(izin.http ?? 503, izin.kod ?? 'saglayici', izin.mesaj ?? 'izin yok', izin.sonra_sn ? {'Retry-After': String(izin.sonra_sn)} : {});
+    const ek: Record<string, string> = izin.sonra_sn ? {'Retry-After': String(izin.sonra_sn)} : {};
+    if (izin.kod === 'aylik_tavan') {
+      // Çekirdek 429'u kota sınıfına koyar; "hata" alanı insan/betik için açık işarettir.
+      return json({hata: 'aylik_tavan', error: {type: 'kaos_model', code: 'aylik_tavan', message: izin.mesaj ?? 'aylık model kullanım tavanı doldu'}}, 429, ek);
+    }
+    return hata(izin.http ?? 503, izin.kod ?? 'saglayici', izin.mesaj ?? 'izin yok', ek);
   }
   const p = izin.profiller?.[takma] ?? ayristir<Record<string, Profil>>(env.PROFILLER, {})[takma];
   if (!p?.saglayici || !p?.model) return hata(400, 'istek', `bilinmeyen model takma adı: ${takma}`);
@@ -311,7 +317,7 @@ export default {
       const ofis = url.searchParams.get('ofis') ?? '';
       const gun = url.searchParams.get('gun') ?? '';
       if (!ID_RE.test(ofis) || (gun && !/^\d{4}-\d{2}-\d{2}$/.test(gun))) return yok();
-      return json(await nesneCagir(env, ofis, `/kullanim?gun=${gun}`));
+      return json(await nesneCagir(env, ofis, `/kullanim?gun=${gun}&ofis=${ofis}`));
     }
 
     if (yol === '/v1/yonetim/dene' && request.method === 'POST') {
@@ -343,7 +349,7 @@ export default {
 
 // --------------------------------------------------------------------------- ofis başına sayaç ve ayar
 
-type Ayar = {nesil_min: number; askida: boolean; gunluk_tavan: number; profiller: Record<string, Profil>};
+type Ayar = {nesil_min: number; askida: boolean; gunluk_tavan: number; aylik_tavan: number | null; profiller: Record<string, Profil>};
 
 export class OfisModel implements DurableObject {
   private dakika: number[] = [];
@@ -359,7 +365,7 @@ export class OfisModel implements DurableObject {
   }
 
   private ayar(): Ayar {
-    const a: Ayar = {nesil_min: 1, askida: false, gunluk_tavan: 0, profiller: {}};
+    const a: Ayar = {nesil_min: 1, askida: false, gunluk_tavan: 0, aylik_tavan: null, profiller: {}};
     for (const r of this.ctx.storage.sql.exec<{k: string; v: string}>('SELECT k, v FROM ayar')) {
       try { (a as Record<string, unknown>)[r.k] = JSON.parse(r.v); } catch { /* bozuk kayıt yok sayılır */ }
     }
@@ -375,12 +381,39 @@ export class OfisModel implements DurableObject {
     return Number(r.t) || 0;
   }
 
+  /** Bu ayki (UTC) toplam belirteç. */
+  private buAyki(): number {
+    const r = this.ctx.storage.sql.exec<{t: number}>('SELECT COALESCE(SUM(giris + cikis), 0) AS t FROM sayac WHERE gun >= ? AND gun < ?', ...this.ayAraligi()).one();
+    return Number(r.t) || 0;
+  }
+
+  private ayAraligi(): [string, string] {
+    const n = new Date();
+    const bas = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1));
+    const son = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1));
+    return [bas.toISOString().slice(0, 10), son.toISOString().slice(0, 10)];
+  }
+
+  /** Etkin aylık tavan: ofise yazılmış ayar, yoksa AYLIK_TAVAN değişkeni; 0 ya da tanımsız = tavan yok. */
+  private aylikTavan(a: Ayar, ofis?: string): number {
+    if (a.aylik_tavan !== null) return a.aylik_tavan;
+    const ham = this.env.AYLIK_TAVAN;
+    if (!ham) return 0;
+    const t = ham.trim();
+    let v: unknown = Number(t);
+    if (!Number.isFinite(v) || t === '') {
+      const o = ayristir<Record<string, unknown>>(t, {});
+      v = (ofis && o[ofis] !== undefined) ? o[ofis] : o['*'];
+    }
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const sql = this.ctx.storage.sql;
 
     if (url.pathname === '/izin') {
-      const m = (await request.json()) as {nesil: number; yalniz_bak?: boolean};
+      const m = (await request.json()) as {nesil: number; ofis?: string; yalniz_bak?: boolean};
       const a = this.ayar();
       if (m.nesil < a.nesil_min) return json({izin: false, http: 403, kod: 'iptal', mesaj: 'cihaz kimliği iptal edilmiş; yeniden eşleştirme gerekli'});
       if (a.askida) return json({izin: false, http: 503, kod: 'askida', mesaj: 'ofis merkezden askıya alınmış', sonra_sn: 300, profiller: a.profiller});
@@ -391,6 +424,16 @@ export class OfisModel implements DurableObject {
           const yarin = Math.ceil((Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1) - Date.now()) / 1000);
           return json({izin: false, http: 429, kod: 'gunluk_tavan', mesaj: 'günlük model kullanım tavanı doldu', sonra_sn: yarin, profiller: a.profiller});
         }
+      }
+      const aylik = this.aylikTavan(a, m.ofis);
+      if (aylik > 0) {
+        const aKalan = aylik - this.buAyki();
+        if (aKalan <= 0) {
+          const n = new Date();
+          const sonra = Math.ceil((Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1) - Date.now()) / 1000);
+          return json({izin: false, http: 429, kod: 'aylik_tavan', mesaj: 'aylık model kullanım tavanı doldu', sonra_sn: sonra, profiller: a.profiller});
+        }
+        kalan = kalan === null ? aKalan : Math.min(kalan, aKalan);
       }
       if (!m.yalniz_bak) {
         const now = Date.now();
@@ -424,6 +467,7 @@ export class OfisModel implements DurableObject {
       if (typeof m.nesil_min === 'number' && Number.isSafeInteger(m.nesil_min) && m.nesil_min > a.nesil_min) yaz('nesil_min', m.nesil_min);
       if (typeof m.askida === 'boolean') yaz('askida', m.askida);
       if (typeof m.gunluk_tavan === 'number' && m.gunluk_tavan >= 0) yaz('gunluk_tavan', Math.floor(m.gunluk_tavan));
+      if (typeof m.aylik_tavan === 'number' && m.aylik_tavan >= 0) yaz('aylik_tavan', Math.floor(m.aylik_tavan)); // 0 = bu ofiste tavan yok
       if (m.profiller && typeof m.profiller === 'object') yaz('profiller', m.profiller);
       return json({tamam: true, ...this.ayar()});
     }
@@ -434,7 +478,8 @@ export class OfisModel implements DurableObject {
       const son30 = sql.exec(`SELECT gun, SUM(cagri) AS cagri, SUM(giris) AS giris, SUM(cikis) AS cikis, SUM(bilinmeyen) AS bilinmeyen, SUM(hata) AS hata
         FROM sayac GROUP BY gun ORDER BY gun DESC LIMIT 30`).toArray();
       const a = this.ayar();
-      return json({gun, gunluk, son30, ayar: {nesil_min: a.nesil_min, askida: a.askida, gunluk_tavan: a.gunluk_tavan}, bugun_toplam: this.bugunku()});
+      return json({gun, gunluk, son30, ayar: {nesil_min: a.nesil_min, askida: a.askida, gunluk_tavan: a.gunluk_tavan, aylik_tavan: a.aylik_tavan},
+        aylik_tavan_etkin: this.aylikTavan(a, url.searchParams.get('ofis') ?? undefined), bugun_toplam: this.bugunku(), ay_toplam: this.buAyki()});
     }
 
     return yok();

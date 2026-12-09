@@ -22,14 +22,21 @@ import {
   type Uzak,
 } from './ortak';
 import type {Dizin} from './dizin';
+import {fiyatlariOku, tutarHesapla, type TutarNedeni} from './fiyat';
 import {type Hedef, YONETIM_YOLU, yonetimCagir, yonetimYapilandirildi} from './yonetim';
+
+// Var olan depolara sonradan eklenen sütunlar (CREATE TABLE IF NOT EXISTS var olan tabloya sütun eklemez).
+const EK_SUTUNLAR: Array<[string, string, string]> = [
+  ['gorevler', 'yazma', 'INTEGER NOT NULL DEFAULT 0'],
+  ['kullanim', 'yazma', 'INTEGER NOT NULL DEFAULT 0'],
+];
 
 const SEMA = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS gorevler (id TEXT PRIMARY KEY, durum TEXT, kanal TEXT, tur TEXT, olusturma INTEGER,
   guncelleme INTEGER NOT NULL DEFAULT 0, model_cagri INTEGER NOT NULL DEFAULT 0, arac_cagri INTEGER NOT NULL DEFAULT 0,
   kalem TEXT, notu TEXT, giris INTEGER NOT NULL DEFAULT 0, onbellek INTEGER NOT NULL DEFAULT 0, cikis INTEGER NOT NULL DEFAULT 0,
-  kullanim_cagri INTEGER NOT NULL DEFAULT 0, bilinmeyen INTEGER NOT NULL DEFAULT 0, son_adim INTEGER);
+  kullanim_cagri INTEGER NOT NULL DEFAULT 0, bilinmeyen INTEGER NOT NULL DEFAULT 0, son_adim INTEGER, yazma INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS gorevler_g ON gorevler(guncelleme DESC, id);
 CREATE TABLE IF NOT EXISTS adimlar (gorev TEXT NOT NULL, n INTEGER NOT NULL, zaman INTEGER, kaynak TEXT, araclar TEXT, PRIMARY KEY (gorev, n));
 CREATE TABLE IF NOT EXISTS olaylar (sira INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, tur TEXT, gorev TEXT, zaman INTEGER, alindi INTEGER);
@@ -40,14 +47,17 @@ CREATE TABLE IF NOT EXISTS komutlar (id TEXT PRIMARY KEY, ad TEXT NOT NULL, gore
 CREATE INDEX IF NOT EXISTS komutlar_o ON komutlar(olusturma);
 CREATE TABLE IF NOT EXISTS kullanim (gun TEXT NOT NULL, model TEXT NOT NULL, profil TEXT NOT NULL, saglayici TEXT,
   cagri INTEGER NOT NULL DEFAULT 0, giris INTEGER NOT NULL DEFAULT 0, onbellek INTEGER NOT NULL DEFAULT 0,
-  cikis INTEGER NOT NULL DEFAULT 0, bilinmeyen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (gun, model, profil));
+  cikis INTEGER NOT NULL DEFAULT 0, bilinmeyen INTEGER NOT NULL DEFAULT 0, yazma INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (gun, model, profil));
+CREATE TABLE IF NOT EXISTS adim_belirteci (gorev TEXT NOT NULL, n INTEGER NOT NULL, cagri INTEGER NOT NULL DEFAULT 0,
+  giris INTEGER NOT NULL DEFAULT 0, onbellek INTEGER NOT NULL DEFAULT 0, yazma INTEGER NOT NULL DEFAULT 0,
+  cikis INTEGER NOT NULL DEFAULT 0, bilinmeyen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (gorev, n));
 CREATE TABLE IF NOT EXISTS islemler (sira INTEGER PRIMARY KEY AUTOINCREMENT, tur TEXT NOT NULL, zaman INTEGER NOT NULL, surum INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS senkron (hedef TEXT PRIMARY KEY, surum INTEGER NOT NULL DEFAULT 0, iletilen INTEGER NOT NULL DEFAULT 0,
   deneme INTEGER NOT NULL DEFAULT 0, son_hata TEXT, son_deneme INTEGER, sonraki INTEGER);
 `;
 
 /** Saklama sınırları (README'de yazılı). Eşik aşılınca sınıra kadar budanır; her yazmada budanmaz. */
-export const SAKLAMA = {gorev: 500, adim: 300, olay: 2000, mesaj: 500, komut: 300, islem: 100, kullanimGun: 120};
+export const SAKLAMA = {gorev: 500, adim: 300, olay: 2000, mesaj: 500, komut: 300, islem: 100, kullanimGun: 120, adimBelirteci: 1000};
 const BUDAMA_PAYI = 1.1;
 
 export const GOREV_DURUMLARI = [
@@ -89,8 +99,12 @@ export type CihazCevabi = {durum: number; govde: JsonNesne | null; basliklar?: R
 type GorevSatiri = {
   id: string; durum: string | null; kanal: string | null; tur: string | null; olusturma: number | null; guncelleme: number;
   model_cagri: number; arac_cagri: number; kalem: string | null; notu: string | null; giris: number; onbellek: number;
-  cikis: number; kullanim_cagri: number; bilinmeyen: number; son_adim: number | null;
+  cikis: number; kullanim_cagri: number; bilinmeyen: number; son_adim: number | null; yazma: number;
 };
+type BelirtecSatiri = {n: number; cagri: number; giris: number; onbellek: number; yazma: number; cikis: number; bilinmeyen: number};
+function belirtecJson(b: BelirtecSatiri | undefined): JsonNesne | null {
+  return b ? {giris: b.giris, onbellek: b.onbellek, yazma: b.yazma, cikis: b.cikis, cagri: b.cagri, bilinmeyen: b.bilinmeyen} : null;
+}
 type KomutSatiri = {
   id: string; ad: string; gorev: string | null; durum: string; kaynak: string; olusturma: number; iletim: string | null;
   iletim_zaman: number | null; sonuc: string | null; sonuc_zaman: number | null;
@@ -132,7 +146,7 @@ export class OfisKayit extends DurableObject<Env> {
   private hazir(): boolean {
     if (this.kurulu === undefined) {
       this.kurulu = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length > 0;
-      if (this.kurulu) this.sql.exec(SEMA); // yeni sürümde eklenen tablolar için
+      if (this.kurulu) this.semaKur(); // yeni sürümde eklenen tablolar ve sütunlar için
     }
     return this.kurulu;
   }
@@ -164,8 +178,16 @@ export class OfisKayit extends DurableObject<Env> {
     this.koy('program', program);
   }
 
-  async kur(id: string, ad: string, program: string, olusturma: number): Promise<void> {
+  private semaKur() {
     this.sql.exec(SEMA);
+    for (const [tablo, ad, tip] of EK_SUTUNLAR) {
+      const var_ = this.sql.exec<{name: string}>(`PRAGMA table_info(${tablo})`).toArray().some(r => r.name === ad);
+      if (!var_) this.sql.exec(`ALTER TABLE ${tablo} ADD COLUMN ${ad} ${tip}`);
+    }
+  }
+
+  async kur(id: string, ad: string, program: string, olusturma: number): Promise<void> {
+    this.semaKur();
     this.kurulu = true;
     this.m = undefined;
     if (this.al('id', '')) return;
@@ -404,6 +426,8 @@ export class OfisKayit extends DurableObject<Env> {
         const giris = sayi(v.giris);
         const cikis = sayi(v.cikis);
         const onbellek = sayi(v.onbellek) ?? 0;
+        const yazma = sayi(v.yazma) ?? 0; // önbelleğe yazılan; eski ofis sürümü göndermez (0)
+        const adim = sayi(v.adim);
         // Bilinmeyen kullanım sıfır yazılmaz: "bilinmeyen" sayılır.
         const bilinmiyor = giris === null || cikis === null ? 1 : 0;
         const gi = giris ?? 0;
@@ -411,20 +435,29 @@ export class OfisKayit extends DurableObject<Env> {
         if (gorev) {
           this.gorevKocani(gorev, zaman);
           this.sql.exec(
-            'UPDATE gorevler SET giris = giris + ?, cikis = cikis + ?, onbellek = onbellek + ?, kullanim_cagri = kullanim_cagri + 1, bilinmeyen = bilinmeyen + ? WHERE id = ?',
-            gi, ci, onbellek, bilinmiyor, gorev,
+            'UPDATE gorevler SET giris = giris + ?, cikis = cikis + ?, onbellek = onbellek + ?, yazma = yazma + ?, kullanim_cagri = kullanim_cagri + 1, bilinmeyen = bilinmeyen + ? WHERE id = ?',
+            gi, ci, onbellek, yazma, bilinmiyor, gorev,
           );
+          if (adim !== null) {
+            // Adım başına toplam: aynı adımda birden çok model çağrısı olabilir (yeniden deneme, yedek model).
+            this.sql.exec(
+              `INSERT INTO adim_belirteci (gorev, n, cagri, giris, onbellek, yazma, cikis, bilinmeyen) VALUES (?, ?, 1, ?, ?, ?, ?, ?)
+               ON CONFLICT(gorev, n) DO UPDATE SET cagri = cagri + 1, giris = giris + excluded.giris, onbellek = onbellek + excluded.onbellek,
+                 yazma = yazma + excluded.yazma, cikis = cikis + excluded.cikis, bilinmeyen = bilinmeyen + excluded.bilinmeyen`,
+              gorev, adim, gi, onbellek, yazma, ci, bilinmiyor,
+            );
+          }
         }
         this.sql.exec(
-          `INSERT INTO kullanim (gun, model, profil, saglayici, cagri, giris, onbellek, cikis, bilinmeyen) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
+          `INSERT INTO kullanim (gun, model, profil, saglayici, cagri, giris, onbellek, yazma, cikis, bilinmeyen) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
            ON CONFLICT(gun, model, profil) DO UPDATE SET cagri = cagri + 1, giris = giris + excluded.giris,
-             onbellek = onbellek + excluded.onbellek, cikis = cikis + excluded.cikis, bilinmeyen = bilinmeyen + excluded.bilinmeyen,
+             onbellek = onbellek + excluded.onbellek, yazma = yazma + excluded.yazma, cikis = cikis + excluded.cikis, bilinmeyen = bilinmeyen + excluded.bilinmeyen,
              saglayici = COALESCE(excluded.saglayici, saglayici)`,
           istanbulGun(zaman),
           kisalt(v.model, 80) ?? 'bilinmiyor',
           kisalt(v.profil, 40) ?? '',
           kisalt(v.saglayici, 40),
-          gi, onbellek, ci, bilinmiyor,
+          gi, onbellek, yazma, ci, bilinmiyor,
         );
         return null;
       }
@@ -561,6 +594,24 @@ export class OfisKayit extends DurableObject<Env> {
       )
       .toArray();
     const sayfa = satirlar.slice(0, 100).reverse();
+    const bel = new Map(
+      this.sql
+        .exec<BelirtecSatiri>(
+          'SELECT n, cagri, giris, onbellek, yazma, cikis, bilinmeyen FROM adim_belirteci WHERE gorev = ? AND n >= ? AND n <= ?',
+          gid,
+          sayfa[0]?.n ?? 0,
+          sayfa[sayfa.length - 1]?.n ?? -1,
+        )
+        .toArray()
+        .map(b => [b.n, b] as const),
+    );
+    // Adıma bağlı belirteçlerin görev toplamı: arayüz bunu görev toplamıyla karşılaştırıp adıma bağlanamayan payı gösterir.
+    const adimToplam = this.sql
+      .exec<BelirtecSatiri>(
+        'SELECT 0 AS n, COALESCE(SUM(cagri),0) AS cagri, COALESCE(SUM(giris),0) AS giris, COALESCE(SUM(onbellek),0) AS onbellek, COALESCE(SUM(yazma),0) AS yazma, COALESCE(SUM(cikis),0) AS cikis, COALESCE(SUM(bilinmeyen),0) AS bilinmeyen FROM adim_belirteci WHERE gorev = ?',
+        gid,
+      )
+      .one();
     // Kapı, yeni bağlanan sekmeye son canlı olayları yeniden oynatır. Arayüz, `belirtec` toplamına zaten girmiş bir
     // kullanım olayını ikinci kez toplamasın diye bu göreve sayılmış son olayların kimliği de verilir. Pencere,
     // kapının tuttuğu olay sayısından (40) geniş olmalıdır.
@@ -570,7 +621,8 @@ export class OfisKayit extends DurableObject<Env> {
       .map(r => r.id);
     return {
       gorev: this.gorevJson(g),
-      adimlar: sayfa.map(a => ({n: a.n, zaman: a.zaman, kaynak: a.kaynak, araclar: JSON.parse(a.araclar ?? '[]') as Json})),
+      adimlar: sayfa.map(a => ({n: a.n, zaman: a.zaman, kaynak: a.kaynak, araclar: JSON.parse(a.araclar ?? '[]') as Json, belirtec: belirtecJson(bel.get(a.n))})),
+      adim_belirtec_toplam: belirtecJson(adimToplam),
       daha_eski: satirlar.length > 100 && sayfa[0] ? sayfa[0].n : null,
       sayilan_kullanim: sayilan,
     };
@@ -603,13 +655,46 @@ export class OfisKayit extends DurableObject<Env> {
       bas = istanbulGun(t - (n - 1) * 86400);
       bit = istanbulGun(t);
     }
-    const satirlar = this.sql
-      .exec<{gun: string; model: string; profil: string; saglayici: string | null; cagri: number; giris: number; onbellek: number; cikis: number; bilinmeyen: number}>(
-        'SELECT * FROM kullanim WHERE gun >= ? AND gun <= ? ORDER BY gun DESC, model, profil',
-        bas,
-        bit,
-      )
-      .toArray();
+    type KSatir = {gun: string; model: string; profil: string; saglayici: string | null; cagri: number; giris: number; onbellek: number; yazma: number; cikis: number; bilinmeyen: number};
+    const oku = (a: string, b: string) =>
+      this.sql.exec<KSatir>('SELECT * FROM kullanim WHERE gun >= ? AND gun <= ? ORDER BY gun DESC, model, profil', a, b).toArray();
+    const satirlar = oku(bas, bit);
+    // Tahmini tutar: yalnız FIYATLAR tanımlıysa. Fiyat yoksa hiçbir tutar alanı üretilmez (uydurma fiyat yok).
+    const fiyat = fiyatlariOku(this.env.FIYATLAR);
+    const fiyatVar = fiyat.modeller.size > 0;
+    let tutar: JsonNesne | null = null;
+    let satirTutar: JsonNesne[] = satirlar as unknown as JsonNesne[];
+    if (fiyatVar) {
+      const toplamla = (liste: KSatir[]) => {
+        let usd = 0;
+        let hesaplanamayan = 0;
+        let alt = false;
+        const eksik = new Set<string>();
+        for (const x of liste) {
+          const h = tutarHesapla(fiyat, x);
+          if (h.tutar === null) {
+            hesaplanamayan += 1;
+            eksik.add(x.model);
+          } else usd += h.tutar;
+          if (x.bilinmeyen > 0) alt = true;
+        }
+        return {usd, hesaplanamayan, eksik: [...eksik].slice(0, 10), alt_sinir: alt || hesaplanamayan > 0};
+      };
+      const bugunGun = istanbulGun(t);
+      const ayBasi = `${bugunGun.slice(0, 8)}01`;
+      const ay = oku(ayBasi, bugunGun);
+      tutar = {
+        para: 'USD',
+        secili: toplamla(satirlar),
+        bugun: toplamla(ay.filter(x => x.gun === bugunGun)),
+        ay: toplamla(ay),
+        ay_bas: ayBasi,
+      };
+      satirTutar = satirlar.map(x => {
+        const h = tutarHesapla(fiyat, x);
+        return {...x, tutar: h.tutar, tutar_neden: (h.neden ?? null) as TutarNedeni | null} as unknown as JsonNesne;
+      });
+    }
     let gecit: Json = null;
     if (yonetimYapilandirildi(this.env, 'model')) {
       // Model geçidi `gun` için yalnız boş ya da YYYY-AA-GG kabul eder (başkasına 404). Arayüzün gönderdiği gün
@@ -619,7 +704,15 @@ export class OfisKayit extends DurableObject<Env> {
       const r = await yonetimCagir(this.env, 'model', 'GET', `/v1/yonetim/kullanim?${q.toString()}`);
       gecit = r.ok ? {veri: (r.veri ?? null) as Json} : {hata: r.hata};
     }
-    return {bas, bit, kaynak: 'ofis_olaylari', satirlar, gecit};
+    return {
+      bas,
+      bit,
+      kaynak: 'ofis_olaylari',
+      satirlar: satirTutar,
+      gecit,
+      fiyat: {tanimli: fiyatVar, model_sayisi: fiyat.modeller.size, hata: fiyat.hata},
+      tutar,
+    };
   }
 
   async komutEkle(id: string, ad: string, gorev: string | null): Promise<{durum: number; govde: JsonNesne | null}> {
@@ -763,7 +856,7 @@ export class OfisKayit extends DurableObject<Env> {
       arac_cagri: g.arac_cagri,
       kalem: g.kalem ? (JSON.parse(g.kalem) as Json) : null,
       not: g.notu,
-      belirtec: {giris: g.giris, onbellek: g.onbellek, cikis: g.cikis, cagri: g.kullanim_cagri, bilinmeyen: g.bilinmeyen},
+      belirtec: {giris: g.giris, onbellek: g.onbellek, yazma: g.yazma ?? 0, cikis: g.cikis, cagri: g.kullanim_cagri, bilinmeyen: g.bilinmeyen},
       son_adim: g.son_adim,
     };
   }
@@ -801,6 +894,13 @@ export class OfisKayit extends DurableObject<Env> {
       this.sql.exec(
         `DELETE FROM gorevler WHERE id IN (SELECT id FROM gorevler ORDER BY guncelleme DESC, id ASC LIMIT -1 OFFSET ?)`,
         SAKLAMA.gorev,
+      );
+      this.sql.exec('DELETE FROM adim_belirteci WHERE gorev NOT IN (SELECT id FROM gorevler)');
+    }
+    for (const r of this.sql.exec<{gorev: string}>('SELECT gorev FROM adim_belirteci GROUP BY gorev HAVING COUNT(*) > ?', p(SAKLAMA.adimBelirteci)).toArray()) {
+      this.sql.exec(
+        'DELETE FROM adim_belirteci WHERE gorev = ? AND n NOT IN (SELECT n FROM adim_belirteci WHERE gorev = ? ORDER BY n DESC LIMIT ?)',
+        r.gorev, r.gorev, SAKLAMA.adimBelirteci,
       );
     }
     for (const r of this.sql.exec<{gorev: string}>('SELECT gorev FROM adimlar GROUP BY gorev HAVING COUNT(*) > ?', p(SAKLAMA.adim)).toArray()) {

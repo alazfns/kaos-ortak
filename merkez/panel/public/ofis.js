@@ -111,6 +111,8 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
     // sayilan: panelin o toplama kattığı olay kimlikleri; null ise henüz bilinmiyor (ayrıntı yüklenmedi), ekleme yapılmaz.
     kullanimOlay: new Map(),
     belirtecTaban: null,
+    // Adıma bağlı belirteçlerin görev toplamı (sunucudan); görev toplamıyla farkı "adıma bağlanamayan" paydır.
+    adimToplamTaban: null,
     sayilan: null,
     kimliksiz: 0,
     // Bu sekmede kapıdan özeti gelmiş görevler. Kapı anlıktır, panel kaydı toplu gider: yeni başlayan iş panelde
@@ -637,12 +639,15 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
       m.set(v.id ?? `kimliksiz:${++S.kimliksiz}`, {
         giris: Number.isFinite(veri.giris) ? veri.giris : 0,
         onbellek: Number.isFinite(veri.onbellek) ? veri.onbellek : 0,
+        yazma: Number.isFinite(veri.yazma) ? veri.yazma : 0,
+        adim: Number.isFinite(veri.adim) ? veri.adim : null,
         cikis: Number.isFinite(veri.cikis) ? veri.cikis : 0,
         bilinmiyor: !Number.isFinite(veri.giris) || !Number.isFinite(veri.cikis),
       });
       if (S.secili === gorev && S.gorev) {
         belirtecHesapla();
         cizSayaclar();
+        if (Number.isFinite(veri.adim)) adimBelirtecYenile(veri.adim);
       }
       return;
     }
@@ -748,6 +753,7 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
     S.eliyle = odak;
     S.gorev = {...(S.gorevler.find(g => g.id === id) ?? {id})};
     S.belirtecTaban = S.gorev.belirtec ?? null;
+    S.adimToplamTaban = null;
     S.sayilan = null;
     S.adimlar = [];
     S.adimDahaEski = null;
@@ -760,12 +766,13 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
   /** Seçili görevin belirteç sayacı: panelin toplamı + panelin henüz saymadığı (kapıdan gelen) kullanım olayları. */
   function belirtecHesapla() {
     if (!S.gorev) return;
-    const t = {giris: 0, onbellek: 0, cikis: 0, cagri: 0, bilinmeyen: 0, ...(S.belirtecTaban ?? {})};
+    const t = {giris: 0, onbellek: 0, yazma: 0, cikis: 0, cagri: 0, bilinmeyen: 0, ...(S.belirtecTaban ?? {})};
     if (S.sayilan) {
       for (const [id, k] of S.kullanimOlay.get(S.gorev.id) ?? []) {
         if (S.sayilan.has(id)) continue;
         t.giris += k.giris;
         t.onbellek += k.onbellek;
+        t.yazma += k.yazma ?? 0;
         t.cikis += k.cikis;
         t.cagri += 1;
         t.bilinmeyen += k.bilinmiyor ? 1 : 0;
@@ -784,6 +791,7 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
       const canli = S.adimlar.filter(a => a.n > sonN);
       S.gorev = r.gorev;
       S.belirtecTaban = r.gorev.belirtec ?? null;
+      S.adimToplamTaban = r.adim_belirtec_toplam ?? null;
       S.sayilan = new Set(r.sayilan_kullanim ?? []);
       belirtecHesapla();
       S.adimlar = [...r.adimlar, ...canli];
@@ -797,6 +805,7 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
         // Panel bu görevi henüz almadı (süren işin olayları toplu gider): hata değildir. Hiçbir kullanım
         // sayılmamıştır; özet, adımlar ve sayaç kapıdan gelenlerle gösterilir.
         S.belirtecTaban = null;
+        S.adimToplamTaban = null;
         S.sayilan = new Set();
         belirtecHesapla();
         cizCanli();
@@ -849,6 +858,7 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
       el.gorevNot,
       el.gorevEylem,
       h('div', {class: 'adim-ust'}, h('h3', {class: 'kucuk-baslik', text: 'Adımlar'}), el.sonAdim),
+      el.adimsizNot = h('p', {class: 'soluk kucuk', hidden: true}),
       yukleniyorMu ? yukleniyor('Adımlar yükleniyor') : S.adimlar.length ? el.adimKutu : bosDurum('saat', 'Henüz adım yok', 'İlk adım gelince burada görünür.'),
       el.yeniAdim,
     );
@@ -856,6 +866,13 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
     cizSayaclar();
     cizKalem();
     cizGorevEylem();
+  }
+
+  function cizAdimsizNot() {
+    if (!el.adimsizNot) return;
+    const n = adimsizBelirtecNotu();
+    el.adimsizNot.hidden = !n;
+    el.adimsizNot.textContent = n ?? '';
   }
 
   function canliBaslik(g) {
@@ -895,6 +912,7 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
   }
 
   function cizSayaclar() {
+    cizAdimsizNot();
     if (!el.sayaclar || !S.gorev) return;
     const g = S.gorev;
     const b = g.belirtec ?? {};
@@ -903,7 +921,8 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
       oge('Model çağrısı', g.model_cagri),
       oge('Araç çağrısı', g.arac_cagri),
       oge('Giriş belirteci', b.giris),
-      oge('Önbellek', b.onbellek),
+      oge('Önbellekten okunan', b.onbellek, 'Sağlayıcının önbellekten okuduğu girdi belirteci.'),
+      b.yazma ? oge('Önbelleğe yazılan', b.yazma, 'Sağlayıcının önbelleğe yazdığı belirteç (önbellek oluşturma).') : null,
       oge('Çıkış belirteci', b.cikis),
       b.bilinmeyen ? oge('Kullanımı bilinmeyen çağrı', b.bilinmeyen, 'Sağlayıcı belirteç sayısı bildirmedi; sıfır sayılmadı.') : null,
     );
@@ -960,7 +979,58 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
             return h('li', {class: `arac ton-${hl.ton} hal-${x.hal ?? 'bilinmiyor'}`}, ik(hl.ik), h('code', {class: 'arac-ad', text: x.ad}), h('span', {class: 'arac-hal', text: hl.ad}));
           }))
         : h('p', {class: 'soluk kucuk', text: 'Araç çağrısı yok'}),
+      adimBelirtecSatiri(a),
     );
+  }
+
+  /** Adıma bağlı belirteç: sunucunun saydığı + panelin henüz saymadığı (kapıdan gelen) kullanım olayları. */
+  function adimBelirteci(a) {
+    let t = a.belirtec ? {giris: 0, onbellek: 0, yazma: 0, cikis: 0, cagri: 0, bilinmeyen: 0, ...a.belirtec} : null;
+    if (S.sayilan && S.gorev) {
+      for (const [id, k] of S.kullanimOlay.get(S.gorev.id) ?? []) {
+        if (k.adim !== a.n || S.sayilan.has(id)) continue;
+        t ??= {giris: 0, onbellek: 0, yazma: 0, cikis: 0, cagri: 0, bilinmeyen: 0};
+        t.giris += k.giris;
+        t.onbellek += k.onbellek;
+        t.yazma += k.yazma ?? 0;
+        t.cikis += k.cikis;
+        t.cagri += 1;
+        t.bilinmeyen += k.bilinmiyor ? 1 : 0;
+      }
+    }
+    return t;
+  }
+
+  function adimBelirtecSatiri(a) {
+    const t = adimBelirteci(a);
+    if (!t) return h('p', {class: 'adim-belirtec soluk kucuk', text: 'Belirteç bildirilmedi'});
+    const parcalar = [`Giriş ${sayi(t.giris)}`, `Önbellekten ${sayi(t.onbellek)}`];
+    if (t.yazma) parcalar.push(`Önbelleğe yazılan ${sayi(t.yazma)}`);
+    parcalar.push(`Çıkış ${sayi(t.cikis)}`, `${sayi(t.cagri)} model çağrısı`);
+    if (t.bilinmeyen) parcalar.push(`${sayi(t.bilinmeyen)} çağrının kullanımı bilinmiyor`);
+    return h('p', {class: 'adim-belirtec soluk kucuk sayi', text: parcalar.join(' · ')});
+  }
+
+  function adimBelirtecYenile(n) {
+    const a = S.adimlar.find(x => x.n === n);
+    const dugum = el.adimListe?.querySelector(`li.adim[data-n="${n}"] .adim-belirtec`);
+    if (a && dugum) dugum.replaceWith(adimBelirtecSatiri(a));
+  }
+
+  /** Görev toplamı ile adımlara bağlanan toplam arasındaki fark (eski kayıt, adımı bildirilmeyen çağrı, budanmış adım). */
+  function adimsizBelirtecNotu() {
+    const g = S.gorev?.belirtec;
+    if (!g || !S.adimToplamTaban || !S.sayilan) return null;
+    const t = {giris: S.adimToplamTaban.giris ?? 0, cikis: S.adimToplamTaban.cikis ?? 0};
+    for (const [id, k] of S.kullanimOlay.get(S.gorev.id) ?? []) {
+      if (S.sayilan.has(id) || k.adim === null) continue;
+      t.giris += k.giris;
+      t.cikis += k.cikis;
+    }
+    const fg = (g.giris ?? 0) - t.giris;
+    const fc = (g.cikis ?? 0) - t.cikis;
+    if (fg <= 0 && fc <= 0) return null;
+    return `Görev toplamının ${sayi(Math.max(0, fg))} giriş ve ${sayi(Math.max(0, fc))} çıkış belirteci bir adıma bağlanamadı (adımı bildirilmeyen çağrı ya da eski kayıt).`;
   }
 
   function adimEkle(a) {
@@ -1146,21 +1216,31 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
       return;
     }
     if (S.bolum !== 'kullanim') return;
-    const toplam = {cagri: 0, giris: 0, onbellek: 0, cikis: 0, bilinmeyen: 0};
-    for (const s of r.satirlar) for (const k of Object.keys(toplam)) toplam[k] += s[k];
+    const toplam = {cagri: 0, giris: 0, onbellek: 0, yazma: 0, cikis: 0, bilinmeyen: 0};
+    for (const s of r.satirlar) for (const k of Object.keys(toplam)) toplam[k] += s[k] ?? 0;
+    const fiyatVar = r.fiyat?.tanimli === true;
+    const NEDEN = {fiyat_yok: 'Bu model için fiyat tanımlı değil', onbellek_fiyati_yok: 'Önbellek okuma fiyatı tanımlı değil', yazma_fiyati_yok: 'Önbellek yazma fiyatı tanımlı değil'};
+    const usd = n => (n === null || n === undefined || !Number.isFinite(n) ? '—' : `$${n.toLocaleString('tr-TR', {minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2})}`);
+    const tutarKart = (ad, o) => {
+      if (!o) return null;
+      const alt = o.hesaplanamayan ? `alt sınır: ${sayi(o.hesaplanamayan)} satırın fiyatı eksik` : o.alt_sinir ? 'alt sınır: kullanımı bilinmeyen çağrı var' : 'tahmini';
+      return h('div', {class: 'ozet-kart'}, h('div', {class: 'kucuk-baslik', text: ad}), h('div', {class: 'ozet-sayi sayi', text: usd(o.usd)}), h('div', {class: 'soluk kucuk', text: alt}));
+    };
     const ozetKart = (ad, v, alt) => h('div', {class: 'ozet-kart'}, h('div', {class: 'kucuk-baslik', text: ad}), h('div', {class: 'ozet-sayi sayi', text: sayi(v)}), alt ? h('div', {class: 'soluk kucuk', text: alt}) : null);
     const tablo = r.satirlar.length
       ? h('div', {class: 'tablo-kutu', tabindex: '0', role: 'region', 'aria-label': 'Gün ve model bazında kullanım'},
           h('table', {class: 'tablo'},
-            h('thead', {}, h('tr', {}, ['Gün', 'Model', 'Profil', 'Çağrı', 'Giriş', 'Önbellek', 'Çıkış', 'Kullanımı bilinmeyen'].map((b, i) => h('th', {scope: 'col', class: i > 2 ? 'sag' : '', text: b})))),
+            h('thead', {}, h('tr', {}, ['Gün', 'Model', 'Profil', 'Çağrı', 'Giriş', 'Önbellekten', 'Önbelleğe yazılan', 'Çıkış', 'Kullanımı bilinmeyen', ...(fiyatVar ? ['Tahmini tutar'] : [])].map((b, i) => h('th', {scope: 'col', class: i > 2 ? 'sag' : '', text: b})))),
             h('tbody', {}, r.satirlar.map(s => h('tr', {},
               h('td', {class: 'sayi', text: gunAdi(s.gun)}),
               h('td', {}, h('code', {text: s.model})),
               h('td', {class: 'soluk', text: s.profil || '—'}),
-              ...['cagri', 'giris', 'onbellek', 'cikis', 'bilinmeyen'].map(k => h('td', {class: 'sag sayi', text: sayi(s[k])})),
+              ...['cagri', 'giris', 'onbellek', 'yazma', 'cikis', 'bilinmeyen'].map(k => h('td', {class: 'sag sayi', text: sayi(s[k] ?? 0)})),
+              fiyatVar ? h('td', {class: 'sag sayi', text: usd(s.tutar), title: s.tutar === null || s.tutar === undefined ? NEDEN[s.tutar_neden] ?? '' : ''}) : null,
             ))),
             h('tfoot', {}, h('tr', {}, h('th', {scope: 'row', colspan: '3', text: 'Toplam'}),
-              ...['cagri', 'giris', 'onbellek', 'cikis', 'bilinmeyen'].map(k => h('td', {class: 'sag sayi', text: sayi(toplam[k])})))),
+              ...['cagri', 'giris', 'onbellek', 'yazma', 'cikis', 'bilinmeyen'].map(k => h('td', {class: 'sag sayi', text: sayi(toplam[k])})),
+              fiyatVar ? h('td', {class: 'sag sayi', text: usd(r.tutar?.secili?.usd)}) : null)),
           ))
       : bosDurum('grafik', 'Bu dönemde model çağrısı yok', 'Ofis model kullandıkça gün ve model bazında burada sayılır.');
     let gecit;
@@ -1173,10 +1253,17 @@ export function ofisEkrani(ofisId, ilkBolum, {musteri = false} = {}) {
         ozetKart('Çağrı', toplam.cagri),
         ozetKart('Giriş belirteci', toplam.giris),
         ozetKart('Önbellekten', toplam.onbellek),
+        ozetKart('Önbelleğe yazılan', toplam.yazma),
         ozetKart('Çıkış belirteci', toplam.cikis),
-        ozetKart('Kullanımı bilinmeyen çağrı', toplam.bilinmeyen, 'sıfır sayılmadı')),
+        ozetKart('Kullanımı bilinmeyen çağrı', toplam.bilinmeyen, 'sıfır sayılmadı'),
+        fiyatVar ? tutarKart('Tahmini tutar: bugün', r.tutar?.bugun) : null,
+        fiyatVar ? tutarKart('Tahmini tutar: bu ay', r.tutar?.ay) : null,
+        fiyatVar ? tutarKart(`Tahmini tutar: ${r.bas === r.bit ? 'seçili gün' : 'seçili dönem'}`, r.tutar?.secili) : null),
       tablo,
-      h('p', {class: 'soluk kucuk', text: `Kaynak: ofisin bildirdiği kullanım olayları (${r.bas} – ${r.bit}, Türkiye saati). Fiyat bilgisi tanımlı olmadığı için tutar gösterilmez.`}),
+      h('p', {class: 'soluk kucuk', text: `Kaynak: ofisin bildirdiği kullanım olayları (${r.bas} – ${r.bit}, Türkiye saati). ${fiyatVar
+        ? 'Tutarlar tahmindir: yöneticinin panele girdiği model fiyatlarıyla (USD, milyon belirteç başına) hesaplanır; faturanın yerine geçmez.'
+        : 'Fiyat bilgisi tanımlı olmadığı için tutar gösterilmez.'}`}),
+      r.fiyat?.hata ? h('p', {class: 'kucuk ton-kotu-metin', text: r.fiyat.hata}) : null,
       h('h3', {class: 'kucuk-baslik', text: 'Model geçidinin sayacı'}),
       gecit,
     ));

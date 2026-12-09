@@ -123,6 +123,35 @@ await yonetimOfis({ofis: A, gunluk_tavan: 10_000_000});
 const r7b = await sohbet(belirtec(A), istek('a', {model: 'kaos-olmayan'}));
 denetle('7 tavan yükselince istek yeniden kabul edilir', r7b.http === 400);
 
+// 7b. Aylık tavan (ofis ayarı)
+{
+  const B = yeniOfis(), tok = belirtec(B);
+  const ilk = await sohbet(tok, istek('aylık tavan öncesi'));
+  denetle('7b tavan yokken çağrı geçer', ilk.http === 200);
+  const t = await yonetimOfis({ofis: B, aylik_tavan: 1});
+  denetle('7b aylık tavan ayarı yazılır', t.http === 200 && t.j.aylik_tavan === 1);
+  const r = await sohbet(tok, istek('a'));
+  denetle('7b aylık tavan dolunca 429 aylik_tavan + Retry-After', r.http === 429 && r.kod === 'aylik_tavan' && Number(r.h.get('Retry-After')) > 0, `${r.http}/${r.kod}`);
+  denetle('7b gövdede açık "hata" alanı', r.j?.hata === 'aylik_tavan');
+  const k = await kullanim(B);
+  denetle('7b kullanım özeti ay toplamını ve etkin tavanı verir', k.j?.ay_toplam > 1 && k.j?.aylik_tavan_etkin === 1 && k.j?.ayar?.aylik_tavan === 1, JSON.stringify(k.j)?.slice(0, 200));
+  denetle('7b aylık tavan başka ofisi etkilemez', (await sohbet(belirtec(yeniOfis()), istek('a', {model: 'kaos-olmayan'}))).http === 400);
+  await yonetimOfis({ofis: B, aylik_tavan: 10_000_000});
+  const ust = await sohbet(tok, istek('a'));
+  denetle('7b tavan yükselince çağrı geçer, kalan başlığı var', ust.http === 200 && Number(ust.h.get('X-KAOS-Kalan')) > 0, `${ust.http}/${ust.kod}`);
+  await yonetimOfis({ofis: B, aylik_tavan: 0});
+  const sifir = await sohbet(tok, istek('a'));
+  denetle('7b tavan 0 = tavan yok', sifir.http === 200 && !sifir.h.has('X-KAOS-Kalan'));
+  if (process.env.AYLIK_VAR_TEST === '1') {
+    // Sunucu AYLIK_TAVAN=1 (tek sayı) ile başlatıldı: ofis ayarı yokken varsayılan geçerli olmalı.
+    const C = yeniOfis(), tc = belirtec(C);
+    const c1 = await sohbet(tc, istek('ilk')), c2 = await sohbet(tc, istek('ikinci'));
+    denetle('7b AYLIK_TAVAN değişkeni varsayılan olarak uygulanır', c1.http === 200 && c2.http === 429 && c2.kod === 'aylik_tavan', `${c1.http}/${c2.http}/${c2.kod}`);
+    await yonetimOfis({ofis: C, aylik_tavan: 0});
+    denetle('7b ofis ayarı 0 değişken varsayılanını kaldırır', (await sohbet(tc, istek('üçüncü'))).http === 200);
+  }
+}
+
 // 8. Askı
 await yonetimOfis({ofis: A, askida: true});
 const r8 = await sohbet(belirtec(A), istek('a'));
@@ -178,12 +207,14 @@ denetle('13 yanlış yöntem 404', (await fetch(TABAN + '/v1/chat/completions'))
 
 // 14. Çekirdeğin kendi sürücüsü
 if (!CANLI) {
-  const [C, D, E] = [yeniOfis(), yeniOfis(), yeniOfis()];
+  const [C, D, E, F] = [yeniOfis(), yeniOfis(), yeniOfis(), yeniOfis()];
   await yonetimOfis({ofis: C, nesil_min: 5});
   await yonetimOfis({ofis: D, askida: true});
   await sohbet(belirtec(E), istek('doldur'));
   await yonetimOfis({ofis: E, gunluk_tavan: 1});
-  const p = spawnSync('python', [path.join(dir, 'cekirdek_surucu.py'), TABAN, belirtec(yeniOfis()), belirtec(C, 1), belirtec(D), belirtec(E)],
+  await sohbet(belirtec(F), istek('doldur'));
+  await yonetimOfis({ofis: F, aylik_tavan: 1});
+  const p = spawnSync('python', [path.join(dir, 'cekirdek_surucu.py'), TABAN, belirtec(yeniOfis()), belirtec(C, 1), belirtec(D), belirtec(E), belirtec(F)],
     {encoding: 'utf8', env: {...process.env, PYTHONIOENCODING: 'utf-8'}});
   for (const s of (p.stdout ?? '').split(/\r?\n/).filter(Boolean)) { if (s.startsWith('OK')) gecen++; else hata++; console.log(s); }
   if (p.status !== 0 && !(p.stdout ?? '').includes('HATA')) { hata++; console.log('HATA çekirdek sürücüsü betiği çalışmadı  → ' + (p.stderr ?? '').slice(-400)); }

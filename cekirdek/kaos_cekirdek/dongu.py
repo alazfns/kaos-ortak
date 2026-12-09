@@ -16,7 +16,7 @@ from . import kurallar as K
 from . import mesajlar as M
 from .araclar import (BELIRSIZ, ENGELLENDI, OKUMA, SURUYOR, TAMAMLANDI, TEKRAR_DENENEBILIR, YAZMA, AracHatasi,
                       AracKaydi, KaynakMesgul, MasaustuYok, SahiplikKaybi, SonucBelirsiz, Suruyor,
-                      TekrarDenenebilir, sema_hatasi, sema_uydur, sureli, yazma_yurut)
+                      TekrarDenenebilir, sema_hatasi, sema_uydur, sureli, yapardim_kayitlari, yazma_taklit, yazma_yurut)
 from .ayar import Ayar
 from .model import GECICI, KOTA, Arac, Istek, ModelHatasi, ModelKatmani
 from .recete import Bekle, ModelDevralsin, Recete, ReceteBaglami, ReceteBitti, eslestir
@@ -510,6 +510,12 @@ class Isci:
             if not self.depo.kalem(tid, kalem):
                 self._kalem_ekle(tid, kalem, kalem, a.yan_etki)
             self._kilidi_yenile(tid, ek_sn=a.zaman_asimi)  # uzun araç sürerken görev kilidi düşmesin
+            if a.yan_etki == YAZMA and self.ayar.yalniz_izle:
+                # Yazma araçlarının tek geçidi burası (model döngüsü, reçete ve yoklama hep _calistir'den gelir):
+                # yalnız izle kipinde düğmeye hiç basılmaz.
+                r = yazma_taklit(self.depo, tid, kalem, a, arg, on_ek=on_ek)
+                r["hal"] = TAMAMLANDI
+                return r
             if a.yan_etki == YAZMA:
                 r = yazma_yurut(self.depo, tid, kalem, a, arg, on_ek=on_ek,
                                 yazmadan_once=lambda: self._sahiplik_kontrol(tid, a.kaynak))
@@ -586,7 +592,11 @@ class Isci:
                 return {"hata": "sinif 1-6 arası olmalı"}
             kanit = json.loads(k["evidence"]) if k["evidence"] else None
             if s in (D.TAMAM, D.INCELEME_ACIK):
-                if k["kind"] == YAZMA and not (kanit and "yazma" in kanit):
+                # Sonucu belirsiz kalan yazma (program "kaydettim" dedi ya da cevap kayboldu) yeniden yazılmaz; çekirdeğin
+                # kendi mesajı kalemi 6 yapmasını ister. Kanıt yok ama belirsiz yazma kaydı var: yalnız 6'ya izin verilir.
+                belirsiz = s == D.INCELEME_ACIK and self.depo.q1(
+                    "SELECT 1 FROM side_effects WHERE task_id=? AND item_id=? AND state IN ('belirsiz','yurutuldu')", tid, k["item_id"])
+                if k["kind"] == YAZMA and not (kanit and "yazma" in kanit) and not belirsiz:
                     return {"hata": "Reddedildi: bu yazma kaleminin programdan geri okunmuş kaydı yok. Önce kaydı yap ve doğrula."}
                 if k["kind"] == OKUMA and not kanit:
                     return {"hata": "Reddedildi: bu kalem için başarılı bir okuma yok. Önce ilgili aracı çalıştır."}
@@ -776,6 +786,8 @@ class Isci:
                 self.depo.durum_yaz(tid, D.WAITING_INFORMATION, "yetkiliden bilgi bekleniyor")
                 return D.WAITING_INFORMATION
             ozet = g["summary"] or ""
+            if self.ayar.yalniz_izle:
+                ozet = M.yapardim(ozet, yapardim_kayitlari(self.depo, tid))
             if hepsi_tamam:
                 self.depo.durum_yaz(tid, D.COMPLETED, "bütün kalemler doğrulandı")
                 self.depo.outbox_ekle(f"{tid}:completed", tid, g["sender"], g["channel"], "sonuc",

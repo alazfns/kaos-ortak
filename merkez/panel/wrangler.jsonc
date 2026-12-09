@@ -32,7 +32,10 @@
     "GATE_YONETIM_URL": "",
     "MODEL_YONETIM_URL": "",
     // Workers WebCrypto 100000 turun üstünü desteklemez.
-    "PBKDF2_TUR": "100000"
+    "PBKDF2_TUR": "100000",
+    // Model fiyat tablosu (JSON metin; model adı -> {giris, cikis, onbellek?, yazma?}, USD / milyon belirteç).
+    // Repoda BOŞ kalır: fiyat sağlayıcı sayfasından girilir, boşsa panel tutar göstermez (panel/README.md, "FIYATLAR").
+    "FIYATLAR": ""
   },
   // Kapı ve model geçidine yönetim çağrısı (eşleştirme, cihaz iptali, askı, kullanım) yayında service binding ile
   // gider: genel ağa çıkmaz. Bu yüzden önce kaos-gate ve kaos-model yayınlanır, sonra kaos-panel.

@@ -77,6 +77,7 @@ bu değişken yayında tanımlanmazsa `sure_sn` yok sayılır (kod her zaman 1 s
 | --- | --- | --- |
 | görev | son 500 (güncellemeye göre) | silinen görevin adımları da silinir |
 | adım | görev başına son 300 | |
+| adım başına belirteç | görev başına son 1000 adım | görev silinince silinir; görev toplamıyla farkı arayüz "adıma bağlanamadı" diye gösterir |
 | olay kimliği (tekilleştirme) | son 2000 | ofis yalnız onaylanmamış olayı yeniden gönderir |
 | mesaj | son 500 | |
 | komut | son 300 | 24 saatte ofise ulaşmayan komut "süresi doldu" (arayüzde "iletilemedi") |
@@ -91,6 +92,41 @@ Budama eşik %10 aşılınca yapılır (her yazmada değil).
 `kullanim` görev ve gün sayaçlarına eklenir (giriş ya da çıkış yoksa sıfır yazılmaz, "bilinmeyen" sayılır),
 `komut` komut kaydını uygulandı/reddedildi yapar, `tani` son tanı özetini saklar. Aynı olay kimliği ikinci kez
 işlenmez; sayaçlar çift artmaz. Bilinmeyen tür kaydedilir ama işlenmez. Geçersiz olay `reddedilen` listesinde döner.
+
+## Belirteç ve tahmini tutar
+
+Kaynak: ofisin `kullanim` olayları (`giris`, `onbellek`, `yazma`, `cikis`, `adim`). Sayım anlamı sağlayıcıya göre değişir:
+Anthropic'te `giris` yalnız önbellek dışı girdidir, `onbellek` (okuma) ve `yazma` (önbellek oluşturma) ayrı kalemlerdir;
+OpenAI uyumlu uçlarda (Gemini dahil) `giris` toplam girdidir ve önbellek içinde sayılır. Eski ofis sürümü `yazma`
+göndermez (0 sayılır).
+
+- **Görev ayrıntısı, ADIMLAR:** her adımın altında giriş, önbellekten okunan, önbelleğe yazılan, çıkış ve model çağrısı sayısı.
+  Bir adımda birden çok çağrı olabilir (yeniden deneme, yedek model); toplanır. Adımı bildirilmeyen çağrılar görev
+  toplamında kalır, adımlara bağlanamayan pay görev panelinde ayrıca yazılır.
+- **Kullanım sekmesi:** gün/model/profil tablosunda önbelleğe yazılan sütunu; fiyat tanımlıysa "Tahmini tutar" sütunu ve
+  bugün / bu ay / seçili dönem kartları. Tutar tahmindir, faturanın yerine geçmez; kullanımı bilinmeyen çağrı ya da
+  fiyatı eksik satır varsa kart "alt sınır" der.
+
+### FIYATLAR (model fiyat tablosu)
+
+Fiyat kodda ve `wrangler.jsonc` içinde YOKTUR. Yönetici panel değişkeni `FIYATLAR`ı JSON metin olarak verir; tanımsız ya da
+boşsa hiçbir tutar gösterilmez. **Fiyatlar sağlayıcının kendi fiyat sayfasından girilmelidir** (güncel olmayabilir,
+sağlayıcı değiştirebilir); aşağıdaki sayılar yalnız biçim örneğidir, gerçek fiyat değildir.
+
+```json
+{
+  "ornek-model-a":  {"giris": 1.00, "cikis": 2.00, "onbellek": 0.10},
+  "ornek-claude-x": {"giris": 3.00, "cikis": 15.00, "onbellek": 0.30, "yazma": 3.75}
+}
+```
+
+- Anahtar model adıdır (büyük/küçük harf önemsiz). Sağlayıcı sürümlü ad döndürürse (`ornek-model-a-20261201`) en uzun önek eşleşir.
+- Tüm değerler USD ve **milyon belirteç başına**. `giris` ve `cikis` zorunlu; `onbellek` ve `yazma` isteğe bağlı: tanımsızken
+  o türde belirteç kullanılmış satırın tutarı hesaplanmaz (`—`, ipucunda neden) ve toplam "alt sınır" olur. Eksik fiyat varsayılmaz.
+- Geçersiz girdi (eksi, sayı olmayan) atlanır ve Kullanım sekmesinde hata olarak yazılır; bozuk JSON'da tutar gösterilmez.
+- Yayında diğer değişkenler gibi her seferinde verilir (`--var`), yoksa tutar kapanır:
+  `--var 'FIYATLAR:{"model-adi":{"giris":0,"cikis":0}}'` (PowerShell'de tırnaklar kaçırılmalı; git dışı bir dosyadan okumak daha kolay).
+  Yerel denemede `.dev.vars` içine tek satır `FIYATLAR={...}` yazılır.
 
 ## Yönetim bildirimi (kapı + model geçidi)
 

@@ -275,6 +275,18 @@ class Ayarlar(unittest.TestCase):
             self.assertEqual(json.load(f)["gelecek_surum_alani"], {"x": 1}, "tanınmayan alan silinmez")
         self.assertFalse(a.eslesti(), "kimlik dosyası yokken eşleşmiş sayılmaz")
 
+    def test_yalniz_izle_bayragi_ofis_json_den_cekirdege_gecer_varsayilan_kapali(self):
+        d = tempfile.mkdtemp(prefix="kaos-ofis-test-")
+        self.assertFalse(OfisAyari.oku(d).cekirdek_ayari().yalniz_izle, "ayar yokken kapalı")
+        with open(os.path.join(d, "ofis.json"), "w", encoding="utf-8") as f:
+            json.dump({"ofis": "ofis-1", "yalniz_izle": True, "cekirdek": {"yalniz_izle": False}}, f)
+        a = OfisAyari.oku(d)
+        self.assertTrue(a.yalniz_izle)
+        self.assertTrue(a.cekirdek_ayari().yalniz_izle, "cekirdek bölümü bayrağı kapatamaz")
+        a.yaz()
+        with open(os.path.join(d, "ofis.json"), encoding="utf-8") as f:
+            self.assertIs(json.load(f)["yalniz_izle"], True, "yazılırken bayrak korunur")
+
 
 if __name__ == "__main__":
     unittest.main()

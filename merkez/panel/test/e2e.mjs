@@ -43,6 +43,13 @@ const TEST_VARS = {
   MODEL_YONETIM_URL: 'http://127.0.0.1:8796/model',
   PBKDF2_TUR: '100000',
   TEST_KISA_SURE: '1',
+  // Örnek fiyatlar (gerçek fiyat değil, yalnız test). Biri bilerek geçersiz: panel bunu atlayıp hata olarak bildirmeli.
+  FIYATLAR: JSON.stringify({
+    'ornek/model-a': {giris: 1, cikis: 2, onbellek: 0.1},
+    'ornek/claude-x': {giris: 3, cikis: 15, onbellek: 0.3, yazma: 3.75},
+    'ornek/yazmasiz': {giris: 1, cikis: 1, onbellek: 0.5},
+    'ornek/bozuk': {giris: 'x', cikis: 1},
+  }),
 };
 const vars = {...Object.fromEntries(SIR_ADLARI.map(k => [k, dosyaVars[k]])), ...TEST_VARS};
 const ORIGIN = new URL(vars.PANEL_URL).origin;
@@ -506,6 +513,59 @@ try {
   ok('tarih (YYYY-AA-GG) geçide aynen iletilir', kulGun.durum === 200 && getGun(sonGet()) === bugun && kulGun.veri.gecit?.veri?.gun === bugun && kulGun.veri.bas === bugun && kulGun.veri.bit === bugun, JSON.stringify(kulGun.veri?.gecit));
   const kulVarsayilan = await istek(`/api/ofisler/${A}/kullanim`);
   ok('gun verilmezse de geçit okunur (son 14 gün)', kulVarsayilan.durum === 200 && kulVarsayilan.veri.gecit?.veri?.ornek === true && getGun(sonGet()) === '', JSON.stringify(kulVarsayilan.veri?.gecit));
+  baslik('Adım başına belirteç ve önbellek yazma');
+  const g1c = await istek(`/api/ofisler/${A}/gorevler/g1`);
+  const ad1 = g1c.veri.adimlar.find(x => x.n === 1);
+  const ad2 = g1c.veri.adimlar.find(x => x.n === 2);
+  ok('adım 1: giriş/önbellek/çıkış kendi çağrısından', ad1?.belirtec?.giris === 1000 && ad1.belirtec.onbellek === 200 && ad1.belirtec.cikis === 150 && ad1.belirtec.cagri === 1 && ad1.belirtec.yazma === 0, JSON.stringify(ad1?.belirtec));
+  ok('adım 2: kullanımı bilinmeyen çağrı sıfır sayılmaz, işaretlenir', ad2?.belirtec?.giris === 0 && ad2.belirtec.bilinmeyen === 1 && ad2.belirtec.cagri === 1, JSON.stringify(ad2?.belirtec));
+  const yazmaPaketi = [
+    {id: 'y-1', zaman: t0, tur: 'kullanim', gorev: 'g1', veri: {adim: 1, profil: 'kaos-muhakeme', saglayici: 'anthropic', model: 'ornek/claude-x', giris: 500, onbellek: 0, yazma: 300, cikis: 50}},
+    {id: 'y-2', zaman: t0, tur: 'kullanim', gorev: 'g1', veri: {adim: 1, profil: 'kaos-muhakeme', saglayici: 'workers-ai', model: 'ornek/model-a-v2', giris: 100, onbellek: 0, cikis: 10}},
+    {id: 'y-3', zaman: t0, tur: 'kullanim', gorev: 'g1', veri: {adim: 2, profil: 'kaos-muhakeme', saglayici: 'workers-ai', model: 'ornek/model-yok', giris: 40, onbellek: 0, cikis: 4}},
+    {id: 'y-4', zaman: t0, tur: 'kullanim', gorev: 'g1', veri: {adim: 2, profil: 'kaos-muhakeme', saglayici: 'workers-ai', model: 'ornek/yazmasiz', giris: 100, onbellek: 0, yazma: 20, cikis: 1}},
+    {id: 'y-5', zaman: t0, tur: 'kullanim', gorev: 'g1', veri: {profil: 'kaos-muhakeme', saglayici: 'workers-ai', model: 'ornek/model-a', giris: 7, onbellek: 0, cikis: 1}},
+  ];
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: yazmaPaketi});
+  ok('kullanım olayları (yazma alanlı) alındı', r.durum === 200 && r.veri.alinan.length === 5, JSON.stringify(r.veri));
+  r = await cihaz(kA, '/api/cihaz/olaylar', {olaylar: yazmaPaketi});
+  ok('aynı paket ikinci kez: sayaçlar çift artmaz', r.durum === 200 && r.veri.alinan.length === 5);
+  const g1d = await istek(`/api/ofisler/${A}/gorevler/g1`);
+  const bd1 = g1d.veri.adimlar.find(x => x.n === 1)?.belirtec;
+  const bd2 = g1d.veri.adimlar.find(x => x.n === 2)?.belirtec;
+  ok('adım 1 toplamı: iki çağrı eklendi, önbellek yazma görünür', bd1?.giris === 1600 && bd1.yazma === 300 && bd1.cikis === 210 && bd1.cagri === 3 && bd1.onbellek === 200, JSON.stringify(bd1));
+  ok('adım 2 toplamı', bd2?.giris === 140 && bd2.yazma === 20 && bd2.cagri === 3 && bd2.bilinmeyen === 1, JSON.stringify(bd2));
+  const gb = g1d.veri.gorev.belirtec;
+  ok('görev toplamı yazmayı içerir', gb.yazma === 320 && gb.giris === 1747 && gb.cagri === 7, JSON.stringify(gb));
+  const at = g1d.veri.adim_belirtec_toplam;
+  ok('adıma bağlı toplam: adımsız çağrı (y-5) görev toplamından farkı verir', at?.giris === 1740 && gb.giris - at.giris === 7 && gb.cikis - at.cikis === 1, JSON.stringify(at));
+  const kul2 = await istek(`/api/ofisler/${A}/kullanim?gun=7`);
+  const kr = kul2.veri;
+  const bul = m => kr.satirlar.find(x => x.model === m);
+  const yakin = (x, y) => typeof x === 'number' && Math.abs(x - y) < 1e-9;
+  ok('kullanım: önbellek yazma sütunu gün tablosunda', bul('ornek/claude-x')?.yazma === 300, JSON.stringify(bul('ornek/claude-x')));
+  ok('tutar: anthropic (giriş yalnız önbellek dışı) = 500*3 + 300*3.75 + 50*15 µUSD', yakin(bul('ornek/claude-x')?.tutar, (1500 + 1125 + 750) / 1e6), JSON.stringify(bul('ornek/claude-x')));
+  ok('tutar: OpenAI uyumlu (giriş toplam, önbellek içinden düşer) = 800*1 + 200*0.1 + 150*2 µUSD (+ y-5: 7*1 + 1*2)', yakin(bul('ornek/model-a')?.tutar, (800 + 20 + 300 + 7 + 2) / 1e6), JSON.stringify(bul('ornek/model-a')));
+  ok('tutar: sürümlü model adı en uzun önek fiyatıyla eşleşir', yakin(bul('ornek/model-a-v2')?.tutar, (100 + 20) / 1e6), JSON.stringify(bul('ornek/model-a-v2')));
+  ok('tutar: fiyatı olmayan model uydurulmaz (null + neden)', bul('ornek/model-yok')?.tutar === null && bul('ornek/model-yok').tutar_neden === 'fiyat_yok', JSON.stringify(bul('ornek/model-yok')));
+  ok('tutar: önbellek yazma fiyatı tanımsızsa hesaplanmaz', bul('ornek/yazmasiz')?.tutar === null && bul('ornek/yazmasiz').tutar_neden === 'yazma_fiyati_yok', JSON.stringify(bul('ornek/yazmasiz')));
+  const beklenen = (1500 + 1125 + 750 + 800 + 20 + 300 + 7 + 2 + 120) / 1e6;
+  ok('günlük ve aylık tahmini tutar: eksik fiyatlı satırlar toplama girmez, alt sınır işaretlenir', kr.tutar?.para === 'USD' && yakin(kr.tutar.bugun.usd, beklenen) && yakin(kr.tutar.ay.usd, beklenen) && yakin(kr.tutar.secili.usd, beklenen)
+    && kr.tutar.bugun.hesaplanamayan === 2 && kr.tutar.bugun.alt_sinir === true && kr.tutar.bugun.eksik.includes('ornek/model-yok'), JSON.stringify(kr.tutar));
+  ok('fiyat tablosu: geçerli 3 model, geçersiz girdi atlandı ve bildirildi', kr.fiyat?.tanimli === true && kr.fiyat.model_sayisi === 3 && /ornek\/bozuk/.test(kr.fiyat.hata ?? ''), JSON.stringify(kr.fiyat));
+  const fiyatModulu = await import('../src/fiyat.ts').catch(e => ({hata: String(e)}));
+  if (fiyatModulu.hata) {
+    ok('fiyat.ts birim denetimi (Node türleri soyabiliyor)', false, fiyatModulu.hata);
+  } else {
+    const {fiyatlariOku, tutarHesapla} = fiyatModulu;
+    ok('FIYATLAR yoksa/boşsa tablo boş, hata yok (tutar gösterilmez)', fiyatlariOku(undefined).modeller.size === 0 && fiyatlariOku('  ').modeller.size === 0 && fiyatlariOku('').hata === null);
+    ok('FIYATLAR bozuk JSON: boş tablo + hata', fiyatlariOku('{x').modeller.size === 0 && fiyatlariOku('{x').hata !== null && fiyatlariOku('[1]').hata !== null);
+    const tb = fiyatlariOku('{"m":{"giris":1,"cikis":1}}');
+    ok('onbellek fiyatı yokken önbellek okuması varsa hesaplanmaz; yoksa hesaplanır', tutarHesapla(tb, {model: 'm', saglayici: 'x', giris: 10, onbellek: 5, yazma: 0, cikis: 1}).neden === 'onbellek_fiyati_yok'
+      && yakin(tutarHesapla(tb, {model: 'M', saglayici: 'x', giris: 10, onbellek: 0, yazma: 0, cikis: 1}).tutar, 11 / 1e6));
+    ok('eksi/NaN fiyat reddedilir', fiyatlariOku('{"m":{"giris":-1,"cikis":1}}').modeller.size === 0);
+  }
+
   const dA = await istek(`/api/ofisler/${A}`);
   ok('ofis ayrıntısı: durum, tanı, etkin iş', dA.durum === 200 && dA.veri.durum.whatsapp === 'hazir' && dA.veri.durum.muhasebe.durum === 'hazir' && dA.veri.tani.bekleyen_mesaj === 0 && dA.veri.etkin_is === 1 && dA.veri.cihaz.ad === 'ORNEK-PC');
   const gB = await istek(`/api/ofisler/${B}/gorevler`);

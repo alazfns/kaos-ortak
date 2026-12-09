@@ -48,6 +48,18 @@ class Kullanim:
     giris: int = 0
     onbellek: int = 0
     cikis: int = 0
+    # Önbelleğe YAZILAN (cache write / creation) belirteç. Anlam sağlayıcıya göre değişir:
+    #   Anthropic: giris yalnız önbellek dışı girdi; onbellek (okuma) ve yazma ayrı, üçü birbirinden bağımsız toplanır.
+    #   OpenAI uyumlu: giris toplam girdidir, onbellek ve yazma onun içinde sayılır.
+    yazma: int = 0
+
+
+def _say(v) -> int:
+    """Sağlayıcı alanını güvenle tamsayıya çevirir (yok, boş ya da bozuksa 0; eksi değer sayılmaz)."""
+    try:
+        return max(0, int(v or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 @dataclass
@@ -179,12 +191,17 @@ class OpenAIUyumlu(Surucu):
                                 cagri_id=tc.get("id", ""))
                     for tc in (msg.get("tool_calls") or []) if tc.get("function")]
         u = r.get("usage") or {}
-        det = u.get("prompt_tokens_details") or {}
+        det = u.get("prompt_tokens_details") if isinstance(u.get("prompt_tokens_details"), dict) else {}
+        # Okunan önbellek: OpenAI/Gemini uyumlu `cached_tokens`; DeepSeek tipi `prompt_cache_hit_tokens`.
+        # Yazılan önbellek: OpenRouter tipi `cache_write_tokens`, Anthropic tipi `cache_creation_input_tokens`
+        # (yalnız sağlayıcı bildirirse; bildirmeyen sağlayıcıda 0, uydurma yok).
         return Cevap(metin=msg.get("content") or "", cagrilar=cagrilar,
                      kullanim=Kullanim(self.saglayici, r.get("model") or self.model,
-                                       int(u.get("prompt_tokens") or 0),
-                                       int(det.get("cached_tokens") or u.get("prompt_cache_hit_tokens") or 0),
-                                       int(u.get("completion_tokens") or 0)))
+                                       _say(u.get("prompt_tokens")),
+                                       _say(det.get("cached_tokens") or u.get("prompt_cache_hit_tokens")),
+                                       _say(u.get("completion_tokens")),
+                                       _say(det.get("cache_write_tokens") or det.get("cache_creation_input_tokens")
+                                            or u.get("cache_creation_input_tokens"))))
 
 
 class Anthropic(Surucu):
@@ -219,9 +236,10 @@ class Anthropic(Surucu):
         u = r.get("usage") or {}
         return Cevap(metin="\n".join(metin), cagrilar=cagrilar,
                      kullanim=Kullanim("anthropic", r.get("model") or self.model,
-                                       int(u.get("input_tokens") or 0),
-                                       int(u.get("cache_read_input_tokens") or 0),
-                                       int(u.get("output_tokens") or 0)))
+                                       _say(u.get("input_tokens")),
+                                       _say(u.get("cache_read_input_tokens")),
+                                       _say(u.get("output_tokens")),
+                                       _say(u.get("cache_creation_input_tokens"))))
 
 
 class SahteModel(Surucu):

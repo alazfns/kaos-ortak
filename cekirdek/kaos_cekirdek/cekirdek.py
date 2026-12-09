@@ -103,6 +103,11 @@ class Cekirdek:
             anahtarli = False
         sayi = 0
         for m in self.depo.q("SELECT * FROM outbox WHERE state='kuyrukta' ORDER BY created_at"):
+            if self.ayar.yalniz_izle and str(m["to_addr"]) not in {str(x) for x in self.ayar.yetkililer}:
+                # Yalnız izle: yetkili olmayan alıcıya (müşteri vb.) hiçbir şey gitmez; gönderilmeden tutulur.
+                self.depo.x("UPDATE outbox SET state='yalniz_izle_tutuldu' WHERE key=?", m["key"])
+                self.log(f"[outbox] {m['key']} yalnız izle kipinde tutuldu (alıcı yetkili değil)")
+                continue
             # Önce "gönderiliyor" yazılır: arada süreç ölürse mesaj kuyruğa dönmez, belirsiz kalır.
             self.depo.x("UPDATE outbox SET state='gonderiliyor', tries=tries+1 WHERE key=?", m["key"])
             arg = (m["channel"], m["to_addr"], m["text"]) + ((m["key"],) if anahtarli else ())

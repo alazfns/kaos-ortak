@@ -57,6 +57,7 @@ class OfisAyari:
     canli_ayrinti: bool = False     # canlı görünümde adım notu gösterilsin mi (panelde saklanmaz)
     kalp_sn: int = 300
     deneme_receteleri: bool = False
+    yalniz_izle: bool = False       # ilk hafta: program ve dış mesaj yok, yalnız okuma + "yapardım" raporu (çekirdek Ayar.yalniz_izle)
     # Masaüstü araçları (Luca/ETA) nerede çalışır?
     #   ayni_oturum: servis kullanıcının açık oturumunda çalışıyor, araçlar doğrudan çağrılır (varsayılan).
     #   yurutucu:    servis ayrı oturumda (Windows hizmeti); araçlar kullanıcı oturumundaki yürütücüye gider.
@@ -159,7 +160,8 @@ class OfisAyari:
         kurallar, surum = self.kurallar()
         yetkililer = {str(x) for x in self.yetkililer} | set(self.whatsapp_yetkilileri())
         alanlar = dict(office_id=self.ofis or "eslesmemis", yetkililer=yetkililer, kurallar=kurallar, program=self.program,
-                       calisma_klasoru=self.calisma, kural_surumu=surum, deneme_receteleri=bool(self.deneme_receteleri))
+                       calisma_klasoru=self.calisma, kural_surumu=surum, deneme_receteleri=bool(self.deneme_receteleri),
+                       yalniz_izle=bool(self.yalniz_izle))
         ek = {k: v for k, v in (self.cekirdek or {}).items() if k in Ayar.__dataclass_fields__ and k not in alanlar}
         if "dis_bekleme_sn" in ek:
             ek["dis_bekleme_sn"] = tuple(ek["dis_bekleme_sn"])
