@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 23:05 · [Alaz] kurulum: temiz Windows'ta çıkan kusur düzeltildi (PowerShell 7 penceresinden başlatma)
+- Dosyalar: `kurulum/paket/kurulum.ps1`, `kurulum/paket/KUR.cmd`, `KALDIR.cmd`, `kurulum/gelistirici/GELISTIRICI-KUR.cmd`, `kurulum/deneme/uctan_uca.py`
+- Ne: Temiz Windows'taki ilk koşu (GitHub Actions 48383295495, Server 2022 ve 2025) 1. adımda durdu: "Get-FileHash tanınmıyor". Sebep: kurulum PowerShell 7 penceresinden başlatılınca Windows PowerShell 5.1 devraldığı `PSModulePath` yüzünden kendi modül işlevlerini bulamıyor. Düzeltme: dosya özeti artık .NET ile hesaplanıyor; `.cmd` başlatıcıları `PSModulePath`'i temizleyip öyle başlatıyor. Deneme betiği kurulum başarısızsa çökmeden durup sonucu yazıyor, rapor ve günlüğü yine saklıyor.
+- Neden: Sahada teknisyen paketi PowerShell 7 terminalinden başlatırsa kurulum ilk adımda duracaktı; bu bilgisayarda görünmüyordu.
+- Doğrulama: yerelde `uctan_uca.py` 23/23. Temiz Windows'ta yeniden koşu bu gönderimle başlar; sonucu bir sonraki kayıtta.
+- Durum: açık / devam ediyor
+
 ## 2026-12-09 22:50 · [Alaz] kurulum: temiz Windows denemesi iş akışı devrede
 - Dosyalar: `.github/workflows/kurulum-denemesi.yml` (`kurulum/deneme/` altından taşındı), `kurulum/README.md`
 - Ne: Alaz GitHub oturumuna `workflow` iznini onayladı; iş akışı yerine taşındı. Her koşuda sıfırdan açılan Windows Server 2022 ve 2025 makinelerinde `uctan_uca.py --gercek` çalışır: paket üretilir, panel makinenin içinde rastgele sırlarla açılır, paket gerçek konuma ve yönetici izinleriyle kurulur, denetlenir, yeniden kurulur, kaldırılır.

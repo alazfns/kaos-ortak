@@ -8,6 +8,8 @@ if not exist "%~dp0kurulum.ps1" goto :eksik
 if not exist "%~dp0surum.json" goto :eksik
 if not exist "%~dp0dosyalar\" goto :eksik
 set "KAOS_PAKET=%~dp0"
+rem PowerShell 7 penceresinden baslatilirsa devralinan modul yolu Windows PowerShell'i bozar; temiz baslat.
+set "PSModulePath="
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:KAOS_PAKET 'kurulum.ps1'), [Text.Encoding]::UTF8))) %*"
 set "SONUC=%ERRORLEVEL%"
 if "%SONUC%"=="0" exit /b 0

@@ -158,7 +158,15 @@ def main() -> int:
         cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, "-Kod", kod, *ek)
         cikti = cikti.replace(kod, "****")
         print("".join("    " + s + "\n" for s in cikti.splitlines() if s.strip()), end="", flush=True)
-        ok(f"kurulum bitti ({int(time.time() - t0)} sn), çıkış kodu 0", cikis == 0, cikti)
+        kuruldu = ok(f"kurulum bitti ({int(time.time() - t0)} sn), çıkış kodu 0", cikis == 0, cikti)
+        if a.sakla and os.path.isdir(os.path.join(kok, "kurulum")):
+            os.makedirs(a.sakla, exist_ok=True)
+            for d in os.listdir(os.path.join(kok, "kurulum")):
+                if d.endswith((".log", ".html")):
+                    shutil.copy2(os.path.join(kok, "kurulum", d), os.path.join(a.sakla, d))
+            shutil.copy2(zip_yolu, os.path.join(a.sakla, os.path.basename(zip_yolu)))
+        if not kuruldu:      # kurulmamış sistemi denetlemenin anlamı yok; sonuç aşağıda yazılır
+            return 1
         ok(f"{ADIMLAR} adımın hepsi tamam ya da uyarı", all(f"{n}/{ADIMLAR}" in cikti for n in range(1, ADIMLAR + 1)) and "HATA" not in cikti)
         ok("kurulum kodu çıktıya ve günlüğe yazılmadı", kod not in cikti and not any(
             kod in open(os.path.join(kok, "kurulum", d), encoding="utf-8", errors="replace").read()
@@ -207,12 +215,6 @@ def main() -> int:
             ok("uyku: prizdeyken uyumaz (ya da bu makinede uyku ayarı yok)", uyku in ("0", "yok"), uyku)
             rapor = open(os.path.join(kok, "kurulum", sorted(raporlar)[-1]), encoding="utf-8-sig").read()
             ok("rapor: Windows izinleri 'Verildi' olarak yazılmış", rapor.count("Verildi") >= 3 and "Yapılamadı" not in rapor)
-        if a.sakla:
-            os.makedirs(a.sakla, exist_ok=True)
-            for d in os.listdir(os.path.join(kok, "kurulum")):
-                if d.endswith((".log", ".html")):
-                    shutil.copy2(os.path.join(kok, "kurulum", d), os.path.join(a.sakla, d))
-            shutil.copy2(zip_yolu, os.path.join(a.sakla, os.path.basename(zip_yolu)))
 
         baslik("Yeniden çalıştırma (güncelleme; kod yok)")
         cikis, cikti = calistir(os.path.join(paket, "KUR.cmd"), "-Sessiz", "-Panel", PANEL, *ek)
@@ -240,12 +242,18 @@ def main() -> int:
                f"Where-Object {{ $_.ExecutablePath -like '{kok}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}; "
                f"Unregister-ScheduledTask -TaskName '{gorev}' -Confirm:$false -ErrorAction SilentlyContinue")
         shutil.rmtree(gecici, ignore_errors=True)
-
-    print(f"\nSONUÇ: {len(gecen) + len(kalan)} denetim, {len(gecen)} geçti, {len(kalan)} hata")
-    for k in kalan:
-        print("  HATA: " + k)
     return 1 if kalan else 0
 
 
+def sonuc_yaz() -> None:
+    print(f"\nSONUÇ: {len(gecen) + len(kalan)} denetim, {len(gecen)} geçti, {len(kalan)} hata")
+    for k in kalan:
+        print("  HATA: " + k)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        cikis_kodu = main()
+    finally:
+        sonuc_yaz()
+    sys.exit(1 if kalan else cikis_kodu)

@@ -91,6 +91,15 @@ function Gunlugu-Yaz {
 
 function Uyar([string]$m) { $D.Uyarilar.Add($m); Gunluk ('UYARI: ' + $m) }
 
+# Get-FileHash kullanılmaz: o bir modül işlevidir ve kurulum PowerShell 7 penceresinden başlatılınca
+# (devralınan PSModulePath yüzünden) Windows PowerShell onu bulamaz. .NET her yerde aynıdır.
+function Dosya-Ozeti([string]$yol) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  $akis = [IO.File]::OpenRead($yol)
+  try { return ([BitConverter]::ToString($sha.ComputeHash($akis))).Replace('-', '') }
+  finally { $akis.Dispose(); $sha.Dispose() }
+}
+
 function Tirnakla([string]$s) {
   if ($s -match '[\s"]') { return '"' + ($s -replace '"', '\"') + '"' }
   return $s
@@ -240,7 +249,7 @@ function Adim-denetim {
     Nabiz
     $yol = Join-Path $PAKET $f.yol
     if (-not (Test-Path -LiteralPath $yol)) { throw ('Paket eksik: ' + $f.yol + ' yok. Paketi zip dosyasından yeniden çıkarın.') }
-    if ((Get-FileHash -LiteralPath $yol -Algorithm SHA256).Hash -ne $f.sha256) { throw ('Paket bozuk: ' + $f.yol + ' beklenen dosya değil. Paketi yeniden indirin.') }
+    if ((Dosya-Ozeti $yol) -ne $f.sha256) { throw ('Paket bozuk: ' + $f.yol + ' beklenen dosya değil. Paketi yeniden indirin.') }
   }
   try { Get-ChildItem -LiteralPath $PAKET -Recurse -File | Unblock-File -ErrorAction SilentlyContinue } catch {}
 
