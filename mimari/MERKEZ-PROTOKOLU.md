@@ -129,11 +129,23 @@ Yönetim (`X-KAOS-Yonetim`, sır `MODEL_SECRET`): `POST /v1/yonetim/ofis` `{"ofi
 
 `POST /api/cihaz/esle` kimliksizdir: `{"kod","cihaz":{"ad","isletim","surum"}}` →
 `{"ofis","ad","nesil","gate":{"url","anahtar"},"model":{"url","belirtec"},"panel":{"url","anahtar"}}`.
-Kod 12 karakterdir, 1 saat geçerlidir, bir kez kullanılır. Yanlış, eski, kullanılmış kodun hepsi aynı 404'tür.
+Kod 12 karakterdir, 30 gün geçerlidir, bir kez kullanılır. Yanlış, eski, kullanılmış kodun hepsi aynı 404'tür.
 Eşleştirme kodu WhatsApp QR'ı değildir.
+
+**Aktivasyon kodu (uzaktan kurulum, 10 Aralık):** kod `{"aktivasyon": true}` ile üretildiyse eşleştirme ayrıca 6 rakamlı
+aktivasyon kodunu ister: gövdeye `"aktivasyon":"123456"` eklenir. Verilmediyse `403 {"hata":"aktivasyon_gerekli"}`, yanlışsa
+`403 {"hata":"aktivasyon","kalan":n}`; 5 yanlışta kod silinir (sonrası 404). Aktivasyon kodu bağlantıda ve komutta yer almaz,
+panelde yalnız üretildiği an gösterilir, depoda kodun özetine bağlı HMAC olarak durur.
+
+**Makine kilidi (10 Aralık):** `cihaz.makine` bilgisayarın izidir (64 onaltılık; `ofis/kaos_ofis/makine.py`: Windows MachineGuid ve
+anakart SMBIOS UUID özetinden). Panel izi eşleştirmede kaydeder; kimlik o bilgisayara kilitlenir.
 
 Diğer cihaz uçları imzalıdır: başlıklar `X-KAOS-Ofis`, `X-KAOS-Nesil`, `X-KAOS-Zaman`,
 `X-KAOS-Imza = H(cihaz panel anahtarı, YÖNTEM+"\n"+yol+"\n"+zaman+"\n"+sha256hex(gövde))`.
+Ofis ayrıca `X-KAOS-Makine` başlığında bilgisayarın izini gönderir; gönderdiyse imzalanan metnin sonuna `"\n"+iz` eklenir.
+Kimlik bir ize kilitliyse başka izle ya da izsiz gelen istek, imzası doğru olsa da `403 {"hata":"makine"}` alır ve ofis
+detayında `makine_red` (ilk, son, sayı) olarak görünür; ofis servisi bunu iptal gibi işler ve durur. Kilitten önce eşleşmiş
+ofis (iz kaydı yok) izsiz kabul edilir ve gönderdiği ilk ize kilitlenir. Kapı ve model geçidi izi denetlemez (açık iş).
 
 | Uç | Gövde | Cevap |
 | --- | --- | --- |
@@ -164,7 +176,7 @@ ve `X-KAOS: 1` başlığı ister; `Origin` panelin kendi adresi değilse reddedi
 | `POST /api/yonetim/davet` | Hesap gerektirmez; başlık `X-KAOS-Yonetim: zaman.H(PANEL_SECRET, "admin:"+zaman+".davet")`, ±300 sn. Yayını yapan, panel sırrıyla davet kodu üretir. İmzasız ya da yanlış imza gövdesiz 404. |
 | `GET /api/ofisler` · `POST /api/ofisler` `{"ad","program"}` | Liste (durum özetiyle) · yeni ofis + eşleştirme kodu |
 | `GET /api/ofisler/{id}` | Ofis, cihaz, durum, sayılar |
-| `POST /api/ofisler/{id}/esleme-kodu` | Yeni eşleştirme kodu (eskisi geçersiz) |
+| `POST /api/ofisler/{id}/esleme-kodu` | Yeni eşleştirme kodu (eskisi geçersiz). `{"aktivasyon":true}`: cevapta ayrıca 6 rakamlı `aktivasyon` |
 | `POST /api/ofisler/{id}/cihaz-iptal` | Nesli artırır, gate ve modele bildirir |
 | `POST /api/ofisler/{id}/aski` `{"askida":bool}` | Ofisi askıya alır / açar (modele ve kapıya bildirilir) |
 | `POST /api/ofisler/{id}/bilet` | `{"url","bilet","bitis"}`: kapıya bağlanmak için kısa ömürlü bilet |

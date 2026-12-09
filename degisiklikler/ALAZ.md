@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-10 02:10 · [Alaz] uzaktan kurulum: aktivasyon kodlu bağlantı ve makine kilidi
+- Dosyalar: `ofis/kaos_ofis/makine.py` (yeni), `panel_istemci.py`, `ayarlar.py`, `__main__.py`, `servis.py`, `tani.py`, `ofis/tests/`; `merkez/panel/src/dizin.ts`, `ofis.ts`, `index.ts`, `ortak.ts`, `public/durum.js`, `ofis.js`, `app.js`, `test/e2e.mjs`; `kurulum/paket/kurulum.ps1`, `kurulum/deneme/uctan_uca.py`, `kurulum/README.md`; `mimari/MERKEZ-PROTOKOLU.md`, `mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md`, `AGENTS.md`
+- Ne: Ediz'in ses kaydındaki iki istek. (1) Panelden "aktivasyon kodlu bağlantı" üretilir: bağlantı tek başına kurmaz, kurulum 6 rakamlı kodu sorar (pencerede soru, sessiz kipte `-Aktivasyon`); 5 yanlışta bağlantı ölür; olağan tek tıklık bağlantı yerinde kurulum için aynen duruyor. (2) Makine kilidi: eşleştirmede bilgisayarın izi panele ve korumalı kimliğe yazılır, her imzalı istekte gider ve imzaya girer; başka izle ya da izsiz gelen istek `403 makine`, panelde Cihaz bölümünde uyarı; servis taşındığı bilgisayarda başlamaz. Eski kurulumlar bozulmaz, yeni paketle ilk çalışmada kilitlenir.
+- Neden: Bağlantıyı ele geçirenin kuramaması ve yazılımın yalnız gittiği makinede çalışması istendi (Ediz, ses kaydı; Alaz, 10 Ara).
+- Doğrulama: ofis testleri 43/43; panel `e2e.mjs` 205/205; `tsc` temiz; `uctan_uca.py` gerçek paketle bu bilgisayarda yalıtılmış kurulum 37/37 (kodsuz/yanlış kodla bağlanmadı, doğru kodla bağlandı, başka izle istek 403); aktivasyon penceresi tek başına açılıp denendi. Denenmedi: pencereli kurulumun içinde aktivasyon sorusu başka bilgisayarda, klasörün gerçekten ikinci bilgisayara kopyalanması, eski kurulumun güncellenince kilitlenmesi. Kapı ve model geçidi izi denetlemiyor (açık iş). Canlıda: `kaos-panel` sürüm `ec00ce65`, paket `2026.12.10` kaynak `25bd466`; yayın sonrası `/indir/paket.json` ve zip özeti (2E0DCA70…) tuttu, pencere metni yayında.
+- Durum: karşı tarafın bakması gerek (Ediz: belgeye bak, aktivasyon varsayılan mı olsun kararını yaz)
+
 ## 2026-12-10 02:05 · [Alaz] prova geçti: merkezden ofis açıldı, bağlantı ikinci bilgisayarda tıklandı, kurulum bağlandı
 - Dosyalar: `kurulum/README.md` (denenenler)
 - Ne: Alaz'ın provası: laptop merkez, ikinci bilgisayar müşteri. Canlı panelde "Alaz PC deneme 2" ofisi merkezden açıldı, kurulum bağlantısı WhatsApp ile ikinci bilgisayara gitti, Alaz orada bağlantıya tıklayıp inen dosyayı açtı. Kod değişikliği yok.

@@ -57,6 +57,33 @@ python kurulum/paketle.py --panele
 `--panele` zip'i ve `paket.json`'u `merkez/panel/public/indir/` altına koyar (klasör git'e girmez); panel yeniden yayınlanınca
 `/indir/<dosya>` adresinden iner. Paket `HEAD`'deki kodu alır: `ofis/` ya da `cekirdek/` altında kaydedilmemiş değişiklik varsa durur.
 
+## Uzaktan kurulum (aktivasyon kodu) ve makine kilidi (Alaz, 2026-12-10)
+
+İki kurulum yolu var; ikisi de aynı paketi kurar:
+
+| Yol | Ne zaman | Nasıl |
+| --- | --- | --- |
+| **Yerinde** | Kurulumu biz yapıyoruz (bilgisayarın başındayız) | Kurulum bağlantısı tek başına yeter: tıkla, aç, kurulur |
+| **Uzaktan** | Bağlantı kurulumu bizim yapmayacağımız bir yere gidiyor | "Ofisi kur" penceresi → "Uzaktan kurulum" → "Aktivasyon kodlu bağlantı üret" |
+
+Aktivasyon kodlu bağlantı tek başına çalışmaz: kurulum "Ofise bağlama" adımında 6 rakamlı aktivasyon kodunu sorar.
+Bağlantı gönderilir (WhatsApp), kod ayrı bir yoldan söylenir (telefon). Bağlantı başkasının eline geçse de kod olmadan kurulum
+bağlanmaz. Kod 5 kez yanlış girilirse bağlantı ölür; panelden yenisi üretilir. Kod panelde yalnız üretildiği an görünür.
+Sessiz kurulumda `-Aktivasyon 123456` verilir.
+
+**Makine kilidi:** kurulan yazılım yalnız kurulduğu bilgisayarda çalışır. Eşleştirmede bilgisayarın izi (Windows bilgisayar
+kimliği ve anakart kimliğinin özeti) panele bildirilir ve kimlik dosyasına yazılır:
+
+* Kurulum klasörü başka bilgisayara kopyalanırsa kimlik dosyası açılmaz (Windows koruması), açılsa da iz tutmadığı için servis
+  "bu kurulum başka bir bilgisayarda eşleştirilmiş" diyerek başlamaz.
+* Anahtar o bilgisayardan elle çıkarılıp başka yerde kullanılırsa panel isteği reddeder (`403 makine`) ve ofisin Cihaz
+  bölümünde "kimlik başka bir bilgisayardan kullanılmak istendi" uyarısı çıkar. Asıl bilgisayar çalışmaya devam eder.
+* Kilitten önce kurulmuş ofisler yeni paket kurulunca ilk çalışmada bulundukları bilgisayara kilitlenir.
+* Panelde: Cihaz → "Makine kilidi" satırı (izin son 8 karakteri). Tanıda: "ofis kimliği var, bu bilgisayara kilitli".
+
+Sınırı: bu bir kilittir. Yazılımı değiştirip izi taklit eden birini durdurmaz; kapı ve model geçidi izi henüz denetlemez
+(çalınan model belirteci panelden "Cihazı iptal et" ile kesilir). Donanım kanıtı (TPM) yoktur.
+
 ## Kurulumun 8 adımı
 
 | # | Adım | Ne yapar | Olmazsa |
@@ -136,6 +163,12 @@ gönderilince kendiliğinden, GitHub'da Actions sekmesinden de elle başlar. Kur
 ## Ne denendi, ne denenmedi
 
 Denendi (gerçek çıktıyla):
+- **Aktivasyon kodu ve makine kilidi** (10 Aralık, `uctan_uca.py`, bu bilgisayarda yalıtılmış klasöre gerçek paketle, 37/37):
+  aktivasyon kodsuz ve yanlış kodla kurulum bağlanmadı, doğru kodla bağlandı; kod günlüğe yazılmadı; panelde kimlik bu bilgisayara
+  kilitli göründü; aynı anahtarla izsiz ve başka izle gönderilen istek `403 makine` aldı, panel bunu saydı. Kurulum penceresindeki
+  aktivasyon sorusu tek başına açılıp denendi (eksik kodda uyarı, 6 rakamda devam, vazgeçte iptal). Ofis testleri 43/43,
+  panel testi 205/205. **Denenmedi:** pencereli kurulumun içinde aktivasyon sorusu (başka bilgisayarda, gerçek bağlantıyla),
+  kurulum klasörünün gerçekten ikinci bir bilgisayara kopyalanması, eski paketle kurulu ofisin yeni pakete geçince kilitlenmesi.
 - **İki bilgisayarla prova, bağlantı yoluyla** (10 Aralık): ofis merkezdeki bilgisayardan canlı panelde açıldı, kurulum bağlantısı
   WhatsApp ile ikinci bilgisayara (Windows 11) gönderildi, orada bağlantıya tıklanıp inen dosya açıldı. Ofis panelde "Çevrimiçi" oldu,
   cihaz adı ve eşleşme saati göründü, panelden uzaktan tanı 12 denetimde 0 sorun verdi. O bilgisayarda Windows'un indirme ve açma

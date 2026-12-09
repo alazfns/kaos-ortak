@@ -28,6 +28,7 @@ dön; bir sonraki oturumda yeniden hatırlat. Gösterdikten sonra **kendi** gün
 | --- | --- | --- | --- |
 | Ediz | 2026-12-09 | [`mimari/EDIZE-DEVIR-2026-12-09.md`](mimari/EDIZE-DEVIR-2026-12-09.md) | Merkez yayında, zincir gerçek modelle çalıştı, panele davetle giriş, Ediz'den beklenenler |
 | Ediz | 2026-12-09 | [`mimari/EDIZE-KURULUM-2026-12-09.md`](mimari/EDIZE-KURULUM-2026-12-09.md) | Tek seferlik kurulum paketi (panelden iner, temiz Windows'ta denendi), denetçi ve tetikçi, Ediz'den beklenenler |
+| Ediz | 2026-12-10 | [`mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md`](mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md) | Ses kaydındaki iki istek: aktivasyon kodlu uzaktan kurulum ve makine kilidi; ne denendi, ne açık |
 
 Listeye yalnız haberi gönderen taraf satır ekler; karşı tarafın satırını silmez.
 
