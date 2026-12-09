@@ -2,19 +2,26 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 23:25 · [Alaz] kurulum: temiz Windows'ta geçti, paket canlı panelde, Ediz'e haber
+- Dosyalar: `mimari/EDIZE-KURULUM-2026-12-09.md` (yeni), `mimari/ekran-2026-12-09/30..33`, `AGENTS.md` (haber satırı), `kurulum/README.md`
+- Ne: Temiz Windows denemesi geçti; ardından Alaz'ın isteğiyle ("panelin içine kurulum paketini de ekle") paket `82b0d4c` kaynağından yeniden üretilip kaos-panel yayınlandı (sürüm `decd49ab`): panelde tetikçi bölümü ve "Kurulum paketi" kutusu canlıda. Ediz için devir belgesi yazıldı ve haber satırı eklendi.
+- Neden: Alaz'ın sırası: tetikçi → pakete → temiz Windows'ta dene → panele koy ve Ediz'e gönder.
+- Doğrulama: GitHub Actions koşusu 48384499624: Windows Server 2022 ve 2025'te `uctan_uca.py --gercek` 28/28 (gerçek konum, yönetici izinleri, 4 izin, servis, panel, güvenlik duvarı, uyku, yeniden kurma, kaldırma). Canlıda `/` 200, `/indir/paket.json` sürüm 2026.12.09 kaynak 82b0d4c, zip 11.324.292 bayt ve SHA-256'sı `paket.json` ile aynı (5D501B30…), `/api/ben` kurulu true, `ofis.js` yeni kodu taşıyor. Denenmedi: UAC penceresi, elle tıklayarak kurulum, Windows 10/11 masaüstünde temiz kurulum, canlı panele bağlanarak kurulum, girişli canlı arayüz.
+- Durum: bitti. Mevcut ofis bilgisayarları eski sürümde; paketi o bilgisayarlarda yeniden çalıştırmak gerekir. Ediz'in bakması gerek: `mimari/EDIZE-KURULUM-2026-12-09.md` bölüm 6.
+
 ## 2026-12-09 23:05 · [Alaz] kurulum: temiz Windows'ta çıkan kusur düzeltildi (PowerShell 7 penceresinden başlatma)
 - Dosyalar: `kurulum/paket/kurulum.ps1`, `kurulum/paket/KUR.cmd`, `KALDIR.cmd`, `kurulum/gelistirici/GELISTIRICI-KUR.cmd`, `kurulum/deneme/uctan_uca.py`
 - Ne: Temiz Windows'taki ilk koşu (GitHub Actions 48383295495, Server 2022 ve 2025) 1. adımda durdu: "Get-FileHash tanınmıyor". Sebep: kurulum PowerShell 7 penceresinden başlatılınca Windows PowerShell 5.1 devraldığı `PSModulePath` yüzünden kendi modül işlevlerini bulamıyor. Düzeltme: dosya özeti artık .NET ile hesaplanıyor; `.cmd` başlatıcıları `PSModulePath`'i temizleyip öyle başlatıyor. Deneme betiği kurulum başarısızsa çökmeden durup sonucu yazıyor, rapor ve günlüğü yine saklıyor.
 - Neden: Sahada teknisyen paketi PowerShell 7 terminalinden başlatırsa kurulum ilk adımda duracaktı; bu bilgisayarda görünmüyordu.
-- Doğrulama: yerelde `uctan_uca.py` 23/23. Temiz Windows'ta yeniden koşu bu gönderimle başlar; sonucu bir sonraki kayıtta.
-- Durum: açık / devam ediyor
+- Doğrulama: yerelde `uctan_uca.py` 23/23; temiz Windows'ta yeniden koşu 28/28 (üstteki kayıt).
+- Durum: bitti
 
 ## 2026-12-09 22:50 · [Alaz] kurulum: temiz Windows denemesi iş akışı devrede
 - Dosyalar: `.github/workflows/kurulum-denemesi.yml` (`kurulum/deneme/` altından taşındı), `kurulum/README.md`
 - Ne: Alaz GitHub oturumuna `workflow` iznini onayladı; iş akışı yerine taşındı. Her koşuda sıfırdan açılan Windows Server 2022 ve 2025 makinelerinde `uctan_uca.py --gercek` çalışır: paket üretilir, panel makinenin içinde rastgele sırlarla açılır, paket gerçek konuma ve yönetici izinleriyle kurulur, denetlenir, yeniden kurulur, kaldırılır.
 - Neden: Sahaya gitmeden önce paketi bu bilgisayarın dışında, temiz bir Windows'ta sıfırdan denemek.
-- Doğrulama: denenmedi (ilk koşu bu gönderimle başlar; sonucu bir sonraki kayıtta).
-- Durum: açık / devam ediyor
+- Doğrulama: ilk koşu (48383295495) 1. adımda hata verdi; düzeltme ve geçen koşu üstteki iki kayıtta.
+- Durum: bitti
 
 ## 2026-12-09 22:35 · [Alaz] kurulum: tek seferlik kurulum paketi, panelden indirme, temiz Windows denemesi
 - Dosyalar: `kurulum/paket/` (`KUR.cmd`, `kurulum.ps1`, `sistem-hazirligi.ps1`, `KALDIR.cmd`, `kaldir.ps1`, `DURUM.cmd`, `OKU-BENI.txt`, `marka/`), `kurulum/paketle.py`, `kurulum/deneme/uctan_uca.py`, `kurulum/deneme/kurulum-denemesi.yml`, `kurulum/README.md`, `kurulum/gelistirici/`, `merkez/panel/README.md`, `merkez/panel/public/durum.js`, `ofis.js`, `merkez/panel/src/ofis.ts`, `merkez/panel/test/e2e.mjs`, `.gitignore`

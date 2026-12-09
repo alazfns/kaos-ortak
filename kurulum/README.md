@@ -93,18 +93,21 @@ gönderilince kendiliğinden, GitHub'da Actions sekmesinden de elle başlar. Kur
 
 ## Ne denendi, ne denenmedi
 
-Denendi (gerçek çıktıyla, geliştirme bilgisayarında, Windows 11):
-- `uctan_uca.py` yalıtılmış kipte 23/23: paket üretimi, zip'ten açma, yerelde gerçek panel kodu, örnek ofis, `KUR.cmd` ile kurulum (22 sn),
-  servisin paketin kendi Python'uyla çalışması, tanı, panele kalp atışı, tetikçi durumu, görev ayarları, yeniden kurma, kullanılmış kod, kaldırma.
+Denendi (gerçek çıktıyla):
+- **Temiz Windows'ta sıfırdan** (GitHub Actions, Windows Server 2022 ve 2025): `uctan_uca.py --gercek` 28/28. Gerçek konuma yönetici
+  izinleriyle kurulum, 4 izin, servis, panele bağlanma, güvenlik duvarı kuralları, klasör izni, uyku ayarı, yeniden kurma, kaldırma.
+- Geliştirme bilgisayarında (Windows 11) yalıtılmış kipte 23/23.
 - Hata yolları: bozuk paket, yanlış biçimli kod, bağlı olmayan bilgisayarda kodsuz çalıştırma, merkeze ulaşılamama, panelin reddettiği kod,
   eksik klasörden çalıştırma. Hepsi açık mesajla durdu, yarım servis bırakmadı.
+- PowerShell 7 penceresinden başlatma (temiz koşuda kusur olarak çıktı, düzeltildi).
 - Pencerenin üç hali (başlangıç, sürüyor, tamam) görüntü olarak üretildi; marka kimliği doğru.
+- Canlı panelden paket indirme: dosya özeti `paket.json` ile aynı.
 
 Denenmedi:
-- **Temiz Windows'ta kurulum** ve **yönetici onaylı yol** (güvenlik duvarı kuralı, uyku ayarı, Defender istisnası, bunların geri alınması).
-  İş akışı hazır, yukarıdaki izin bekleniyor.
-- Pencereden elle tıklayarak kurulum, standart (yönetici olmayan) kullanıcı, Windows 10, SmartScreen davranışı, üçüncü parti antivirüs.
-- Canlı panele bağlanarak kurulum ve gerçek müşteri bilgisayarı.
+- Windows'un yönetici onay penceresi (UAC) gerçek pencereyle: temiz makinelerde oturum zaten yöneticiydi.
+- Pencereden elle tıklayarak kurulum, standart (yönetici olmayan) kullanıcı, Windows 10 / 11 masaüstünde temiz kurulum.
+- Defender istisnası seçeneği, SmartScreen davranışı, üçüncü parti antivirüs.
+- Canlı panele bağlanarak kurulum ve gerçek müşteri bilgisayarı (WhatsApp köprüsü ve muhasebe programıyla birlikte).
 
 ## Ediz tarafı ne yapmış, burada ne farklı
 
