@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 06:40 · [Alaz] kurulum: yönetici kalıntısı tüm KAOS klasöründe aranıyor
+- Dosyalar: `merkez/panel/src/kurulum-dosyasi.ts`
+- Ne: `Yazilabilir` artık `%ProgramData%\KAOS` altındaki bütün klasör ve dosyaları dener; biri yazılamazsa kurulum yönetici onayı isteyip yeniden başlar.
+- Neden: Ediz'in kurulumu "Program indiriliyor" adımında "Yola erişim engellendi" ile durdu; eski denetim yalnız iki klasöre bakıyordu, zip başka bir yöneticiye ait klasöre yazmaya çalıştı.
+- Doğrulama: sahte klasörde derin dosya ve derin klasör yasağı False, temiz ve yok True; panel e2e geçti. UAC dalı gerçek makinede denenmedi.
+- Durum: bitti, Ediz'in yeniden kurulumu bekleniyor
+
 ## 2026-12-09 06:25 · [Alaz] panel: eşleştirme/kurulum bağlantısı 30 gün geçerli
 - Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/durum.js`, `merkez/panel/test/e2e.mjs`
 - Ne: `ESLEME_SURE_SN` 1 saatten 30 güne çıktı. Kod yine tek kullanımlık; yeni kod üretilince eskisi geçersiz (iptal yolu bu).

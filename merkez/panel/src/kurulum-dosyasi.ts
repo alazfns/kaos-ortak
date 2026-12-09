@@ -50,7 +50,12 @@ function Yazilabilir($klasor) {
   try {
     $t = Join-Path $klasor ('.yazma-denemesi-' + [guid]::NewGuid().ToString('N'))
     [IO.File]::WriteAllText($t, 'x'); Remove-Item -LiteralPath $t -Force
-    foreach ($f in (Get-ChildItem -LiteralPath $klasor -File -ErrorAction SilentlyContinue)) { $s = [IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'ReadWrite'); $s.Close() }
+    # Tum alt klasorler ve dosyalar: onceki yonetici kurulumunun kalintisi herhangi bir yerde olabilir.
+    foreach ($d in (Get-ChildItem -LiteralPath $klasor -Directory -Recurse -Force -ErrorAction Stop)) {
+      $t = Join-Path $d.FullName ('.yazma-denemesi-' + [guid]::NewGuid().ToString('N'))
+      [IO.File]::WriteAllText($t, 'x'); Remove-Item -LiteralPath $t -Force
+    }
+    foreach ($f in (Get-ChildItem -LiteralPath $klasor -File -Recurse -Force -ErrorAction Stop)) { $s = [IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'ReadWrite'); $s.Close() }
     return $true
   } catch { return $false }
 }
@@ -61,7 +66,7 @@ try {
   Write-Host ''
   Write-Host '  KAOS Dijital Personel kuruluyor. Bu pencereyi kapatmayin.' -ForegroundColor White
   $veri = Join-Path $env:ProgramData 'KAOS'
-  if (-not $yonetici -and -not ((Yazilabilir (Join-Path $veri 'ofis')) -and (Yazilabilir (Join-Path $veri 'kod\kaos-ortak-main\ofis\kaos_ofis')))) {
+  if (-not $yonetici -and -not (Yazilabilir $veri)) {
     # Onceki kurulum yonetici olarak yapilmis: dosyalar bu kullaniciya yazilamiyor. Bir kez yonetici izni istenir, izinler duzeltilir.
     Write-Host ''
     Write-Host '  Onceki kurulum yonetici olarak yapilmis. Izinleri duzeltmek icin Windows bir kez onay isteyecek: "Evet" deyin.' -ForegroundColor Yellow
