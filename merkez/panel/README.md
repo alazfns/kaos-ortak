@@ -170,6 +170,9 @@ bitince geri alınır. Bu, yayındaki kapıda ve geçitte deneme ofisi kaydı b�
 
 ## Yayın (elle)
 
+Yayından önce kurulum paketini panele koy: `python kurulum/paketle.py --panele` (zip ve `paket.json` → `public/indir/`, git'e girmez).
+Koymadan yayınlarsan panel "Bu panel yayınına kurulum paketi eklenmemiş" der; uzaktan tek dosyalık kurulum yine çalışır. Paketin anlatımı: `kurulum/README.md`.
+
 Sıra: `kaos-gate` → `kaos-model` → `kaos-panel`. Panelin service binding'leri (`GATE`, `MODEL`) hedef Worker'lar
 var olmadan yayınlanamaz.
 
