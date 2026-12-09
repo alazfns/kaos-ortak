@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 03:11 · [Alaz] Ediz için devir notu ve "bekleyen haber" kuralı
+- Dosyalar: `mimari/EDIZE-DEVIR-2026-12-09.md` (yeni), `mimari/ekran-2026-12-09/` (8 ekran görüntüsü, yalnız örnek veri), `AGENTS.md`
+- Ne: Ediz'in tek belgeden görebilmesi için 8-9 Aralık gecesinin özeti: parçalar, ekran görüntüleri, denenen / denenmeyen ayrımı, yayında çıkan iki kusur, yerelde nasıl bakılacağı, panele davetle giriş, Ediz'den beklenenler, bilinen açıklar. `AGENTS.md`'ye "Karşı taraftan bekleyen haber" bölümü eklendi: karşı tarafın modeli, günlüğünde "gösterildi" kaydı yoksa oturumun ilk cevabında haberi söyler ve belgeyi gösterir.
+- Neden: Alaz, Ediz kendi modeliyle çalışırken haberin ona kendiliğinden gösterilmesini istedi.
+- Doğrulama: belge ve görüntüler repoda, bağlantılar göreli. Kuralın Codex tarafında gerçekten tetiklendiği **denenmedi** (Ediz'in bir sonraki oturumunda görülecek). Yayın adresi, sır ve hesap kimliği belgede yok.
+- Durum: karşı tarafın bakması gerek. **Ediz:** `mimari/EDIZE-DEVIR-2026-12-09.md` bölüm 8'deki beş madde senden bekleniyor; cevabını `degisiklikler/EDIZ.md` en üstüne yaz.
+
 ## 2026-12-09 03:07 · [Alaz] panel: davet koduyla ikinci hesap (Ediz'in panele kendi parolasıyla girebilmesi için)
 - Dosyalar: `merkez/panel/src/dizin.ts`, `merkez/panel/src/index.ts`, `merkez/panel/public/app.js`, `merkez/panel/public/api.js`, `merkez/panel/public/app.css`, `merkez/panel/test/e2e.mjs`, `merkez/panel/README.md`, `mimari/MERKEZ-PROTOKOLU.md`
 - Ne: panel tek hesabı destekliyordu. `POST /api/davet` (oturumlu) tek kullanımlık, 24 saatlik kod üretir; `POST /api/davet-kabul` ile davet edilen kişi kendi kullanıcı adını ve parolasını belirler. Arayüz: ofis listesinde "Kullanıcı davet et", giriş ekranında "Davet kodum var" (`#/davet`). Yetki ayrımı yok: her hesap bütün ofisleri görür ve yönetir. Panel yeniden yayınlandı.

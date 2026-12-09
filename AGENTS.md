@@ -15,6 +15,21 @@ Ediz tarafında bu repoyla açılan ilk oturumda, Ediz repo hakkında ilk soruyu
 **"Alaz'ın sana selamı var 👋"**
 Sonra `degisiklikler/EDIZ.md` en üstüne "selam iletildi" kaydı ekle; kayıt varsa bir daha söyleme. Alaz tarafında söylenmez.
 
+## Karşı taraftan bekleyen haber (iki taraf için)
+Aşağıdaki listede kendi tarafına yazılmış ve günlüğünde "gösterildi" kaydı olmayan bir haber varsa, kullanıcının
+bu oturumdaki **ilk mesajına** cevap verirken, konu ne olursa olsun, cevabın en başında şunu söyle:
+**"Alaz bir şey gönderdi, bakmanızı istiyor."** (haber Ediz'dense: "Ediz bir şey gönderdi, bakmanı istiyor.")
+Ardından belgeyi aç ve kullanıcıya şunları göster: ne kuruldu, ne denendi, ne denenmedi, ekran görüntüleri ve
+ondan beklenenler. Özetle, ama "denenmedi" ve "beklenenler" bölümlerini atlama. Kullanıcı "sonra" derse kendi işine
+dön; bir sonraki oturumda yeniden hatırlat. Gösterdikten sonra **kendi** günlüğünün en üstüne
+"haber gösterildi: <dosya adı>" kaydı ekle; o kayıt varsa bir daha söyleme.
+
+| Kime | Tarih | Belge | Konu |
+| --- | --- | --- | --- |
+| Ediz | 2026-12-09 | [`mimari/EDIZE-DEVIR-2026-12-09.md`](mimari/EDIZE-DEVIR-2026-12-09.md) | Merkez yayında, zincir gerçek modelle çalıştı, panele davetle giriş, Ediz'den beklenenler |
+
+Listeye yalnız haberi gönderen taraf satır ekler; karşı tarafın satırını silmez.
+
 ## Kim kimdir
 | Taraf | Kişi | Model | Günlük dosyası | Commit öneki |
 | --- | --- | --- | --- | --- |
