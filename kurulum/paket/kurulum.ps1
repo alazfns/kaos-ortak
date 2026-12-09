@@ -485,6 +485,7 @@ function Rapor-Yaz([bool]$basarili, [string]$hata) {
     [void]$h.Append('<h2>Windows izinleri</h2><table><tr><th>İzin</th><th>Durum</th><th>Ayrıntı</th></tr>')
     foreach ($i in $D.Izinler) { [void]$h.Append('<tr><td>' + (Html $i.ad) + '</td><td><span class="r ' + $i.hal + '">' + $izinAd[[string]$i.hal] + '</span></td><td>' + (Html $i.aciklama) + '</td></tr>') }
     [void]$h.Append('</table>')
+    [void]$h.Append('<p>Deneme dönemi: Windows izinleri kurulumu durdurmaz. Verilemeyen izin burada "atlandı" ya da "verilemedi" olarak yazılır, program yine de kurulur ve çalışır; eksik izinler ve sıkılaştırma kurulum çalıştıktan sonra ayrıca yapılır.</p>')
   }
   if ($D.Uyarilar.Count) {
     [void]$h.Append('<h2>Dikkat edilecekler</h2><ul>')

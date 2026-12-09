@@ -224,7 +224,10 @@ try {
   Write-Host '  Kurulum başlatılıyor...'
   $satir = '"' + $kur.FullName + '" -Kod ' + $KOD + ' -Panel ' + $PANEL + ' -Baslat'
   if ($env:KAOS_KURULUM_EK) { $satir += ' ' + $env:KAOS_KURULUM_EK }
-  $p = Start-Process -FilePath $env:ComSpec -ArgumentList ('/c "' + $satir + '"') -NoNewWindow -Wait -PassThru
+  # -Wait kullanılmaz: o, kurulumun açtığı tarayıcı dahil bütün alt süreçleri bekler (tarayıcı kapanana kadar bitmez).
+  $p = Start-Process -FilePath $env:ComSpec -ArgumentList ('/c "' + $satir + '"') -NoNewWindow -PassThru
+  $null = $p.Handle
+  $p.WaitForExit()
   $sonuc = $p.ExitCode
   try { Remove-Item -LiteralPath $kok -Recurse -Force -ErrorAction SilentlyContinue } catch {}
   exit $sonuc

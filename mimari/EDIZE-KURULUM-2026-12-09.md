@@ -31,7 +31,8 @@ Kurulum penceresi görüntüleri önizlemedir (örnek değerlerle üretildi); pa
 | ![](ekran-2026-12-09/30-kurulum-penceresi-baslangic.png) | Kurulum penceresi: eşleştirme kodu ve iki seçenek (uyku, Defender istisnası). |
 | ![](ekran-2026-12-09/31-kurulum-penceresi-tamam.png) | Kurulum bitince: 8 adımın sonucu ve rapor bağlantısı. |
 | ![](ekran-2026-12-09/32-panel-tetikci.jpg) | Panel, Denetim sekmesi: Tetikçi bölümü ve son tetiklemeler. |
-| ![](ekran-2026-12-09/33-panel-kurulum-paketi.jpg) | Panel, Cihaz sekmesi: "Kurulum paketi" kutusu. |
+| ![](ekran-2026-12-09/33-panel-kurulum-paketi.jpg) | Panel, Cihaz sekmesi: "Kurulum paketi" kutusu (9 Aralık akşamı; artık "Kurulum" kutusu ve "Bu bilgisayara kur" düğmesi). |
+| ![](ekran-2026-12-09/34-bu-bilgisayara-kur.jpg) | Yeni akış: ofis açılınca ya da Cihaz bölümünden gelen "Ofisi kur" penceresi. Tek düğme: "Bu bilgisayara kur". |
 
 ## 4. Ne denendi
 
@@ -69,8 +70,13 @@ Kurulum penceresi görüntüleri önizlemedir (örnek değerlerle üretildi); pa
 
 ## 6. Senden beklenenler
 
+**Önce şunu bil (Alaz'ın kararı, 9 Aralık):** şu an deneme yapıyoruz ve denenen makineler kendi makinelerimiz. Windows onaylarına
+(yönetici onayı, SmartScreen, güvenlik duvarı sorusu) takılma, onayla; ölçü kurulumun çalışması. İzinlerin daraltılması ve
+sıkılaştırma, kurulum çalıştıktan sonra ayrı iş. Ayrıntı ve kapsam: `kurulum/README.md` başındaki "Deneme dönemi kararı".
+Kurulum artık panelden başlar: kurulacak bilgisayarda panele gir, ofisin Cihaz bölümünde **"Bu bilgisayara kur"** de, inen dosyayı çalıştır.
+
 1. **Paketi kendi düzeninde bir kez kur.** Sahadaki gerçek bir ofis bilgisayarına benzeyen makinede (Windows 10/11, WhatsApp köprüsü ve
-   muhasebe programı kurulu) `KUR.cmd` çalıştır; rapor ve `DURUM.cmd` çıktısında sahaya uymayan ne varsa günlüğüne yaz.
+   muhasebe programı kurulu) panelden "Bu bilgisayara kur" ile kur; rapor ve `DURUM.cmd` çıktısında sahaya uymayan ne varsa günlüğüne yaz.
    Paket mevcut WhatsApp oturumuna ve köprüye dokunmaz; yine de yan yana çalıştıklarını senin görmen gerek.
 2. **Windows izinleri senin sahana uyuyor mu?** Tablo `kurulum/README.md` içinde. Özellikle: servis Windows hizmeti değil, oturum
    açılınca başlayan görev (Oturum 0 masaüstünü çalıştırmadığı için); prizdeyken uyku kapatılıyor; Defender istisnası varsayılan kapalı.
