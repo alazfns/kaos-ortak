@@ -13,6 +13,7 @@
 #   kurulum.ps1 [-Kod XXXX-XXXX-XXXX] [-Panel https://...] [-Sessiz] [-Yoneticisiz]
 #               [-UykuyuKapatma] [-DefenderIstisnasi] [-Kok <klasor>] [-GorevAdi <ad>]
 #   -Baslat           pencere acilinca kurulumu kendiliginden baslatir (panelden inen baslatici bunu verir)
+#   -IzinleriYenile   izinler daha once verilmis olsa da yonetici onayini yeniden ister
 #   -Sessiz           pencere acmaz, konsola yazar (teknisyen ve sinama icin); -Kod gerekir (bilgisayar zaten bagli degilse)
 #   -Yoneticisiz      yonetici onayi istemez; guvenlik duvari, izin onarimi ve uyku ayari atlanir
 #   -UykuyuKapatma    "prizdeyken uyuma" ayarina dokunmaz (varsayilan: uyku kapatilir)
@@ -23,6 +24,7 @@ param(
   [string]$Panel = 'https://kaos-panel.yenoktao.workers.dev',
   [switch]$Sessiz,
   [switch]$Baslat,
+  [switch]$IzinleriYenile,
   [switch]$Yoneticisiz,
   [switch]$UykuyuKapatma,
   [switch]$DefenderIstisnasi,
@@ -281,14 +283,76 @@ function Adim-denetim {
   return $not
 }
 
+function Izinler-Onaysiz {
+  # Yönetici onayı istemeyen yol: klasöre kullanıcı zaten yazabiliyorsa, dışarı doğru bağlantı güvenlik duvarında açıksa ve
+  # uyku ayarı kullanıcı yetkisiyle değişiyorsa Windows'tan onay istemeye gerek yoktur. Biri sağlanamazsa $null döner
+  # (o zaman onay istenir). Sistemin güvenlik ayarı gevşetilmez; yalnız gerekmeyen onay sorulmaz.
+  $s = New-Object Collections.Generic.List[object]
+  try {
+    if (-not (Test-Path -LiteralPath $KOK)) { New-Item -ItemType Directory -Force -Path $KOK | Out-Null }
+    if (-not (Yazilabilir $KOK)) { Gunluk '  onaysız yol: klasöre yazılamıyor'; return $null }
+    $s.Add([pscustomobject]@{ ad = 'Klasör izinleri'; hal = 'tamam'; aciklama = ($KOK + ' klasörüne kurulumu yapan kullanıcı yazabiliyor; ek izin gerekmedi') })
+    $kapali = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { $_.Enabled -and ([string]$_.DefaultOutboundAction -eq 'Block') })
+    if ($kapali.Count) { Gunluk '  onaysız yol: güvenlik duvarı dışarı doğru bağlantıyı engelliyor, kural gerekli'; return $null }
+    $s.Add([pscustomobject]@{ ad = 'Güvenlik duvarı'; hal = 'tamam'; aciklama = 'dışarı doğru bağlantı Windows güvenlik duvarında açık; ayrı kural gerekmedi, içeri doğru port açılmadı' })
+    if ($UykuyuKapatma) {
+      $s.Add([pscustomobject]@{ ad = 'Uyku ayarı'; hal = 'istenmedi'; aciklama = 'bilgisayar uyursa personel de durur' })
+    } else {
+      # Önceki değerler bir kez saklanır (kaldırma geri yükler). powercfg çıktısı dile göre değişir; son iki 0x değeri AC ve DC'dir.
+      $kayit = Join-Path $KURULUM 'onceki-ayar.json'
+      if (-not (Test-Path -LiteralPath $kayit)) {
+        $oku = { param($ayar) $m = [regex]::Matches(((& powercfg /query SCHEME_CURRENT SUB_SLEEP $ayar) -join "`n"), '0x[0-9a-fA-F]{8}'); if ($m.Count -ge 2) { [int]([Convert]::ToInt64($m[$m.Count - 2].Value, 16) / 60) } else { $null } }
+        New-Item -ItemType Directory -Force -Path $KURULUM | Out-Null
+        [IO.File]::WriteAllText($kayit, (ConvertTo-Json @{ uyku_dk = (& $oku 'STANDBYIDLE'); hazirda_dk = (& $oku 'HIBERNATEIDLE') }))
+      }
+      & powercfg /change standby-timeout-ac 0 | Out-Null
+      if ($LASTEXITCODE -ne 0) { Gunluk '  onaysız yol: uyku ayarı değiştirilemedi'; return $null }
+      & powercfg /change hibernate-timeout-ac 0 | Out-Null
+      $s.Add([pscustomobject]@{ ad = 'Uyku ayarı'; hal = 'tamam'; aciklama = 'prizdeyken uykuya ve hazırda bekletmeye geçmez; ekran ve pil ayarlarına dokunulmadı' })
+    }
+    $s.Add([pscustomobject]@{ ad = 'Windows Güvenliği istisnası'; hal = 'istenmedi'; aciklama = 'tarama ayarlarına dokunulmadı' })
+    return ,($s.ToArray())
+  } catch {
+    Gunluk ('  onaysız yol tamamlanamadı: ' + $_.Exception.Message)
+    return $null
+  }
+}
+
 function Adim-izin {
   $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  # Önce onaysız yol: her şey kullanıcı yetkisiyle sağlanabiliyorsa Windows'un yönetici onay penceresi hiç açılmaz.
+  if (-not $Yoneticisiz -and -not $DefenderIstisnasi -and -not $IzinleriYenile -and -not (Yonetici-Mi)) {
+    $onaysiz = Izinler-Onaysiz
+    if ($onaysiz) {
+      $D.Izinler = @($onaysiz)
+      foreach ($i in $D.Izinler) { Gunluk ('  ' + $i.ad + ': ' + $i.hal + ' - ' + $i.aciklama) }
+      $tamam = @($D.Izinler | Where-Object { $_.hal -eq 'tamam' }).Count
+      return ($tamam.ToString() + ' izin tamam, yönetici onayı gerekmedi')
+    }
+  }
   $sonuc = Join-Path $env:TEMP ('kaos-sistem-' + [guid]::NewGuid().ToString('N') + '.json')
   $deger = @{ Kok = $KOK; Sahip = $sid; SonucDosyasi = $sonuc; GorevAdi = $GorevAdi; GorevProgrami = $PYW; GorevArgumani = (Gorev-Argumani); GorevDizini = $OFIS }
   $anahtar = @()
   if (-not $UykuyuKapatma) { $anahtar += 'UykuyuKapat' }
   if ($DefenderIstisnasi) { $anahtar += 'DefenderIstisnasi' }
   $arg = Betik-Argumanlari (Join-Path $PAKET 'sistem-hazirligi.ps1') $deger $anahtar
+  # İzinler bu bilgisayarda daha önce verildiyse Windows'tan yeniden onay istenmez (işaret: kurulum\izinler.json).
+  # İşaret yalnız onayı atlatır, yetki vermez; kaldırma onu siler. -IzinleriYenile onayı yeniden ister.
+  $isaret = Join-Path $KURULUM 'izinler.json'
+  $imza = 'v1|' + $KOK + '|' + $sid + '|' + $GorevAdi + '|' + ($anahtar -join ',')
+  if (-not $Yoneticisiz -and -not $IzinleriYenile -and -not (Yonetici-Mi)) {
+    try {
+      if (Test-Path -LiteralPath $isaret) {
+        $onceki = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($isaret, [Text.Encoding]::UTF8))
+        if ($onceki.imza -eq $imza -and (Yazilabilir $KOK)) {
+          $D.Izinler = @($onceki.izinler | ForEach-Object { $_ })
+          foreach ($i in $D.Izinler) { Gunluk ('  ' + $i.ad + ': ' + $i.hal + ' - ' + $i.aciklama) }
+          Gunluk ('  izinler ' + $onceki.tarih + ' tarihinde verilmiş; yönetici onayı yeniden istenmedi')
+          return ($D.Izinler.Count.ToString() + ' izin daha önce verildi (' + $onceki.tarih + '), yeniden onay istenmedi')
+        }
+      }
+    } catch { Gunluk ('  izin işareti okunamadı: ' + $_.Exception.Message) }
+  }
   $calisti = $false
   if ($Yoneticisiz) {
     Gunluk '  -Yoneticisiz: yönetici onayı istenmedi'
@@ -311,6 +375,13 @@ function Adim-izin {
     foreach ($i in $D.Izinler) { Gunluk ('  ' + $i.ad + ': ' + $i.hal + ' - ' + $i.aciklama) }
     $kotu = @($D.Izinler | Where-Object { $_.hal -eq 'yapilamadi' })
     foreach ($i in $kotu) { Uyar ($i.ad + ' ayarlanamadı: ' + $i.aciklama) }
+    if (-not $kotu.Count) {
+      try {
+        if (-not (Test-Path -LiteralPath $KURULUM)) { New-Item -ItemType Directory -Force -Path $KURULUM | Out-Null }
+        $kayit = @{ imza = $imza; tarih = (Get-Date -Format 'yyyy-MM-dd HH:mm'); izinler = @($D.Izinler) }
+        [IO.File]::WriteAllText($isaret, (ConvertTo-Json $kayit -Depth 4), (New-Object Text.UTF8Encoding $false))
+      } catch { Gunluk ('  izin işareti yazılamadı: ' + $_.Exception.Message) }
+    }
     $tamam = @($D.Izinler | Where-Object { $_.hal -eq 'tamam' }).Count
     return ($tamam.ToString() + ' izin verildi' + $(if ($kotu.Count) { ', ' + $kotu.Count + ' yapılamadı' } else { '' }))
   }

@@ -3,8 +3,9 @@ DENK K.A.O.S. Dijital Personel - Kurulum paketi
 
 KURULUM (yaklaşık iki dakika)
 
-  En kolayı: kurulacak bilgisayarda paneli açın, giriş yapın, ofisin Cihaz bölümünde "Bu bilgisayara kur" deyin.
-  İnen dosya bu paketi kendisi indirir ve kodu kendisi girer; aşağıdaki adımlara gerek kalmaz.
+  En kolayı: kurulacak bilgisayarda paneli açın, giriş yapın, ofisin Cihaz bölümünde "Bu bilgisayara kur" deyin,
+  kurulum komutunu kopyalayıp Windows + R ile çalıştırın.
+  Komut bu paketi kendisi indirir ve kodu kendisi girer; aşağıdaki adımlara gerek kalmaz.
 
   Elle kurulum (paket elinizdeyse):
 
@@ -12,7 +13,8 @@ KURULUM (yaklaşık iki dakika)
   2. KUR dosyasına çift tıklayın. Yönetici olarak çalıştırmanız gerekmez.
   3. Windows "Bilgisayarınızı korudu" derse: "Ek bilgi" > "Yine de çalıştır".
   4. Kurulum kodunu girin (panelde ofisin sayfasındaki Cihaz bölümünden alınır) ve "Kurulumu başlat" deyin.
-  5. Windows onay penceresinde "Evet" deyin. Bu onay yalnız aşağıdaki izinler içindir.
+  5. Kurulum çoğu bilgisayarda Windows'tan yönetici onayı istemez. İsterse (klasöre yazılamıyorsa ya da güvenlik duvarı
+     dışarı bağlantıyı engelliyorsa) "Evet" deyin; bu onay yalnız aşağıdaki izinler içindir.
   6. "Kurulum tamamlandı" yazısını görünce pencereyi kapatabilirsiniz.
 
 KURULUMUN VERDİĞİ WINDOWS İZİNLERİ

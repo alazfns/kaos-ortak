@@ -58,9 +58,12 @@ $komut = '$ErrorActionPreference = ''SilentlyContinue''; $kok = ' + (& $t $KOK) 
 $arg = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($komut)))
 $yonetici = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $geriAlindi = $false
+# Yönetici onayı yalnız gerektiğinde istenir: kurulum onaysız yapıldıysa (güvenlik duvarı kuralı yoksa) geri alınacak her şey
+# kullanıcı yetkisiyle yapılır ve Windows'un onay penceresi açılmaz.
+$kuralVar = [bool]@(Get-NetFirewallRule -DisplayName 'DENK KAOS Dijital Personel*' -ErrorAction SilentlyContinue | Where-Object { $_.Description -like ('*' + $KOK + '*') }).Count
 if (-not $Yoneticisiz) {
   try {
-    if ($yonetici) { & powershell.exe @arg | Out-Null } else { Start-Process -FilePath 'powershell.exe' -ArgumentList ($arg -join ' ') -Verb RunAs -WindowStyle Hidden -Wait }
+    if ($yonetici -or -not $kuralVar) { & powershell.exe @arg | Out-Null } else { Start-Process -FilePath 'powershell.exe' -ArgumentList ($arg -join ' ') -Verb RunAs -WindowStyle Hidden -Wait }
     $geriAlindi = $true
   } catch {}
 }
