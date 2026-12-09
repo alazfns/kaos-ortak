@@ -2,6 +2,12 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 20:25 · [Alaz] panel: yönetici parolası canlıda tanımlandı
+- Dosyalar: yok (Cloudflare sırrı `YONETICI_PAROLASI`; değer repoda değil, Alaz'da ve Ediz'de)
+- Ne: Alaz'ın isteğiyle parola üretildi, `wrangler secret put` ile kaos-panel'e girildi, Ediz'e WhatsApp'tan iletildi.
+- Doğrulama: canlıda `/api/ben` → kurulu true; yanlış parola 401; doğru parola 200 + Secure HttpOnly çerez.
+- Durum: bitti.
+
 ## 2026-12-09 20:10 · [Alaz] panel: parola alanı her zaman görünür
 - Dosyalar: `merkez/panel/public/app.js`
 - Ne: Yönetici parolası sunucuda tanımlı değilken ayrı "ayarlanmadı" ekranı yerine normal giriş formu gösteriliyor, açıklamada uyarı var.
