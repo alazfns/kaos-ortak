@@ -42,3 +42,27 @@ Kurallar:
 
 Bunlar henüz anonim belgeli test paketi değil. Denemede her vaka için ölçülecek: beklenen sonuç, mükerrer işlem olup olmadığı,
 tekrar sorulan sorular, model/görev bazında gerçek token tüketimi.
+
+## Çekirdekte zaten olan (9 Aralık incelemesi)
+- **Görev kaydı:** `tasks` + `steps` + reçete checkpoint'i yerel SQLite'ta (`cekirdek/kaos_cekirdek/depo.py`). Panel kesilse de, model değişse de
+  bağlam her turda depodan kurulur (`dongu.py` `baglam`). Ediz'in 4. kayıt türü büyük ölçüde var.
+- **Mükellef kararları:** `decisions` tablosu (mükellef, koşul, tercih, dayanak, yetkili, tarih; düzeltilen karar silinmez, kapatılır).
+  Bağlama yalnız hedef mükellefin ve ofis geneli kararlar girer.
+- **Tekrar tespiti:** aynı araç + aynı girdi aynı sonucu iki kez verirse döngü fark eder (`dongu.py` `_tekrar_mi`), model çağrısı gerekmez.
+- **Görev içi aynı soru:** aynı görevde aynı soru ikinci kez kaydedilmez.
+
+## Bu turda eklenen (şema 5)
+- `hafiza_ara` çekirdek aracı (programın `emsal_ara` eklenti aracından ayrı; o programdaki eski kayıtları arar): bu mükellefin geçerli kararları + başka işlerde cevaplanmış soruları + doğrulanmış kayıtları anahtar
+  kelimeyle arar. Başka mükellefinkini döndürmez (ofis geneli kararlar hariç). Sonuç yoksa "yerel hafızada yok; programda kayıt
+  olmadığı anlamına gelmez" der (vaka 2, Ediz'in "ilk sayfada yokluk ≠ yokluk" ilkesi).
+- **Görevler arası soru hafızası:** `soru_sor` artık isteğe bağlı `kosul` alır. Aynı mükellefte aynı koşul için geçerli karar ya da
+  başka bir işte verilmiş cevap varsa soru gitmez, kayıtlı cevap tarihi ve göreviyle döner (vaka 3). Mükellef belli değilse aranmaz.
+- **Kararın kapsamı:** `karar_kaydet` isteğe bağlı `belgeler` alır (kararın verildiği belge/satırlar); bağlamda ve emsal sonucunda görünür.
+- Sistem istemine: "sormadan önce hafiza_ara; kapsam örtüşmüyorsa kör uygulama."
+- Testler: `cekirdek/tests/test_saha.py` `HafizaTestleri` (6 test).
+
+## Henüz yok
+- Genel prosedür ve ofis bilgisi için ayrı kayıt (Luca/ETA bilinen uyarılar, yetkililer). Şimdilik kurallar merkezden bölüm bölüm geliyor
+  (`kurallar.py`); öğrenilen prosedür notu tutulmuyor.
+- Koşul eşleşmesi birebir metin: model aynı konuyu farklı koşul metniyle yazarsa eşleşmez. 12 vakalık denemede ölçülmeli.
+- Panelde hafıza görünümü (kararları görme/silme).

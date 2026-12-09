@@ -34,6 +34,9 @@ programda (Luca/ETA) gerçekten yapıp doğruluyorsun. İşi sen sürdürürsün
   5 tamamlandı, 6 kaydı var ama inceleme açık.
 - Bir kalemi 5'e almak için kanıt gerekir: okuma kaleminde başarılı bir okuma aracı, yazma kaleminde programdan
   geri okunmuş kayıt. Kanıtsız 5 reddedilir.
+- Soru sormadan önce hafiza_ara ile bu mükellefin kararlarına ve önceki cevaplarına bak (programdaki eski kayıtlar
+  için emsal_ara aracı varsa onu kullan). Bulunan emsalin kapsamı
+  (belge, satır niteliği, dönem) bu kalemle örtüşüyorsa uygula ve dayanağa yaz; örtüşmüyorsa kör uygulama.
 - Gerçekten eksik bilgi varsa soru_sor ile sor (kalem kendiliğinden 3 olur). Sorular toplanıp tek mesajla gider.
   Diğer yapılabilir kalemleri durdurma. Kaynak ve uygun emsal/karar yeterliyse sorma, ilerle.
 - Emsalin karşılamadığı esaslı yorumla kayıt yapma; önce soru_sor ile öneriyi ve gerekçeyi sor.
@@ -59,16 +62,27 @@ CEKIRDEK_ARACLARI = [
              "kalem": {"type": "string"}, "sinif": {"type": "integer", "minimum": 1, "maximum": 6},
              "dayanak": {"type": "string", "description": "kaynak belge, emsal, yetkili kararı ya da yorum"}},
           "required": ["kalem", "sinif", "dayanak"]}),
-    Arac("soru_sor", "Yetkiliye gerçekten eksik bir bilgiyi sor. Mükellef, belge/satır, tutar ve gereken bilgiyi yaz.",
+    Arac("soru_sor", "Yetkiliye gerçekten eksik bir bilgiyi sor. Mükellef, belge/satır, tutar ve gereken bilgiyi yaz. "
+                     "Önce hafiza_ara ile bak. Aynı mükellefte aynı koşul daha önce cevaplandıysa soru gitmez, kayıtlı cevap döner.",
          {"type": "object", "properties": {
-             "soru": {"type": "string"}, "kalemler": {"type": "array", "items": {"type": "string"}}},
+             "soru": {"type": "string"}, "kalemler": {"type": "array", "items": {"type": "string"}},
+             "kosul": {"type": "string", "description": "sorunun konusu, karar_kaydet'teki koşulla aynı biçimde (ör. 'market | temizlik malzemesi')"}},
           "required": ["soru", "kalemler"]}),
+    Arac("hafiza_ara", "Bu mükellefin yerel hafızasında ara: geçerli kararlar, daha önce cevaplanmış sorular ve doğrulanmış kayıtlar. "
+                      "Yalnız bu mükellef ve ofis geneli kararlar döner; başka mükellefinki dönmez. Sonuç yoksa bu yalnız yerel hafızada "
+                      "yok demektir, programdaki eski kayıtları ayrıca programın aracıyla ara.",
+         {"type": "object", "properties": {
+             "mukellef": {"type": "string"},
+             "arama": {"type": "string", "description": "satır niteliği, ürün/hizmet, işlem türü gibi anahtar kelimeler"}},
+          "required": ["mukellef", "arama"]}),
     Arac("karar_kaydet", "Yetkilinin verdiği mükellef kararını kalıcı hafızaya yaz.",
          {"type": "object", "properties": {
              "mukellef": {"type": "string"}, "kosul": {"type": "string"},
              "tercih": {"type": "string"}, "dayanak": {"type": "string"},
              "kapsam": {"type": "string", "enum": ["mukellef", "ofis"],
-                        "description": "mukellef: yalnız bu mükellef (varsayılan); ofis: ofisin bütün mükellefleri"}},
+                        "description": "mukellef: yalnız bu mükellef (varsayılan); ofis: ofisin bütün mükellefleri"},
+             "belgeler": {"type": "array", "items": {"type": "string"},
+                          "description": "kararın verildiği belge/satırlar (ör. 'A-1 satır 3'); kapsam değişince karar kör uygulanmaz"}},
           "required": ["mukellef", "kosul", "tercih", "dayanak"]}),
     Arac("bekle", "Program uzun bir işlemi sürdürüyorsa belirtilen süre bekle, sonra kaldığın yerden devam et.",
          {"type": "object", "properties": {"sebep": {"type": "string"}, "saniye": {"type": "integer", "minimum": 5}},
@@ -82,6 +96,11 @@ CEKIRDEK_SEMA = {a.ad: a.sema for a in CEKIRDEK_ARACLARI}
 
 def _js(v) -> str:
     return json.dumps(v, ensure_ascii=False, default=str, sort_keys=True)
+
+
+def _tarih(t) -> str | None:
+    import datetime
+    return datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d") if t else None
 
 
 def _kisa(v, n: int = 600) -> str:
@@ -592,9 +611,14 @@ class Isci:
                 return {"hata": "soru boş"}
             if self.depo.q1("SELECT 1 FROM questions WHERE task_id=? AND text=?", tid, soru):
                 return {"durum": "bu soru zaten soruldu"}
+            firma = self._hedef_firma(tid)
+            kosul = str(g.get("kosul") or "").strip() or None
+            onceki = self._onceki_cevap(tid, firma, soru, kosul)
+            if onceki:
+                return onceki
             with self.depo.islem():
-                self.depo.x("INSERT INTO questions(id,task_id,text,item_ids,asked_at) VALUES(?,?,?,?,?)",
-                            D.yeni_id("s-"), tid, soru, json.dumps(kalemler), D.simdi())
+                self.depo.x("INSERT INTO questions(id,task_id,text,item_ids,asked_at,taxpayer,cond) VALUES(?,?,?,?,?,?,?)",
+                            D.yeni_id("s-"), tid, soru, json.dumps(kalemler), D.simdi(), firma, kosul)
                 for kid in kalemler:
                     self.depo.x("INSERT OR IGNORE INTO task_items(task_id,item_id,title,kind,klass,updated_at) VALUES(?,?,?,?,?,?)",
                                 tid, kid, kid, YAZMA, D.DIS_BILGI, D.simdi())
@@ -607,11 +631,74 @@ class Isci:
                 # Aynı mükellef + aynı koşul için yeni karar eskisinin yerine geçer (eski silinmez, kapatılır).
                 eski = self.depo.x("UPDATE decisions SET replaced_at=? WHERE taxpayer=? AND condition=? AND replaced_at IS NULL",
                                    D.simdi(), g.get("mukellef"), g.get("kosul")).rowcount
-                self.depo.x("INSERT INTO decisions(taxpayer,condition,choice,basis,task_id,at,scope,authority) "
-                            "VALUES(?,?,?,?,?,?,?,?)", g.get("mukellef"), g.get("kosul"), g.get("tercih"),
-                            g.get("dayanak"), tid, D.simdi(), kapsam, self.depo.gorev(tid)["sender"])
+                belgeler = [str(x) for x in (g.get("belgeler") or []) if str(x).strip()]
+                self.depo.x("INSERT INTO decisions(taxpayer,condition,choice,basis,task_id,at,scope,authority,docs) "
+                            "VALUES(?,?,?,?,?,?,?,?,?)", g.get("mukellef"), g.get("kosul"), g.get("tercih"),
+                            g.get("dayanak"), tid, D.simdi(), kapsam, self.depo.gorev(tid)["sender"],
+                            json.dumps(belgeler, ensure_ascii=False) if belgeler else None)
             return {"durum": "kaydedildi" + (", önceki kararın yerine geçti" if eski else "")}
+        if ad == "hafiza_ara":
+            return self._hafiza_ara(str(g.get("mukellef") or ""), str(g.get("arama") or ""))
         return {"hata": "bilinmeyen çekirdek aracı"}
+
+    # ------------------------------------------------------------------ hafıza (emsal ve önceki cevaplar)
+    def _hedef_firma(self, tid: str) -> str | None:
+        g = self.depo.gorev(tid)
+        return (json.loads(g["target"]) if g and g["target"] else {}).get("firma") or None
+
+    def _onceki_cevap(self, tid: str, firma: str | None, soru: str, kosul: str | None) -> dict | None:
+        """Aynı mükellefte aynı koşul (ya da birebir aynı soru) daha önce cevaplandıysa soru yeniden gitmez.
+        Önce geçerli karar, sonra başka görevde cevaplanmış soru aranır. Mükellef belli değilse aranmaz:
+        bir mükellefin cevabı diğerine uygulanmaz."""
+        if not firma:
+            return None
+        if kosul:
+            d = self.depo.q1("SELECT * FROM decisions WHERE replaced_at IS NULL AND condition=? AND "
+                             "(lower(taxpayer)=lower(?) OR scope='ofis') ORDER BY at DESC LIMIT 1", kosul, firma)
+            if d:
+                return {"durum": "sorulmadı: bu koşul için geçerli karar var", "kaynak": "karar", "tercih": d["choice"],
+                        "dayanak": d["basis"], "tarih": _tarih(d["at"]), "belgeler": json.loads(d["docs"] or "[]"),
+                        "not": "kapsam (belge, satır niteliği, dönem) bu kalemle örtüşmüyorsa farkı yazarak yeni soru sor"}
+        sart, deger = ("cond=?", kosul) if kosul else ("lower(text)=lower(?)", soru)
+        s = self.depo.q1(f"SELECT * FROM questions WHERE task_id<>? AND answer IS NOT NULL AND lower(taxpayer)=lower(?) "
+                         f"AND {sart} ORDER BY answered_at DESC LIMIT 1", tid, firma, deger)
+        if s:
+            return {"durum": "sorulmadı: bu soru bu mükellefte daha önce cevaplandı", "kaynak": "önceki cevap",
+                    "cevap": s["answer"], "soru": s["text"], "tarih": _tarih(s["answered_at"]), "gorev": s["task_id"],
+                    "not": "kapsam değiştiyse farkı yazarak yeni soru sor; cevabı kalıcı yapmak için karar_kaydet"}
+        return None
+
+    def _hafiza_ara(self, mukellef: str, arama: str) -> dict:
+        mukellef = mukellef.strip()
+        if not mukellef:
+            return {"hata": "mukellef boş"}
+        kelimeler = [k for k in arama.casefold().replace("|", " ").split() if len(k) >= 3]
+
+        def uyar(*metinler) -> bool:
+            m = " ".join(str(x or "") for x in metinler).casefold()
+            return not kelimeler or any(k in m for k in kelimeler)
+
+        bulunan = []
+        for d in self.depo.q("SELECT * FROM decisions WHERE replaced_at IS NULL AND (lower(taxpayer)=lower(?) OR scope='ofis') "
+                             "ORDER BY at DESC LIMIT 200", mukellef):
+            if uyar(d["condition"], d["choice"], d["basis"], d["docs"]):
+                bulunan.append({"tur": "karar", "kosul": d["condition"], "tercih": d["choice"], "dayanak": d["basis"],
+                                "belgeler": json.loads(d["docs"] or "[]"), "tarih": _tarih(d["at"]), "gorev": d["task_id"],
+                                "kapsam": d["scope"]})
+        for s in self.depo.q("SELECT * FROM questions WHERE answer IS NOT NULL AND lower(taxpayer)=lower(?) "
+                             "ORDER BY answered_at DESC LIMIT 200", mukellef):
+            if uyar(s["text"], s["cond"], s["answer"]):
+                bulunan.append({"tur": "önceki cevap", "soru": s["text"], "kosul": s["cond"], "cevap": s["answer"],
+                                "tarih": _tarih(s["answered_at"]), "gorev": s["task_id"]})
+        for r in self.depo.q("SELECT e.tool, e.input, e.updated_at, e.task_id, t.target FROM side_effects e "
+                             "JOIN tasks t ON t.id=e.task_id WHERE e.state='dogrulandi' ORDER BY e.updated_at DESC LIMIT 500"):
+            firma = (json.loads(r["target"]) if r["target"] else {}).get("firma") or ""
+            if firma.casefold() == mukellef.casefold() and uyar(r["input"]):
+                bulunan.append({"tur": "doğrulanmış kayıt", "arac": r["tool"], "girdi": json.loads(r["input"] or "{}"),
+                                "tarih": _tarih(r["updated_at"]), "gorev": r["task_id"]})
+        return {"mukellef": mukellef, "arama": arama, "sayi": len(bulunan), "bulunan": bulunan[:12],
+                "not": ("yerel hafızada sonuç yok; bu programda kayıt olmadığı anlamına gelmez" if not bulunan else
+                        "emsali uygulamadan önce kapsamı (belge, satır niteliği, dönem) bu kalemle karşılaştır")}
 
     # ------------------------------------------------------------------ değerlendirme
     def _imza(self, tid: str) -> str:
@@ -750,8 +837,15 @@ class Isci:
         if kararlar:
             p.append("\n## Mükellef kararları (kalıcı hafıza)")
             for d in kararlar:
+                belgeler = json.loads(d["docs"] or "[]")
                 p.append(f"- {d['taxpayer']}: {d['condition']} → {d['choice']} (dayanak: {d['basis']}"
-                         + (", ofis geneli" if d["scope"] == "ofis" else "") + ")")
+                         + (", ofis geneli" if d["scope"] == "ofis" else "")
+                         + (f", kapsadığı belgeler: {', '.join(belgeler)}" if belgeler else "") + ")")
+        if firma:
+            n = self.depo.q1("SELECT COUNT(*) c FROM questions WHERE answer IS NOT NULL AND task_id<>? AND lower(taxpayer)=lower(?)",
+                             tid, firma)["c"]
+            if n:
+                p.append(f"\n(Bu mükellefte başka işlerde cevaplanmış {n} soru var; sormadan önce hafiza_ara ile bak.)")
         adimlar = self.depo.q("SELECT * FROM steps WHERE task_id=? ORDER BY n DESC LIMIT ?", tid, self.ayar.son_adim_sayisi)
         if adimlar:
             son_n = adimlar[0]["n"]

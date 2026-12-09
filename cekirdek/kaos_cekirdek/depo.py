@@ -58,10 +58,10 @@ CREATE TABLE IF NOT EXISTS side_effects(
   state TEXT, result TEXT, updated_at REAL);
 CREATE TABLE IF NOT EXISTS questions(
   id TEXT PRIMARY KEY, task_id TEXT, text TEXT, item_ids TEXT, asked_at REAL,
-  sent INTEGER DEFAULT 0, answer TEXT, answered_at REAL);
+  sent INTEGER DEFAULT 0, answer TEXT, answered_at REAL, taxpayer TEXT, cond TEXT);
 CREATE TABLE IF NOT EXISTS decisions(
   id INTEGER PRIMARY KEY AUTOINCREMENT, taxpayer TEXT, condition TEXT, choice TEXT,
-  basis TEXT, task_id TEXT, at REAL, scope TEXT DEFAULT 'mukellef', authority TEXT, replaced_at REAL);
+  basis TEXT, task_id TEXT, at REAL, scope TEXT DEFAULT 'mukellef', authority TEXT, replaced_at REAL, docs TEXT);
 CREATE TABLE IF NOT EXISTS messages_in(
   msg_id TEXT PRIMARY KEY, sender TEXT, channel TEXT, at REAL, task_id TEXT, verdict TEXT);
 CREATE TABLE IF NOT EXISTS outbox(
@@ -82,14 +82,16 @@ CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 # değiştirilmez. Böylece eski sürüm kod yeni veritabanını açıp çalışabilir: geri dönüş veri kaybetmez.
 #   3: office_state (ofis geneli durdurma), office_commands (komut bir kez uygulanır)
 #   4: tasks.wait_kind (dış beklemenin türü: masaüstünü bekleyen iş, masaüstü dönmeden uyandırılmaz)
-SURUM = 4
+#   5: decisions.docs (kararın kapsadığı belge/satırlar), questions.taxpayer + questions.cond (görevler arası soru hafızası)
+SURUM = 5
 # Eski veritabanlarına eklenecek sütunlar (CREATE TABLE IF NOT EXISTS var olan tabloya sütun eklemez).
 EK_SUTUNLAR = {
     "tasks": [("sig", "TEXT"), ("kind", "TEXT"), ("recipe", "TEXT"), ("target", "TEXT"),
               ("last_progress_at", "REAL"), ("poll", "TEXT"), ("wait_kind", "TEXT")],
     "steps": [("rules", "TEXT")],
     "app_locks": [("gen", "INTEGER DEFAULT 0")],
-    "decisions": [("scope", "TEXT DEFAULT 'mukellef'"), ("authority", "TEXT"), ("replaced_at", "REAL")],
+    "decisions": [("scope", "TEXT DEFAULT 'mukellef'"), ("authority", "TEXT"), ("replaced_at", "REAL"), ("docs", "TEXT")],
+    "questions": [("taxpayer", "TEXT"), ("cond", "TEXT")],
     "outbox": [("remote_id", "TEXT")],
 }
 

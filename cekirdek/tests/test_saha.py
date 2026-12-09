@@ -532,6 +532,92 @@ class KararTestleri(unittest.TestCase):
         self.assertEqual(c.depo.q1("SELECT authority FROM decisions WHERE choice='740'")["authority"], YETKILI)
 
 
+# =========================================================================== hafıza: emsal ve önceki cevaplar
+class HafizaTestleri(unittest.TestCase):
+    def _gorev(self, c, firma, mid):
+        tid = c.kapi.gelen(mid, YETKILI, f"{firma} faturasını işle", [f"{mid}.pdf"])["gorev"]
+        i = c.isci()
+        i.sahiplen()
+        if firma:
+            i._cekirdek_araci(tid, "hedef_belirle", {"firma": firma})
+        return i, tid
+
+    def _cevapla(self, c, tid, cevap):
+        c.depo.x("UPDATE questions SET answer=?, answered_at=? WHERE task_id=?", cevap, D.simdi(), tid)
+
+    def test_cevaplanan_soru_ayni_mukellefte_baska_iste_yeniden_sorulmaz(self):
+        c, _ = kur(SahteModel([]))
+        i, a = self._gorev(c, "ORNEK LTD", "m1")
+        r = i._cekirdek_araci(a, "soru_sor", {"soru": "Market fişindeki temizlik malzemesi gider mi?", "kalemler": ["f1"],
+                                              "kosul": "market | temizlik malzemesi"})
+        self.assertIn("kaydedildi", r["durum"])
+        self._cevapla(c, a, "770, işletme gideri")
+        i, b = self._gorev(c, "ornek ltd", "m2")   # aynı mükellef, farklı yazım
+        r = i._cekirdek_araci(b, "soru_sor", {"soru": "Bu fişteki temizlik ürünü nereye?", "kalemler": ["f2"],
+                                              "kosul": "market | temizlik malzemesi"})
+        self.assertIn("sorulmadı", r["durum"])
+        self.assertEqual((r["cevap"], r["gorev"]), ("770, işletme gideri", a))
+        self.assertIsNone(c.depo.q1("SELECT 1 FROM questions WHERE task_id=?", b), "aynı soru ikinci kez kaydedildi")
+        self.assertIn("cevaplanmış 1 soru", i.baglam(b))
+
+    def test_bir_mukellefin_cevabi_digerine_uygulanmaz(self):
+        c, _ = kur(SahteModel([]))
+        i, a = self._gorev(c, "ORNEK LTD", "m1")
+        i._cekirdek_araci(a, "soru_sor", {"soru": "Altın alımı ne amaçlı?", "kalemler": ["f1"], "kosul": "kuyumcu | altın"})
+        self._cevapla(c, a, "yatırım, 153 değil")
+        i, b = self._gorev(c, "BASKA LTD", "m2")
+        r = i._cekirdek_araci(b, "soru_sor", {"soru": "Altın alımı ne amaçlı?", "kalemler": ["f1"], "kosul": "kuyumcu | altın"})
+        self.assertIn("kaydedildi", r["durum"])
+        e = i._cekirdek_araci(b, "hafiza_ara", {"mukellef": "BASKA LTD", "arama": "altın"})
+        self.assertEqual(e["sayi"], 0)
+        self.assertIn("anlamına gelmez", e["not"])
+
+    def test_mukellef_belli_degilse_onceki_cevap_aranmaz(self):
+        c, _ = kur(SahteModel([]))
+        i, a = self._gorev(c, "ORNEK LTD", "m1")
+        i._cekirdek_araci(a, "soru_sor", {"soru": "Hangi hesap?", "kalemler": ["f1"]})
+        self._cevapla(c, a, "770")
+        i, b = self._gorev(c, None, "m2")
+        r = i._cekirdek_araci(b, "soru_sor", {"soru": "Hangi hesap?", "kalemler": ["f1"]})
+        self.assertIn("kaydedildi", r["durum"])
+
+    def test_gecerli_karar_soruyu_karsilar_ve_kapsamini_tasir(self):
+        c, _ = kur(SahteModel([]))
+        i, a = self._gorev(c, "ORNEK LTD", "m1")
+        i._cekirdek_araci(a, "karar_kaydet", {"mukellef": "ORNEK LTD", "kosul": "market | temizlik malzemesi", "tercih": "770",
+                                              "dayanak": "yetkili cevabı", "belgeler": ["A-1 satır 2", "A-1 satır 3"]})
+        i, b = self._gorev(c, "ORNEK LTD", "m2")
+        r = i._cekirdek_araci(b, "soru_sor", {"soru": "Temizlik malzemesi?", "kalemler": ["f2"], "kosul": "market | temizlik malzemesi"})
+        self.assertEqual((r["kaynak"], r["tercih"]), ("karar", "770"))
+        self.assertEqual(r["belgeler"], ["A-1 satır 2", "A-1 satır 3"])
+        self.assertIn("kapsadığı belgeler: A-1 satır 2", i.baglam(b))
+
+    def test_hafiza_ara_yalniz_bu_mukellefi_ve_ofis_kararlarini_dondurur(self):
+        c, _ = kur(SahteModel([]))
+        i, a = self._gorev(c, "ORNEK LTD", "m1")
+        i._cekirdek_araci(a, "karar_kaydet", {"mukellef": "ORNEK LTD", "kosul": "nakliye | hizmet", "tercih": "760", "dayanak": "y"})
+        i._cekirdek_araci(a, "karar_kaydet", {"mukellef": "BASKA LTD", "kosul": "nakliye | hizmet", "tercih": "740", "dayanak": "y"})
+        i._cekirdek_araci(a, "karar_kaydet", {"mukellef": "ORNEK LTD", "kosul": "kargo | nakliye", "tercih": "770", "dayanak": "y",
+                                              "kapsam": "ofis"})
+        i._cekirdek_araci(a, "karar_kaydet", {"mukellef": "ORNEK LTD", "kosul": "kırtasiye", "tercih": "770", "dayanak": "y"})
+        e = i._cekirdek_araci(a, "hafiza_ara", {"mukellef": "ornek ltd", "arama": "nakliye"})
+        self.assertEqual(sorted(b["tercih"] for b in e["bulunan"]), ["760", "770"])
+        self.assertTrue(all(b["tur"] == "karar" for b in e["bulunan"]))
+        # ofis geneli karar başka mükellefte de görünür, mükellefe özel olan görünmez
+        e2 = i._cekirdek_araci(a, "hafiza_ara", {"mukellef": "BASKA LTD", "arama": "nakliye"})
+        self.assertEqual(sorted(b["tercih"] for b in e2["bulunan"]), ["740", "770"])
+
+    def test_hafiza_ara_dogrulanmis_kaydi_bulur(self):
+        c, _ = kur(SahteModel([]))
+        i, a = self._gorev(c, "ORNEK LTD", "m1")
+        c.depo.x("INSERT INTO side_effects(key,task_id,item_id,tool,input,state,updated_at) VALUES(?,?,?,?,?,?,?)",
+                 "k1", a, "f1", "fis_kaydet", '{"aciklama": "temizlik malzemesi", "hesap": "770"}', "dogrulandi", D.simdi())
+        c.depo.x("INSERT INTO side_effects(key,task_id,item_id,tool,input,state,updated_at) VALUES(?,?,?,?,?,?,?)",
+                 "k2", a, "f2", "fis_kaydet", '{"aciklama": "temizlik malzemesi", "hesap": "740"}', "belirsiz", D.simdi())
+        e = i._cekirdek_araci(a, "hafiza_ara", {"mukellef": "ORNEK LTD", "arama": "temizlik"})
+        self.assertEqual([(b["tur"], b["girdi"]["hesap"]) for b in e["bulunan"]], [("doğrulanmış kayıt", "770")])
+
+
 # =========================================================================== şema geçişi
 class GecisTestleri(unittest.TestCase):
     def test_eski_veritabani_veri_kaybetmeden_yukselir_yedegi_kalir(self):

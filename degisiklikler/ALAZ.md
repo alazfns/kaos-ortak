@@ -2,6 +2,15 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-09 04:40 · [Alaz] çekirdek: hafıza araması, işler arası soru hafızası, karar kapsamı
+- Dosyalar: `cekirdek/kaos_cekirdek/dongu.py`, `cekirdek/kaos_cekirdek/depo.py`, `cekirdek/tests/test_saha.py`, `mimari/HAFIZA-IHTIYACLARI-2026-12-09.md`
+- Ne: yeni çekirdek aracı `hafiza_ara` (bu mükellefin kararları, başka işlerde cevaplanmış soruları, doğrulanmış kayıtları; başka mükellefinki dönmez).
+  `soru_sor` isteğe bağlı `kosul` alır; aynı mükellefte aynı koşul için karar ya da önceki cevap varsa soru gitmez, kayıtlı cevap döner.
+  `karar_kaydet` isteğe bağlı `belgeler` (kararın kapsadığı belge/satırlar). Şema 5 (yalnız ekleme: decisions.docs, questions.taxpayer/cond).
+- Neden: Ediz'in saha cevabı (vaka 2 ve 3: emsal aramadan sorma, cevaplanmış soruyu tekrar sorma). Hafızanın geri kalanı (görev kaydı, kararlar, tekrar tespiti) zaten vardı.
+- Doğrulama: çekirdek 108/108 (6 yeni `HafizaTestleri`), ofis 34/34. İlk adı `emsal_ara` programın aynı adlı eklenti aracını gölgeliyordu (reçete testi düştü); `hafiza_ara` olarak değiştirildi. Gerçek modelle denenmedi.
+- Durum: bitti; Ediz koşul eşleşmesinin birebir metin olmasına bakmalı (belgede "Henüz yok").
+
 ## 2026-12-09 04:30 · [Alaz] mimari: hafıza ihtiyaçları ve 12 saha vakası
 - Dosyalar: `mimari/HAFIZA-IHTIYACLARI-2026-12-09.md`
 - Ne: Ediz'in WhatsApp'tan verdiği hafıza ihtiyaçları, kayıt türleri ve 12 anonim vaka repoya yazıldı.
