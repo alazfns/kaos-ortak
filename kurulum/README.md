@@ -177,6 +177,18 @@ Denendi (gerçek çıktıyla):
   kimlik nesli 2, "Makine kilidi: Bu bilgisayara kilitli", izin son 8 hanesi tanıdakiyle aynı, kalp atışı geldi. Kurulum
   günlüğünde kod ve aktivasyon kodu yıldızlı. **Bu denemede olmayan:** tarayıcıdan indirme adımı (Brave "nereye kaydedeyim"
   penceresi açtı, dosya panelden doğrudan indirildi; dosyada internetten indirildi işareti yoktu).
+- **Aktivasyon kodlu bağlantı, tarayıcıdan inen dosyayla, ikinci gerçek bilgisayarda** (10 Aralık 13:11, DESKTOP-E3TAEAP):
+  "Alaz PC deneme 3" ofisi için aktivasyonlu bağlantı WhatsApp'la gönderildi; kullanıcı bağlantıya tıklayıp tarayıcıdan indirdi,
+  çalıştırdı, aktivasyon kodunu ayrı mesajdan okuyup girdi; kurulum bağlandı. Panelde çevrimiçi, "Bu bilgisayara kilitli
+  (iz …8bbe44a3)" — laptopun izinden (…55d64286) farklı, kilit makineye bağlanıyor. **Pürüz:** indirilen `.cmd` için Windows
+  "Bilinmeyen Yayımcı" uyarısı çıktı; kullanıcı "Çalıştır" deyince kuruldu. Çözümü kod imzalama — bkz. aşağıdaki "Açık" maddesi.
+
+Açık (karar verildi, henüz yapılmadı):
+- **Yayımcı imzası / kod imzalama.** İndirilen kurulum dosyası için Windows "Bilinmeyen Yayımcı" uyarısı çıkıyor; müşteri bunu
+  görünce bırakabilir. Yazılımla kaldırılamaz (uyarı dosya çalışmadan önce, imza denetiminde çıkar) ve müşteri makinesinde
+  SmartScreen kapatılmaz. Kalıcı çözüm: `.cmd` yerine imzalanabilir küçük bir `.exe` başlatıcı + şirket adına kod imzalama
+  sertifikası (OV: şirket adı görünür; EV: uyarı hiç çıkmaz). Firma sertifikayı alacak; `.exe` başlatıcı sertifika gelince
+  yazılacak. Sertifika ve parolası repoya girmez. Ayrıntı: `mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md`.
 - **İki bilgisayarla prova, bağlantı yoluyla** (10 Aralık): ofis merkezdeki bilgisayardan canlı panelde açıldı, kurulum bağlantısı
   WhatsApp ile ikinci bilgisayara (Windows 11) gönderildi, orada bağlantıya tıklanıp inen dosya açıldı. Ofis panelde "Çevrimiçi" oldu,
   cihaz adı ve eşleşme saati göründü, panelden uzaktan tanı 12 denetimde 0 sorun verdi. O bilgisayarda Windows'un indirme ve açma

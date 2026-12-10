@@ -25,11 +25,14 @@ Ayrıntı: `kurulum/README.md` ("Uzaktan kurulum ve makine kilidi"), `mimari/MER
 - 10 Aralık 12:31, pencereli gerçek kurulum, canlı panel, merkezdeki bilgisayarın kendisinde: aktivasyonlu bağlantıyla kurulum
   6. adımda kodu sordu, Alaz kodu elle yazdı, kurulum bağlandı ve tamamlandı; panelde kimlik nesli 2 ve "Makine kilidi: Bu
   bilgisayara kilitli". Tarayıcıdan indirme adımı bu denemede yoktu (dosya panelden doğrudan indirildi).
+- **İkinci gerçek bilgisayarda, tarayıcıdan inen dosyayla prova (10 Aralık 13:11, DESKTOP-E3TAEAP):** "Alaz PC deneme 3" ofisi
+  için aktivasyonlu bağlantı WhatsApp'la gönderildi, kullanıcı bağlantıya tıklayıp tarayıcıdan indirdi, çalıştırdı, aktivasyon
+  kodunu ayrı mesajdan okuyup girdi; kurulum bağlandı. Panelde çevrimiçi, "Bu bilgisayara kilitli (iz …8bbe44a3)" — laptopun
+  izinden (…55d64286) farklı, yani kilit gerçekten makineye bağlanıyor. **Not:** bu makinede, indirilen `.cmd` için Windows
+  "Dosya Aç - Güvenlik Uyarısı / Yayımcı doğrulanamadı / Bilinmeyen Yayımcı" penceresi çıktı; kullanıcı "Çalıştır" deyince kuruldu.
 
 ## Ne denenmedi
 
-- Aktivasyon sorusunun başka bir bilgisayarda, tarayıcıdan inen dosyayla yapılan kurulumda çıkması (prova için "Alaz PC deneme 3"
-  ofisi açıldı, bağlantısı hazır; sonuç gelince buraya yazılır).
 - Kurulum klasörünün gerçekten ikinci bir bilgisayara kopyalanması (kilit iki ayrı izle sınandı, iki ayrı bilgisayarla değil).
 - Eski paketle kurulu ofislerin yeniden eşleşmeden, yalnız yazılım güncellenince kilitlenmesi (kod yolu testte var, sahada denenmedi).
 
@@ -40,6 +43,27 @@ Ayrıntı: `kurulum/README.md` ("Uzaktan kurulum ve makine kilidi"), `mimari/MER
 - Kapı ve model geçidi izi denetlemiyor: çalınan model belirteci panelden iptal edilene kadar model geçidinde geçerli.
   İstersen bir sonraki adım bu (iz, yönetim bildirimiyle iki geçide de gider).
 - "Uzaktan erişimde nasıl login yapacağız": bu sürümde müşteri panele hiç girmiyor; kurulum bağlantı + kodla bitiyor.
+
+## Yayımcı imzası / kod imzalama (karar verildi: sertifika alınacak)
+
+Sahadaki tek pürüz: indirilen kurulum dosyası için Windows "Bilinmeyen Yayımcı / Yayımcı doğrulanamadı" uyarısı çıkıyor
+(yukarıdaki ikinci-bilgisayar provasında görüldü). Müşteri bunu görünce kurulumu bırakabilir.
+
+Neden yazılımla çözülmez: bu uyarı, dosya çalışmadan **önce** Windows'un yayımcı imzasını denetlemesi. Dosyada geçerli imza
+olmadığı için her müşterinin makinesinde, orada hiçbir ayar değişmeden çıkar. Kurulumun kendi uyarısını bastırması mümkün değil.
+Müşteri makinesinde SmartScreen / indirme uyarısını kapatmak **yapılmaz**: müşteriyi koruyan ayarı zayıflatır ve yönetici hakkı
+ister ("tek tık" hedefine de aykırı).
+
+Gerçek çözüm — iki parça:
+1. **`.cmd` yerine imzalanabilir küçük bir `.exe` başlatıcı.** Komut dosyaları (`.cmd`/`.bat`) Authenticode ile imzalanamaz,
+   o yüzden ne olursa olsun "Bilinmeyen Yayımcı" der. Aynı işi yapan (paketi indir, SHA-256 doğrula, KUR.cmd'yi çağır) bir `.exe`
+   başlatıcı yazılacak. **Henüz yazılmadı** — sertifika gelince yazılacak (kullanıcı kararı: şimdilik yapma, repoda kayıtlı dursun).
+2. **Şirket adına kod imzalama sertifikası** (kimlik doğrulamalı, ücretli; firma alacak — karar verildi, alınacak):
+   - OV (standart): uyarıda "Bilinmeyen Yayımcı" yerine şirket adı çıkar; SmartScreen güveni zamanla oluşur.
+   - EV (genişletilmiş): SmartScreen ilk günden güvenir, uyarı hiç çıkmaz; daha pahalı, donanım anahtarıyla gelir.
+
+Sertifika geldiğinde `.exe` paketleme sırasında `signtool` ile imzalanır. **Sertifika ve parolası repoya girmez** (Asla kuralı);
+paketleme imzayı yerel sertifika deposundan / dışarıdan verilen yoldan okur. Sertifika olmadan uyarı müşteride kaldırılamaz.
 
 ## Senden beklenen
 

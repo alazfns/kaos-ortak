@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-10 13:22 · [Alaz] karar kaydı: yayımcı uyarısı için kod imzalama sertifikası alınacak (exe başlatıcı sonra)
+- Dosyalar: `mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md`, `kurulum/README.md` (yalnız belge; kod değişmedi)
+- Ne: İkinci bilgisayardaki provada indirilen `.cmd` için Windows "Bilinmeyen Yayımcı / Yayımcı doğrulanamadı" uyarısı çıktı. Belgelere yazıldı: uyarı yazılımla kaldırılamaz, müşteri makinesinde SmartScreen kapatılmaz; kalıcı çözüm `.cmd` yerine imzalanabilir `.exe` başlatıcı + şirket adına kod imzalama sertifikası (OV ya da EV). Prova sonucu Ediz belgesinde "denenmedi"den "denendi"ye taşındı.
+- Neden: Alaz "müşteri bunu görürse devam etmez" dedi; sonra sertifika alınacağını ve yapılan her şeyin repoda kayıtlı kalmasını, unutulmamasını istedi (sesli görüşme, 10 Ara). `.exe` başlatıcının şimdi yazılmamasını da o istedi.
+- Doğrulama: yalnız belge değişikliği, test çalıştırılmadı. Uyarının kendisi kullanıcının gönderdiği ekran fotoğrafında görüldü; `.exe` başlatıcı ve imzalama denenmedi (henüz yok).
+- Durum: açık / devam ediyor (firma sertifikayı alacak; gelince `.exe` başlatıcı yazılıp `signtool` ile imzalanacak; sertifika ve parolası repoya girmez)
+
 ## 2026-12-10 12:36 · [Alaz] aktivasyonlu kurulum tek bilgisayarda pencereli denendi; prova için "Alaz PC deneme 3" açıldı
 - Dosyalar: `kurulum/README.md`, `mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md` (yalnız belge; kod değişmedi)
 - Ne: Canlı panelde eski paketle kurulu "Alaz PC deneme" ofisi için aktivasyon kodlu bağlantı üretildi, kurulum merkezdeki bilgisayarın kendisinde pencereli çalıştırıldı. Prova için canlı panelde "Alaz PC deneme 3" ofisi (ETA) açıldı, aktivasyonlu bağlantısı üretildi, bağlantı (kod değil) Alaz'ın kendi WhatsApp sohbetine gönderildi.
