@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-10 13:30 · [Alaz] bugünkü işin ortak repoyla karşılaştırması; eksik kalan ekran görüntüleri eklendi
+- Dosyalar: `mimari/ekran-2026-12-10/` (4 yeni görüntü), `mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md`
+- Ne: Yerel repo GitHub'daki `alazfns/kaos-ortak` ile karşılaştırıldı; repoda olmayan tek şey bugünkü gerçek kurulumun ekran görüntüleriydi. Dördü eklendi ve Ediz belgesine "Ekran görüntüleri" tablosu kondu.
+- Neden: Alaz bugün yapılan her şeyin ortak repoda durmasını, eksik olanın aktarılmasını istedi (sesli görüşme, 10 Ara).
+- Doğrulama: `git fetch` sonrası yerel ve `origin/main` aynı commit (`f1c43ba`), gönderilmemiş ve çekilmemiş commit 0, çalışma alanı temiz, stash yok; yoksayılan dosyalar yalnız üretilen çıktılar ve yerel sır dosyası (`.dev.vars`, repoya girmez). Görüntüler tek tek açılıp bakıldı: kurulum kodu, aktivasyon kodu, sır yok. Repoya bilerek konmayanlar: ikinci bilgisayardaki uyarının fotoğrafı (kişisel sohbet ve bağlantılar görünüyor), ses kaydının dökümü, geçici deneme betikleri.
+- Durum: bitti
+
 ## 2026-12-10 13:22 · [Alaz] karar kaydı: yayımcı uyarısı için kod imzalama sertifikası alınacak (exe başlatıcı sonra)
 - Dosyalar: `mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md`, `kurulum/README.md` (yalnız belge; kod değişmedi)
 - Ne: İkinci bilgisayardaki provada indirilen `.cmd` için Windows "Bilinmeyen Yayımcı / Yayımcı doğrulanamadı" uyarısı çıktı. Belgelere yazıldı: uyarı yazılımla kaldırılamaz, müşteri makinesinde SmartScreen kapatılmaz; kalıcı çözüm `.cmd` yerine imzalanabilir `.exe` başlatıcı + şirket adına kod imzalama sertifikası (OV ya da EV). Prova sonucu Ediz belgesinde "denenmedi"den "denendi"ye taşındı.

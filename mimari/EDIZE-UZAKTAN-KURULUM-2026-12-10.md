@@ -31,6 +31,17 @@ Ayrıntı: `kurulum/README.md` ("Uzaktan kurulum ve makine kilidi"), `mimari/MER
   izinden (…55d64286) farklı, yani kilit gerçekten makineye bağlanıyor. **Not:** bu makinede, indirilen `.cmd` için Windows
   "Dosya Aç - Güvenlik Uyarısı / Yayımcı doğrulanamadı / Bilinmeyen Yayımcı" penceresi çıktı; kullanıcı "Çalıştır" deyince kuruldu.
 
+## Ekran görüntüleri (10 Aralık, gerçek kurulum)
+
+| Görüntü | Ne gösteriyor |
+| --- | --- |
+| ![](ekran-2026-12-10/01-kurulum-aktivasyon-bekliyor.png) | Aktivasyonlu bağlantıyla kurulum: ilk beş adım kendiliğinden geçti, 6. adımda (Ofise bağlama) aktivasyon kodunu bekliyor. |
+| ![](ekran-2026-12-10/02-aktivasyon-sorusu.png) | Aktivasyon kodu sorusu. Bu görüntü pencerenin tek başına denemesinden; yazılı rakamlar deneme girdisi, gerçek kod değil, kırmızı uyarı eksik kod denemesinden kaldı. Gerçek kurulumdaki pencere aynısıydı, görüntüsü saklanmadı. |
+| ![](ekran-2026-12-10/03-kurulum-tamam.png) | Kod girildikten sonra: "bağlandı: Alaz PC deneme", kurulum tamamlandı, tanı 12 denetim 0 sorun. |
+| ![](ekran-2026-12-10/04-panel-makine-kilidi.jpg) | Panelde Cihaz bölümü: kimlik nesli 2, "Makine kilidi: Bu bilgisayara kilitli", izin son 8 hanesi. |
+
+İkinci bilgisayarda çıkan "Bilinmeyen Yayımcı" uyarısının fotoğrafı repoya konmadı (fotoğrafta kişisel sohbet ve kurulum bağlantıları görünüyor).
+
 ## Ne denenmedi
 
 - Kurulum klasörünün gerçekten ikinci bir bilgisayara kopyalanması (kilit iki ayrı izle sınandı, iki ayrı bilgisayarla değil).
