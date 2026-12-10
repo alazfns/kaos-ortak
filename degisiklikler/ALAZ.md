@@ -2,6 +2,13 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-10 12:36 · [Alaz] aktivasyonlu kurulum tek bilgisayarda pencereli denendi; prova için "Alaz PC deneme 3" açıldı
+- Dosyalar: `kurulum/README.md`, `mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md` (yalnız belge; kod değişmedi)
+- Ne: Canlı panelde eski paketle kurulu "Alaz PC deneme" ofisi için aktivasyon kodlu bağlantı üretildi, kurulum merkezdeki bilgisayarın kendisinde pencereli çalıştırıldı. Prova için canlı panelde "Alaz PC deneme 3" ofisi (ETA) açıldı, aktivasyonlu bağlantısı üretildi, bağlantı (kod değil) Alaz'ın kendi WhatsApp sohbetine gönderildi.
+- Neden: Alaz aktivasyonun nasıl göründüğünü önce tek bilgisayarda görmek, sonra dünkü gibi ikinci bilgisayarla prova etmek istedi (sesli görüşme, 10 Ara).
+- Doğrulama: kurulum günlüğü 12:24-12:31: adım 1-5 tamam (yönetici onayı gerekmedi), 6. adımda `esle` önce 3 döndü ve "Aktivasyon kodu" sorusu çıktı (ekran görüntüsü alındı), Alaz kodu elle yazınca 0, "bağlandı: Alaz PC deneme", "Sonuç: kurulum tamam", tanı 12 denetim 0 sorun; `tani`: "nesil 2, bu bilgisayara kilitli"; panel Cihaz bölümü: nesil 2, "Makine kilidi: Bu bilgisayara kilitli", iz tanıdakiyle aynı, kalp atışı 38 sn önce. Günlükte kod ve aktivasyon kodu yıldızlı. Tarayıcıdan indirme adımı denenmedi (Brave kaydetme penceresi açtı, dosya panelden doğrudan indirildi). İkinci bilgisayardaki prova henüz yapılmadı.
+- Durum: açık / devam ediyor (ikinci bilgisayarda Alaz bağlantıya tıklayacak)
+
 ## 2026-12-10 02:10 · [Alaz] uzaktan kurulum: aktivasyon kodlu bağlantı ve makine kilidi
 - Dosyalar: `ofis/kaos_ofis/makine.py` (yeni), `panel_istemci.py`, `ayarlar.py`, `__main__.py`, `servis.py`, `tani.py`, `ofis/tests/`; `merkez/panel/src/dizin.ts`, `ofis.ts`, `index.ts`, `ortak.ts`, `public/durum.js`, `ofis.js`, `app.js`, `test/e2e.mjs`; `kurulum/paket/kurulum.ps1`, `kurulum/deneme/uctan_uca.py`, `kurulum/README.md`; `mimari/MERKEZ-PROTOKOLU.md`, `mimari/EDIZE-UZAKTAN-KURULUM-2026-12-10.md`, `AGENTS.md`
 - Ne: Ediz'in ses kaydındaki iki istek. (1) Panelden "aktivasyon kodlu bağlantı" üretilir: bağlantı tek başına kurmaz, kurulum 6 rakamlı kodu sorar (pencerede soru, sessiz kipte `-Aktivasyon`); 5 yanlışta bağlantı ölür; olağan tek tıklık bağlantı yerinde kurulum için aynen duruyor. (2) Makine kilidi: eşleştirmede bilgisayarın izi panele ve korumalı kimliğe yazılır, her imzalı istekte gider ve imzaya girer; başka izle ya da izsiz gelen istek `403 makine`, panelde Cihaz bölümünde uyarı; servis taşındığı bilgisayarda başlamaz. Eski kurulumlar bozulmaz, yeni paketle ilk çalışmada kilitlenir.

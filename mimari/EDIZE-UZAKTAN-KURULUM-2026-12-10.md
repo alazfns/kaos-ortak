@@ -22,12 +22,16 @@ Ayrıntı: `kurulum/README.md` ("Uzaktan kurulum ve makine kilidi"), `mimari/MER
 - Gerçek paketle bu bilgisayarda yalıtılmış kurulum (`kurulum/deneme/uctan_uca.py`) 37/37: kodsuz ve yanlış kodla bağlanmadı,
   doğru kodla bağlandı; aynı anahtar izsiz ve başka izle panelden `403 makine` aldı.
 - Kurulum penceresindeki aktivasyon sorusu tek başına açılıp denendi.
+- 10 Aralık 12:31, pencereli gerçek kurulum, canlı panel, merkezdeki bilgisayarın kendisinde: aktivasyonlu bağlantıyla kurulum
+  6. adımda kodu sordu, Alaz kodu elle yazdı, kurulum bağlandı ve tamamlandı; panelde kimlik nesli 2 ve "Makine kilidi: Bu
+  bilgisayara kilitli". Tarayıcıdan indirme adımı bu denemede yoktu (dosya panelden doğrudan indirildi).
 
 ## Ne denenmedi
 
-- Aktivasyon sorusunun, başka bir bilgisayarda gerçek bağlantıyla yapılan pencereli kurulumun içinde çıkması.
+- Aktivasyon sorusunun başka bir bilgisayarda, tarayıcıdan inen dosyayla yapılan kurulumda çıkması (prova için "Alaz PC deneme 3"
+  ofisi açıldı, bağlantısı hazır; sonuç gelince buraya yazılır).
 - Kurulum klasörünün gerçekten ikinci bir bilgisayara kopyalanması (kilit iki ayrı izle sınandı, iki ayrı bilgisayarla değil).
-- Eski paketle kurulu ofislerin yeni paketle güncellenince kilitlenmesi (kod yolu testte var, sahada denenmedi).
+- Eski paketle kurulu ofislerin yeniden eşleşmeden, yalnız yazılım güncellenince kilitlenmesi (kod yolu testte var, sahada denenmedi).
 
 ## Açık kalan, senin "burayı da çözeceğiz" dediğin yer
 

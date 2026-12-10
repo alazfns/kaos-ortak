@@ -167,8 +167,16 @@ Denendi (gerçek çıktıyla):
   aktivasyon kodsuz ve yanlış kodla kurulum bağlanmadı, doğru kodla bağlandı; kod günlüğe yazılmadı; panelde kimlik bu bilgisayara
   kilitli göründü; aynı anahtarla izsiz ve başka izle gönderilen istek `403 makine` aldı, panel bunu saydı. Kurulum penceresindeki
   aktivasyon sorusu tek başına açılıp denendi (eksik kodda uyarı, 6 rakamda devam, vazgeçte iptal). Ofis testleri 43/43,
-  panel testi 205/205. **Denenmedi:** pencereli kurulumun içinde aktivasyon sorusu (başka bilgisayarda, gerçek bağlantıyla),
-  kurulum klasörünün gerçekten ikinci bir bilgisayara kopyalanması, eski paketle kurulu ofisin yeni pakete geçince kilitlenmesi.
+  panel testi 205/205. **Denenmedi:** pencereli kurulumun içinde aktivasyon sorusu başka bilgisayarda (aynı bilgisayarda
+  denendi, alttaki madde), kurulum klasörünün gerçekten ikinci bir bilgisayara kopyalanması, eski paketle kurulu ofisin
+  yeniden eşleşmeden yalnız yazılım güncellemesiyle kilitlenmesi.
+- **Aktivasyon kodlu bağlantı, pencereli gerçek kurulum, tek bilgisayarda** (10 Aralık 12:24-12:31, merkezdeki bilgisayarın
+  kendisinde, canlı panel): eski paketle kurulu "Alaz PC deneme" ofisi için panelden aktivasyon kodlu bağlantı üretildi,
+  kurulum dosyası çalıştırıldı. İlk beş adım kendiliğinden geçti (yönetici onayı gerekmedi), 6. adımda "Aktivasyon kodu"
+  sorusu çıktı; kodu Alaz elle yazdı, "bağlandı: Alaz PC deneme", kurulum tamamlandı (tanı 12 denetim, 0 sorun). Panelde
+  kimlik nesli 2, "Makine kilidi: Bu bilgisayara kilitli", izin son 8 hanesi tanıdakiyle aynı, kalp atışı geldi. Kurulum
+  günlüğünde kod ve aktivasyon kodu yıldızlı. **Bu denemede olmayan:** tarayıcıdan indirme adımı (Brave "nereye kaydedeyim"
+  penceresi açtı, dosya panelden doğrudan indirildi; dosyada internetten indirildi işareti yoktu).
 - **İki bilgisayarla prova, bağlantı yoluyla** (10 Aralık): ofis merkezdeki bilgisayardan canlı panelde açıldı, kurulum bağlantısı
   WhatsApp ile ikinci bilgisayara (Windows 11) gönderildi, orada bağlantıya tıklanıp inen dosya açıldı. Ofis panelde "Çevrimiçi" oldu,
   cihaz adı ve eşleşme saati göründü, panelden uzaktan tanı 12 denetimde 0 sorun verdi. O bilgisayarda Windows'un indirme ve açma
