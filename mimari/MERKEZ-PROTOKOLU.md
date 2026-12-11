@@ -231,7 +231,7 @@ kalıcı kayıt panelden gelir; kapı düşükken panel en çok bir aralık geri
 | `kullanim` | `{"adim","profil","saglayici","model","giris","onbellek","cikis"}` |
 | `komut` | `{"id","ad","ok","sonuc"}` |
 | `tani` | `{"ozet":{...}}` (yalnız sayı ve evet/hayır; firma adı, veritabanı adı gitmez) |
-| `denetim` | `{"sonuc":"bitti\|supheli\|eksik\|takildi\|geciken\|iptal","iddia","zaman","bulgular":[{"kod","sayi"}],"kalem":{"1":n,...}}` (denetçinin hükmü; bulgu kodu sabit, hangi kalemde olduğu ofiste kalır) |
+| `denetim` | `{"sonuc":"bitti\|supheli\|eksik\|takildi\|geciken\|iptal","iddia","zaman","bulgular":[{"kod","sayi"}],"kalem":{"1":n,...}}` (denetçinin hükmü; bulgu kodu sabit, hangi kalemde olduğu ofiste kalır. Takılan işte son durma bildiriminin sebebi `durma_<kod>` bulgusu olarak gelir, `sayi` o sebeple kaç kez durduğudur; kodlar `cekirdek/kaos_cekirdek/depo.py` `DURMA_SEBEPLERI`. Olay türü yenisi yok: eski panel kodu ham gösterir) |
 | `tetik` | `{"hukum","eylem","sira","en_fazla","sonuc","kaynak","zaman"}` (tetikçinin kararı; `eylem`: `surdur`, `dogrulat`, `hatirlat`; `sonuc`: `yapildi`, `tavan`, `vazgecti`, `uygun_degil`; `kaynak`: `otomatik`, `panel`, `yerel`. Yalnız sabit kod ve sayı gider) |
 
 **Merkeze ne gitmez:** belge dosyası, belge içeriği, fatura satırı, firma ve mükellef adı, VKN/TCKN, veritabanı adı.

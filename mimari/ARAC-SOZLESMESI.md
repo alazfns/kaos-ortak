@@ -194,6 +194,25 @@ Ediz'in ilk yetenek tablosundaki her satırın bu sözleşmedeki karşılığı:
 | ETA numaralama/berat | Bölüm 4 | İşlem kimliği olarak ne kullanılabilir? |
 | Gönderim uzlaştırma | Bölüm 4 ve 5 | Kabul ve ret hangi okumayla ayrılıyor? |
 
+## 12a. Çekirdek aracı: `durum_bildir`
+
+Program aracı değil, çekirdeğin kendi aracıdır (`dongu.py` `CEKIRDEK_ARACLARI`; 11 Aralık 2026, Alaz'ın kararı). Model
+işi sürdüremediğinde sessizce bırakmak yerine nerede kaldığını ve neden durduğunu bildirir [kodda].
+
+| Alan | Zorunlu | Anlamı |
+|---|---|---|
+| `sebep` | evet | `yarim_kaldi`, `bilgi_gerekli`, `dis_bekleme`, `teknik_engel`. Şemaya uymayan değerle araç çalıştırılmaz |
+| `kalem` | hayır | Kaldığı kalem. Görevde yoksa yok sayılır |
+| `aciklama` | hayır | Kısa metin; en çok 300 karakter, yalnız ofiste (`stops.note`) kalır, merkeze gitmez |
+
+- Bildirim **güvenilmez girdidir**: yalnız kayıt ve sebep sınıfıdır. Kalem sınıfı, izin, karar değişmez; programa dokunulmaz.
+- Bildirildiği turda ilerleme yoksa iş boş tur harcamadan "takıldı"ya alınır ve durma kaydı yazılır; ilerleme varsa yalnız
+  kayıt yazılır, iş sürer.
+- Model çekirdeğin sınıfını yükseltemez: `yarim_kaldi` çekirdeğin kendi gözlemine bırakılır (`model_durdu` ya da
+  `arac_hatasi`). Model yalnız "beklenen bir şey var" (`bilgi_gerekli`, `dis_bekleme`, `teknik_engel`) diyerek beklemeden
+  sürdürmeyi kapatabilir.
+- Model bildirmeyi atlarsa çekirdek aynı kaydı kendi gözlemiyle yazar (ilerlemesiz turlar, tavan, model hatası, kota vb.).
+
 ## 13. Bu sözleşmede olmayanlar
 
 - Modele fotoğraf ve PDF gönderme. Çekirdeğin model katmanında henüz yok. Fotoğraf evrakta hangi tarafın okuyacağı (araç mı, model mi) kararlaştırılmadı.

@@ -18,7 +18,7 @@ Hepsi `ofis/` klasöründen `python -m kaos_ofis <komut>` ile çalışır. Veri 
 | `calistir` | Servisi ön planda çalıştırır. |
 | `kapat [--bekle 90]` | Çalışan servisi düzgünce kapatır; süren araç çağrısının bitmesini bekler. |
 | `durum` | Görev ve kuyruk özeti. Servise dokunmaz (salt okur). |
-| `denetim [--simdi] [--json]` | Denetçi kaydı: verilen işler gerçekten bitti mi (bitti, şüpheli, eksik, takıldı, gecikiyor, iptal) ve dikkat isteyen işlerin hangi kalemde neyinin eksik olduğu. Servis denetimi dakikada bir kendisi yapar; `--simdi` beklemeden bir tur çalıştırır. Şüpheli iş varsa çıkış kodu 1. |
+| `denetim [--simdi] [--json]` | Denetçi kaydı: verilen işler gerçekten bitti mi (bitti, şüpheli, eksik, takıldı, gecikiyor, iptal) ve dikkat isteyen işlerin hangi kalemde neyinin eksik olduğu. Servis, durma bildirimi gelince o işi hemen, ayrıca dakikada bir bütün işleri denetler; `--simdi` beklemeden bir tur çalıştırır. Şüpheli iş varsa çıkış kodu 1. |
 | `ofis-durdur` / `ofis-devam` | Acil durdurma ve geri alma. Merkez olmadan da çalışır. |
 | `tetikci-kapat` / `tetikci-ac` | Tetikçiyi kapatır/açar. Kapalıyken denetim sürer, personel kendiliğinden yeniden tetiklenmez. |
 | `yurutucu` | Masaüstü yürütücüsü; servis ayrı oturumdaysa kullanıcının oturumunda çalışır. |
@@ -52,15 +52,44 @@ Ofise özel kod yok: hafta bitince bayrak `false` yapılıp servis yeniden başl
 
 ## Denetçi ve tetikçi
 
-Zincir: **kurallar → denetçi + tetikçi → işi yapan personel**. İkisi de ayrı bir servis değildir; ofis servisinin
-turunda dakikada bir, önce denetçi sonra tetikçi çalışır. Model çağırmazlar, programa dokunmazlar.
+Zincir: **kurallar → denetçi + tetikçi → işi yapan personel**. İkisi de ayrı bir servis değildir ve model çağırmaz,
+programa dokunmaz. İki yoldan çalışırlar:
+
+- **Durma bildirimi (anında):** personel bir işi bitirmeden durunca döngü `stops` tablosuna kalıcı bir kayıt yazar:
+  görev, son adım, kaldığı kalem, sabit sebep kodu, durumun parmak izi, zaman. İşçi iş parçacığı işi bıraktığı anda bu
+  kaydı işler: denetçi o işi hemen denetler, hükmü tetikçi alır (`tetikci.bildirim_isle`). Kalem, adım ve modelin açıklaması
+  ofiste kalır; merkeze yalnız sebep kodu denetim bulgusu olarak gider (`durma_<kod>`). Modelin "durursan bildir" kuralı
+  `kurallar/ortak.json` madde 21'dir (DENK §5 "Teknik engel", §10); bildirimin denetçiye anında gitmesi ve yarım kalan işin
+  beklemeden sürdürülmesi Alaz'ın kararıdır (11 Aralık 2026), DENK'te ayrıca yazmaz.
+- **Dakikalık tur (yedek):** servis turunda dakikada bir önce denetçi sonra tetikçi bütün işlere bakar; bildirim kaçarsa ya
+  da beklemeli bir deneme gerekiyorsa bu tur yakalar.
+
+Durma sebepleri ve hangi yoldan yazıldıkları (`cekirdek/kaos_cekirdek/depo.py` `DURMA_SEBEPLERI`):
+
+| Kod | Ne zaman | Beklemeden sürdürülür mü |
+| --- | --- | --- |
+| `model_durdu` | Model üst üste turlarda araç çağırmadı, boş/yalnız metin cevap verdi, sonuçsuz tekrar ya da reddedilen bitirme: ilerleme yok. Ya da model `durum_bildir` ile "yarım kaldı" dedi | **Evet** (ilk sefer) |
+| `arac_hatasi` | İlerleme yok ve son turdaki program araçlarının hepsi hata verdi | Hayır |
+| `model_hatasi` | Modelden geçici olmayan hata | Hayır |
+| `cagri_tavani` / `sure_tavani` | Görevin model çağrısı ya da süre tavanı doldu | Hayır (tavan: tetiklenmez) |
+| `islem_bitmedi` | Süren uzun işlem aracın süre tavanında bitmedi | Hayır |
+| `kota` | Model geçici olarak yanıt vermiyor (kota, geçici hata); iş dış beklemede | Hayır |
+| `yedek_model` | Ana model yok, yedek model programa yazamaz | Hayır |
+| `masaustu_yok` | Masaüstü oturumuna ulaşılamıyor | Hayır |
+| `bilgi_bekleniyor` | Yetkiliye soru gitti, cevap bekleniyor | Hayır |
+| `dis_bekleme` / `teknik_engel` | Model `durum_bildir` ile bunu bildirdi | Hayır |
+
+Olağan beklemeler (modelin `bekle` aracı, süren işlemin yoklaması, kaynak meşgul) durma sayılmaz. Bekleme sebepli kayıt,
+aynı sebep aynı durumla yinelenirse bir kez yazılır. Yetkilinin bekletmesi/iptali ve ofisin durdurulması durma kaydı
+üretmez. Modelin bildirimi güvenilmez girdidir: yalnız kayıt ve sebep sınıfıdır, çekirdeğin sınıfını yükseltemez (araç
+hatasında "yarım kaldı" dese de anında sürdürme olmaz), izin, karar ya da kalem sınıfı değiştirmez.
 
 - **Denetçi** (`cekirdek/kaos_cekirdek/denetci.py`) işi salt okur ve hüküm verir: bitti, şüpheli, eksik, takıldı, gecikiyor, iptal.
 - **Tetikçi** (`cekirdek/kaos_cekirdek/tetikci.py`) hükme göre personeli yeniden harekete geçirir:
 
 | Hüküm | Varsayılan kural | Ne yapar |
 | --- | --- | --- |
-| takıldı | 10 dk sonra, en fazla 2 kez | İşi kaldığı yerden sürdürür (`surdur`). |
+| takıldı | 10 dk sonra, en fazla 2 kez; sebep `model_durdu` ise ilki hemen | İşi kaldığı yerden sürdürür (`surdur`). Aynı yerde, değişmemiş durumla yeniden durursa ikinci deneme 10 dk bekler; hak bitince yetkiliye bir kez haber gider. |
 | şüpheli | 5 dk sonra, 1 kez | Kanıtı eksik kalemleri yeniden açar; personel programdan geri okuyarak doğrular (`dogrulat`). Programa ikinci kez yazılmaz, yetkiliye ikinci "bitti" mesajı gitmez. |
 | gecikiyor | günde bir, en fazla 2 kez | İş yetkilinin cevabını bekliyorsa soruyu hatırlatır (`hatirlat`). |
 | eksik | işlem yok | Kısmi sonuç yetkiliye zaten bildirilmiştir. |
@@ -75,7 +104,9 @@ Kurallar `ofis.json` içinde değişir; verilmeyen alan varsayılanda kalır:
 {"cekirdek": {"tetikci": {"takildi": {"en_fazla": 1, "bekle_sn": 1800}, "supheli": {"eylem": "yok"}, "tur_basina": 3}}}
 ```
 
-`"acik": false` tetikçiyi tümden kapatır. Panelden "Tetikçiyi kapat" ya da yerelde `tetikci-kapat` aynı işi kalıcı yapar.
+`"acik": false` tetikçiyi tümden kapatır; `"anlik": false` yalnız beklemeden sürdürmeyi kapatır (bildirimle denetim sürer).
+Tetikçinin kararı işlemin içinde yeniden okunan satırla verilir ve durum koşullu yazılır: aynı anda yetkili işi bekletir
+ya da iptal ederse yetkilinin kararı geçerli kalır. Panelden "Tetikçiyi kapat" ya da yerelde `tetikci-kapat` aynı işi kalıcı yapar.
 
 
 ## Merkeze ne gider, ne gitmez
