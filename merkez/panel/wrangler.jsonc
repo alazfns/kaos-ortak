@@ -6,6 +6,8 @@
   //   PANEL_SECRET  (en az 32 karakter)   GATE_SECRET (kaos-gate ile aynı)
   //   MODEL_SECRET  (kaos-model ile aynı) KURULUM_KODU (ilk sahip açılınca işlevsiz kalır)
   "name": "kaos-panel",
+  "workers_dev": true,
+  "preview_urls": false,
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "assets": {
