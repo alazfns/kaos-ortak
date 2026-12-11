@@ -13,8 +13,10 @@ import uuid
 
 from yardimci import YETKILI_WA, SahteKapi, SahtePanel, Senaryo, bekle, ofis_kur
 
+from kaos_cekirdek import ModelKatmani, SahteModel
 from kaos_cekirdek import depo as D
 from kaos_cekirdek.cekirdek import BaskaSurecCalisiyor
+from kaos_cekirdek.model import Cevap, cagri
 from kaos_cekirdek.yurutucu import Yurutucu
 
 from kaos_ofis import servis as S
@@ -206,6 +208,40 @@ class PaneldenIs(Taban):
         s.tur()
         self.assertEqual(depo.q1("SELECT COUNT(*) n FROM triggers")["n"], 1)
         self.assertEqual(depo.gorev(tid)["status"], D.STUCK)
+
+    def test_durma_bildirimi_aninda_denetlenir_surdurulur_panele_yalniz_kod_gider(self):
+        s = self.servis()
+        asil = self.senaryo.__call__
+        ilk = {"oldu": False}
+
+        def bir_kez_durur(istek):
+            if istek.profil == "muhakeme" and not ilk["oldu"]:
+                ilk["oldu"] = True
+                return Cevap(cagrilar=[cagri("durum_bildir", sebep="yarim_kaldi", aciklama="ORNEK-A TST-0001 gizli not")])
+            return asil(istek)
+
+        s.cekirdek.model = ModelKatmani({"muhakeme": [SahteModel(bir_kez_durur, "senaryo")],
+                                         "siniflandirma": [SahteModel(asil, "senaryo")]})
+        self.kapi.mesaj_ver(str(uuid.uuid4()), "TST-0001 numaralı faturayı işle")
+        isci = s.cekirdek.isci()
+        isci.bir_kez()
+        depo = s.cekirdek.depo
+        tid = depo.q1("SELECT id FROM tasks")["id"]
+        self.assertEqual(depo.gorev(tid)["status"], D.STUCK)
+        y = s.cekirdek.durmalari_isle(isci.depo)                 # işçi iş parçacığının yaptığı: dakikalık turu beklemez
+        self.assertEqual([(x["eylem"], x["sonuc"]) for x in y], [("surdur", "yapildi")])
+        self.calis(s)
+        self.assertEqual(depo.gorev(tid)["status"], D.COMPLETED)
+        s.tur()
+        self.assertTrue(s.panel_adimi(), self.gunluk)
+        denetim = [o for o in self.panel.olaylar.values() if o["tur"] == "denetim"]
+        self.assertEqual(denetim[0]["veri"]["sonuc"], "takildi")
+        self.assertIn({"kod": "durma_model_durdu", "sayi": 1}, denetim[0]["veri"]["bulgular"])
+        tetik = [o for o in self.panel.olaylar.values() if o["tur"] == "tetik"]
+        self.assertEqual((tetik[0]["veri"]["eylem"], tetik[0]["veri"]["sonuc"]), ("surdur", "yapildi"))
+        ham = json.dumps(list(self.panel.olaylar.values()), ensure_ascii=False)
+        for yasak in ("gizli not", "ORNEK-A", "TST-0001", "durum_bildir_aciklama"):
+            self.assertNotIn(yasak, ham)
 
 
 class Komutlar(Taban):
