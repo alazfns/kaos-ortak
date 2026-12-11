@@ -34,6 +34,7 @@ const MAX_GOVDE = 512 * 1024;
 const MAX_YONETIM = 16 * 1024;
 const SAGLAYICI_SURE_MS = 110_000;
 const MAKBUZ_SAKLA = 2000;
+const MAKBUZ_BUDAMA = 50;
 const DAKIKA_TAVAN = 60;
 
 const enc = new TextEncoder();
@@ -489,6 +490,7 @@ type Ayar = {nesil_min: number; askida: boolean; gunluk_tavan: number; aylik_tav
 
 export class OfisModel implements DurableObject {
   private dakika: number[] = [];
+  private makbuzSayac = 0;
 
   constructor(private ctx: DurableObjectState, private env: Env) {
     const sql = ctx.storage.sql;
@@ -591,7 +593,9 @@ export class OfisModel implements DurableObject {
         this.gun(), m.takma, m.model, basarili ? 1 : 0, m.giris ?? 0, m.cikis ?? 0, bilinmeyen, basarili ? 0 : 1);
       sql.exec('INSERT INTO makbuz(zaman, istek, gorev, adim, takma, model, giris, cikis, ms, durum) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         Date.now(), m.istek, m.gorev, m.adim, m.takma, m.model, m.giris, m.cikis, m.ms, m.durum);
-      sql.exec('DELETE FROM makbuz WHERE id <= (SELECT MAX(id) FROM makbuz) - ?', MAKBUZ_SAKLA);
+      // Makbuz budaması her çağrıda değil, MAKBUZ_BUDAMA çağrıda bir (nesne her uyanışta ilk çağrıda da): tablo en çok
+      // MAKBUZ_SAKLA + MAKBUZ_BUDAMA satıra çıkar. Silinen satır sayısı aynı kalır, çağrı başına sorgu düşer.
+      if (this.makbuzSayac++ % MAKBUZ_BUDAMA === 0) sql.exec('DELETE FROM makbuz WHERE id <= (SELECT MAX(id) FROM makbuz) - ?', MAKBUZ_SAKLA);
       return json({tamam: true});
     }
 

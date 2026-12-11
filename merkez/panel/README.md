@@ -21,7 +21,8 @@ Sözleşme: [`mimari/MERKEZ-PROTOKOLU.md`](../../mimari/MERKEZ-PROTOKOLU.md) bö
 (protokol bölüm 12); panelde ayrı bir düğmesi yoktur, `araclar/merkez.py deneme <ofis> ac|kapat` kullanılır.
 
 Ofis verisi yalnız o ofisin `OfisKayit` nesnesindedir; ofisler arası yalıtım yapıdan gelir. Ofis listesi her ofisi
-uyandırmasın diye `OfisKayit` özetini (son kalp, durumlar, etkin iş, askı, nesil) değişince `Dizin`'e yazar.
+uyandırmasın diye `OfisKayit` özetini (son kalp, durumlar, etkin iş, askı, nesil) değişince `Dizin`'e yazar. Son kalp
+her kalp atışında değiştiği için özet her kalpte yazılır; çevrimiçi eşiği (11 dk) bunu ister, seyreltilmedi (protokol 5.2).
 
 Statik dosyalar Workers Static Assets ile sunulur; Worker yalnız `/api/*`, `/` ve `/index.html` için çalışır
 (`run_worker_first`). Statik dosyaların güvenlik başlıkları `public/_headers` dosyasından gelir.
@@ -80,7 +81,7 @@ bu değişken yayında tanımlanmazsa `sure_sn` yok sayılır (kod her zaman 1 s
 | görev | son 500 (güncellemeye göre) | silinen görevin adımları da silinir |
 | adım | görev başına son 300 | |
 | adım başına belirteç | görev başına son 1000 adım | görev silinince silinir; görev toplamıyla farkı arayüz "adıma bağlanamadı" diye gösterir |
-| olay kimliği (tekilleştirme) | son 2000 | ofis yalnız onaylanmamış olayı yeniden gönderir |
+| olay kimliği (tekilleştirme) | son 2000 | ofis yalnız onaylanmamış olayı yeniden gönderir; `gorev` ve `adim` satır yazmaz (eş-güçlü) |
 | mesaj | son 500 | |
 | komut | son 300 | 24 saatte ofise ulaşmayan komut "süresi doldu" (arayüzde "iletilemedi") |
 | yönetim işlemi | son 100 | |
@@ -89,7 +90,20 @@ bu değişken yayında tanımlanmazsa `sure_sn` yok sayılır (kod her zaman 1 s
 | tetikleme kaydı | son 5000 satır | ofiste tamamı durur (`triggers`) |
 | günlük kullanım | 120 gün | gün sınırı Türkiye saati |
 
-Budama eşik %10 aşılınca yapılır (her yazmada değil).
+Budama eşik %10 aşılınca yapılır (her yazmada değil). Satır okumasını düşük tutmak için (Durable Object SQLite okunan
+satırı faturalar) tablolar her yazmada `COUNT(*)` ile taranmaz:
+
+- Sıra numaralı tablolar (olay kimliği, mesaj, yönetim işlemi, denetim kaydı, tetikleme kaydı) yazıldıkları istekte
+  `MAX(sira) - MIN(sira)` ile ölçülür (dizinden iki satır); sınırın %10 fazlasını aşınca alttan budanır.
+- Görev başına adım ve adım belirteci, o istekte adım yazılan görev için `MAX(n) - MIN(n)` ile ölçülür.
+- Görev, denetim (son hüküm), komut ve günlük kullanım tam budaması en çok saatte bir koşar (`meta.son_budama`);
+  arada 50 yeni görev / denetim / komut satırı birikirse beklemeden koşar. Bir tablo en çok sınırın %10 fazlası ya da
+  bir saatlik giriş kadar büyür.
+- Etkin iş sayısı `meta.etkin_is`'te durur; yalnız bir görevin durumu değişince (ya da görev budanınca) yeniden sayılır.
+- Meta yazımı değer değişmediyse yapılmaz (kalpte aynı durum, sayılar, sürüm yeniden yazılmaz).
+
+Yerel testte (`TEST_KISA_SURE=1`) ofis ayrıntısı `tablo_sayilari` alanını da verir; e2e testi sınırları buna bakarak denetler.
+Yayında bu alan yoktur.
 
 ## Olay işleme
 
@@ -98,7 +112,8 @@ Budama eşik %10 aşılınca yapılır (her yazmada değil).
 `komut` komut kaydını uygulandı/reddedildi yapar, `tani` son tanı özetini saklar, `denetim` işin son hükmünü yukarı-yazar
 (eski `zaman` ile gelen hüküm yok sayılır) ve denetim kaydına bir satır ekler, `tetik` tetikleme kaydına bir satır ekler
 (eylem ve sonuç sabit listeden değilse reddedilir). Aynı olay kimliği ikinci kez
-işlenmez; sayaçlar çift artmaz. Bilinmeyen tür kaydedilir ama işlenmez. Geçersiz olay `reddedilen` listesinde döner.
+işlenmez; sayaçlar çift artmaz. İstisna `gorev` ve `adim`: bunlar için tekilleştirme satırı yazılmaz, çünkü yeniden
+işlenmeleri aynı sonucu verir (görev güncelleme zamanıyla yukarı-yazılır, adım aynı `n` ile bir kez eklenir). Bilinmeyen tür kaydedilir ama işlenmez. Geçersiz olay `reddedilen` listesinde döner.
 
 ## Belirteç ve tahmini tutar
 

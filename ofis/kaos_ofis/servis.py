@@ -220,7 +220,7 @@ class Servis:
         self._son_denetim = 0.0
         self._son_kalp = 0.0
         self._olay_son = 0.0
-        self._olay_araligi = float((self.ayar.diger or {}).get("olay_araligi_sn", 10.0))
+        self._olay_araligi = float((self.ayar.diger or {}).get("olay_araligi_sn", 30.0))
         self._saglik = {"program": self.ayar.program or "", "durum": "bilinmiyor"}
         self._saglik_zaman = 0.0
         self._saglik_kilidi = threading.Lock()
