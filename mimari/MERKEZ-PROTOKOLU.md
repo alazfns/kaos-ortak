@@ -69,7 +69,7 @@ Bağlantılar: `GET /v1/office?office=&gen=&ts=&sig=` (ofis; `sig = H(ofis anaht
 | sekme → kapı | `{"t":"cmd","id":uuid,"ad","gorev"}` | Acil komut. `ad`: `ofis_durdur`, `ofis_devam`, `gorev_duraklat`, `gorev_devam`, `gorev_iptal`, `tani`, `tetikci_ac`, `tetikci_kapat`, `gorev_tetikle`, `ekran_izin_ac`, `ekran_izin_kapat`. |
 | kapı → ofis | `{"t":"cmd","id","ad","gorev","at"}` | Hemen iletilir; ofis `cmd-ack` diyene kadar bekler. Mesaj kuyruğunun arkasında beklemez. |
 | ofis → kapı | `{"t":"cmd-ack","id","ok":bool,"sonuc":"kısa metin"}` | Komut uygulandı ya da reddedildi. |
-| ofis → kapı | `{"t":"evt","k":tür,"v":{...}}` (≤ 8 KB) | Canlı olay (bölüm 6). Açık sekmelere yayılır; son 40'ı tutulur. |
+| ofis → kapı | `{"t":"evt","k":tür,"v":{...}}` (≤ 8 KB) | Canlı olay (bölüm 6). Açık sekmelere yayılır; son 40'ı tutulur (bellekte; depoya en çok 30 sn'de bir). |
 | ofis → kapı | `{"t":"say","id":uuid,"tur","gorev","text"}` | Ofisin kendiliğinden yazdığı mesaj (kabul, soru, sonuç). |
 | sekme → kapı | `{"t":"ekran","ac":bool}` | Ekran izleme isteği (bölüm 11). Durumsuz aktarılır; ofis bağlı değilse sekmeye `{"t":"kare","hata":"cevrimdisi"}` döner. Dakikada en çok 30. |
 | kapı → ofis | `{"t":"ekran","ac":bool}` | `ac:true`: ofis en çok 30 sn kare yollar (sekme 10 sn'de bir yeniler); `ac:false`: durur. |
@@ -88,6 +88,9 @@ kapalılık hakkında bir şey söylemez.
 **Yeniden oynatma:** yeni bağlanan sekme `hello` içinde son 40 canlı olayı (`events`) alır. Bu olaylar panelin kalıcı
 kaydına çoktan girmiş olabilir; arayüz aynı kullanım olayını iki kez toplamamak için bölüm 5.2'deki `sayilan_kullanim`
 listesine bakar.
+Yeniden oynatma listeleri (`events`, `recent`) bellekte tutulur ve depoya en çok 30 sn'de bir yazılır (11 Aralık 2026,
+tüketim); kapı nesnesi çöker ya da yeniden yüklenirse son ≤ 30 sn'lik canlı olay yeniden oynatılmaz. Bu kabul edilir:
+kalıcı kayıt paneldedir. Bekleyen mesaj ve komut her zaman hemen yazılır.
 
 **Mesaj teslim durumu** mesajın akıbetidir, işin güncel durumu değildir ve geri gitmez: `queued` (ofis bağlı değil,
 kapıda bekliyor) → `sent` (ofise iletildi) → ofis `ack` → `accepted` / `running` / `waiting` (iş açıldı) → `reply`
@@ -163,7 +166,7 @@ ofis (iz kaydı yok) izsiz kabul edilir ve gönderdiği ilk ize kilitlenir. Kap�
 | --- | --- | --- |
 | `GET /api/zaman` (kimliksiz) | | `{"zaman": unix_sn}` |
 | `POST /api/cihaz/kalp` (5 dakikada bir, açılışta, durum değişince) | `{"surum","durum":{...},"sayilar":{...}}` | `{"zaman","ofis_durumu":"etkin\|askida","komutlar":[{"id","ad","gorev"}]}` |
-| `POST /api/cihaz/olaylar` (en çok 100 olay) | `{"olaylar":[{"id","zaman","tur","gorev","veri"}]}` | `{"alinan":[id,...]}`; aynı `id` ikinci kez yazılmaz |
+| `POST /api/cihaz/olaylar` (en çok 100 olay) | `{"olaylar":[{"id","zaman","tur","gorev","veri"}]}` | `{"alinan":[id,...]}`; aynı `id` ikinci kez sayılmaz (`gorev` ve `adim` eş-güçlüdür, yeniden işlenmesi aynı sonucu verir; diğer türler kimlikle tekilleştirilir) |
 | `POST /api/cihaz/mesajlar` | `{"anahtar","yon":"gelen\|giden","tur","gorev","metin","zaman"}` | `{"tamam":true}`; aynı `anahtar` ikinci kez yazılmaz |
 
 `durum` alanları birbirinin kanıtı sayılmaz, ayrı ayrı bildirilir:
@@ -214,14 +217,21 @@ Kapıya ve model geçidine yönetim çağrısının yolu: `GATE_YONETIM_URL` / `
 deneme ve test), boşsa service binding (`GATE` / `MODEL`; yayın). İkisi de yoksa çağrı "iletilemedi" olarak kaydedilir.
 
 Liste uçları imleçlidir; hiçbir uç bütün geçmişi ya da bütün ofislerin ayrıntısını tek istekte döndürmez.
+
+**Ofis listesinin tazeliği:** liste, her ofisin `Dizin`'deki özetinden okunur (ofis nesneleri uyandırılmaz). Özet
+(`son_kalp`, durum, etkin iş, askı, nesil) değişince yazılır; `son_kalp` her kalp atışında (≈ 5 dk) değiştiği için her
+kalpte yazılır. Bu bilerek seyreltilmedi: arayüzün çevrimiçi eşiği 11 dk'dır (iki kalp kaçarsa), `son_kalp` daha seyrek
+yazılsa çevrimiçi ofis listede çevrimdışı görünürdü. Maliyeti ofis başına kalpte bir satır yazmadır. Etkin iş sayısı
+ofis nesnesinde önbellektedir; yalnız bir görevin durumu değişince yeniden sayılır.
 Arayüz açık sekmede veriyi kapıdan gelen olayla günceller; saniyede bir yoklama yoktur.
 
 ## 6. Olaylar (ofis → merkez)
 
 Ofis servisi olayları çekirdeğin iş deposundan okur, kendi kuyruğuna yazar ve iki yoldan gönderir:
 kalıcı kayıt için panele (`/api/cihaz/olaylar`, tekilleştirilir, panel yokken yerelde birikir) ve canlı görünüm için
-kapıya (`evt`, en iyi çaba). Süren işin adım olayları panele toplu gider (varsayılan 10 saniyede bir,
-`olay_araligi_sn`); komut sonucu ve bir işin durması ya da bitmesi bekletilmez. Canlı görünüm bu yüzden kapıdan,
+kapıya (`evt`, en iyi çaba). Süren işin adım olayları panele toplu gider (varsayılan 30 saniyede bir,
+`olay_araligi_sn`; 11 Aralık 2026'ya kadar 10 sn; 50 olay birikince ya da kalp atışında da gider); komut sonucu ve bir
+işin durması ya da bitmesi bekletilmez. Canlı görünüm bu yüzden kapıdan,
 kalıcı kayıt panelden gelir; kapı düşükken panel en çok bir aralık geriden gösterir.
 
 | `tur` | `veri` |

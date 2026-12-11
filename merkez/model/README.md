@@ -10,7 +10,7 @@ Sağlayıcı anahtarı yalnız buradadır; ofiste model anahtarı durmaz. Sözle
 | --- | --- |
 | `src/index.ts` | Worker ve `OfisModel` (ofis başına bir Durable Object): kimlik, takma ad → model eşlemesi, sağlayıcı çağrısı, sayaç, günlük tavan, hız sınırı, yönetim uçları |
 | `test/e2e.mjs` | Uçtan uca test (yalnız Node 22 yerleşikleri), 91 denetim (bölüm 15: `127.0.0.1:8799`'da kendi açtığı sahte Anthropic ucu); yerelde ve yayında aynı dosya (`AYLIK_VAR_TEST=1` ile `AYLIK_TAVAN` varsayılan denetimi de koşar: sunucuyu `--var AYLIK_TAVAN:1` ile başlatıp yalnız o denetimlere bakın, diğerleri tavan yüzünden düşer) |
-| `wrangler.jsonc` | Yayın ayarı: `AI` bağı (Workers AI), `PROFILLER`, `SAGLAYICILAR`; tek sır `MODEL_SECRET` |
+| `wrangler.jsonc` | Yayın ayarı: `PROFILLER` (Gemini), `SAGLAYICILAR` (`gemini`, `anthropic`), `AI` bağı (Workers AI; varsayılan eşlemede kullanılmıyor); sırlar `MODEL_SECRET`, `GEMINI_API_KEY` |
 | `wrangler.yerel.jsonc` | Yerel ayar: Workers AI bağı yok, modelsiz deneme sağlayıcısı (`SAHTE_SAGLAYICI=1`, model adı `yanki`), sahte Anthropic ucuna giden `anthropic` sağlayıcısı (gerçek olmayan düz anahtar) |
 
 Kurallar:
@@ -18,7 +18,7 @@ Kurallar:
 - **Ofis model seçemez.** İstek bir takma ad taşır (`kaos-muhakeme`, `kaos-siniflandirma`); hangi sağlayıcı ve modele
   gideceği `PROFILLER` değişkenindedir. Sağlayıcının model adıyla gelen istek 400 alır.
 - **Bir takma ad = bir sağlayıcı + bir model.** Geçit sessizce başka modele geçmez; cevabın `model` alanı gerçek modeli
-  söyler (`workers-ai/@cf/meta/…`).
+  söyler (ör. `gemini/gemini-3.5-flash`).
 - **İçerik saklanmaz.** Sayaç yalnız sayı tutar. Kullanımı bilinmeyen çağrı sıfır yazılmaz, ayrı sayılır.
 - **Sınırlar:** ofis başına dakikada 60 istek (61. istek 429 `hiz`), isteğe bağlı günlük belirteç tavanı (429
   `gunluk_tavan` + `Retry-After`) ve **aylık belirteç tavanı** (429 `aylik_tavan` + ay sonuna kadar `Retry-After`; gövdede
@@ -31,8 +31,17 @@ Kurallar:
   diye dış beklemeye geçer ve artan aralıkla yeniden dener.
 - Yanlış ya da imzasız yönetim isteği gövdesiz 404 alır.
 
-Varsayılan eşleme `wrangler.jsonc` içindeki `PROFILLER`'dadır (Workers AI / Gemini). Workers AI Llama 3.3 araç çağrısı
-yapıyor, ama şemada tam sayı olan alanı metin olarak veriyor; çevrim çekirdekte yapılır (`mimari/ARAC-SOZLESMESI.md` bölüm 2).
+Varsayılan eşleme `wrangler.jsonc` içindeki `PROFILLER`'dadır. Yayında (11 Aralık 2026, kullanım kaydından doğrulandı):
+
+| Takma ad | Sağlayıcı / model |
+| --- | --- |
+| `kaos-muhakeme` | `gemini/gemini-3.5-flash` |
+| `kaos-siniflandirma` | `gemini/gemini-3.5-flash-lite` |
+
+Gemini, Google'ın OpenAI uyumlu ucundan çağrılır (`SAGLAYICILAR.gemini`, sır `GEMINI_API_KEY`). `wrangler.jsonc` içindeki
+`AI` bağı (Workers AI) duruyor ama varsayılan eşlemede kullanılmıyor; `workers-ai` sağlayıcısı yalnız bir profil onu
+seçerse çağrılır. Eski not: Workers AI Llama 3.3 şemada tam sayı olan alanı metin olarak veriyordu; çevrim çekirdekte
+yapılır (`mimari/ARAC-SOZLESMESI.md` bölüm 2).
 
 ## Sağlayıcılar
 
@@ -96,9 +105,9 @@ bir işin gerçekten yapıldığını göstermez. Yerelde gerçek modelle iş ta
 
 1. Sır: `MODEL_SECRET`. Panelin `MODEL_SECRET` sırrı ile **aynı** olmalıdır; panel ofisin model belirtecini bu sırla
    üretir. Sır git dışı bir dosyada durur.
-2. `npx wrangler deploy -c model/wrangler.jsonc --secrets-file <git dışı dosya>`. Workers AI bağı ek yetki ya da
-   ücretli plan istemedi; ücretsiz kota günde 10.000 nörondur, aşılınca çağrı hata verir.
-3. Doğrulama, yayındaki geçide karşı aynı test (Workers AI'ya tek küçük gerçek çağrı ve araç çağrısı yoklaması yapar):
+2. `npx wrangler deploy -c model/wrangler.jsonc --secrets-file <git dışı dosya>` (dosyada `MODEL_SECRET`;
+   `GEMINI_API_KEY` aynı dosyada ya da `wrangler secret put GEMINI_API_KEY -c model/wrangler.jsonc` ile). Workers AI bağı yalnız bir profil `workers-ai` seçerse kullanılır (ücretsiz kota günde 10.000 nöron).
+3. Doğrulama, yayındaki geçide karşı aynı test (eşlemedeki modele tek küçük gerçek çağrı ve araç çağrısı yoklaması yapar):
    `MODEL_URL=https://kaos-model.<hesap>.workers.dev MODEL_SECRET=<dosyadan> MODEL_CANLI=1 node model/test/e2e.mjs`
 4. Model adı ya da sağlayıcı değişince `POST /v1/yonetim/dene {"takma"}` ile model adının geçerli olduğu ve araç
    çağrısı döndüğü yoklanır; test bunu kendisi de yapar.
@@ -114,4 +123,7 @@ Sıra: kapıdan sonra, panelden önce (panelin service binding'i `MODEL` bu Work
   "destekleniyor" sayılmaz (`mimari/MIMARI.md` bölüm 20).
 - Ofisten gelen istek bir `User-Agent` taşımalıdır; Cloudflare, Python'un varsayılan istemci adını Worker'a
   ulaşmadan 403 (`error code: 1010`) ile reddeder.
-- Yük altında ve günlük nöron kotası dolduğunda davranış ölçülmedi.
+- Yük altında ve sağlayıcı kotası dolduğunda davranış ölçülmedi.
+- **Makbuz tablosu** (çağrı başına bir satır, son 2000) her çağrıda değil, 50 çağrıda bir (ve nesne her uyanışta ilk
+  çağrıda) budanır; tablo en çok ~2050 satıra çıkar. `/izin` (askı, nesil, tavan) bilerek önbelleğe alınmaz: askı ve
+  tavan her çağrıda o anki değerle denetlenir.

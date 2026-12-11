@@ -21,6 +21,10 @@ Kapı veritabanı değildir. Tuttuğu her şey kısa ömürlüdür:
 | Son durum / cevap olayı (`recent`) | son 50 |
 | Canlı olay (`events`) | son 40; yeni bağlanan sekmeye yeniden oynatılır |
 
+`recent` ve `events` bellekte tutulur, depoya en çok 30 sn'de bir yazılır (her olayda bir depo yazması yerine; bekleyen
+yazma nesneyi uyutmaz). Nesne çökerse ya da yeniden yüklenirse (yayın, bellek tahliyesi) son ≤ 30 sn'nin canlı olayları
+yeniden oynatılmaz; kalıcı kayıt panelde olduğu için bu kabul edilen kayıptır. Bekleyen mesaj ve komut her zaman hemen yazılır.
+
 Yanlış her isteğe (bilinmeyen yol, sahte ya da süresi geçmiş bilet, imzasız yönetim) aynı gövdesiz 404 döner; kapı
 yapısını ele vermez. Askıya alınan ya da kimlik nesli düşen ofisin açık bağlantısı 4403 `revoked` ile kapatılır.
 Kapanış ve açılış açık sekmelere `presence` ile duyurulur.
