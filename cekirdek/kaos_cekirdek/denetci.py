@@ -46,6 +46,9 @@ BULGULAR = {
     "sonuc_bekliyor": (BILGI, "Sonuç mesajı gönderim sırasında"),
     "sure_asildi": (BILGI, "Açık iş beklenen süreyi aştı"),
 }
+# Takılan işin son durma kaydının sebebi (depo.DURMA_SEBEPLERI): "durma_<kod>", sayı = o sebeple kaç kez durduğu.
+DURMA_ON_EKI = "durma_"
+BULGULAR.update({DURMA_ON_EKI + k: (BILGI, "Durma bildirimi: " + v) for k, v in D.DURMA_SEBEPLERI.items()})
 
 SONUC_TURU = {D.COMPLETED: ("sonuc",), D.PARTIAL: ("kismi_sonuc",), D.STUCK: ("takildi",)}
 GECIKME_SN = 24 * 3600       # açık iş bu süreyi aşınca "geciken"
@@ -106,6 +109,11 @@ def denetle_gorev(depo: D.Depo, g, simdi: float | None = None) -> dict | None:
             _ekle(bulgu, "yarim_yazma", y["item_id"] or "")
         elif y["state"] == "yapardim":
             _ekle(bulgu, "yalniz_izle", y["item_id"] or "")
+    if durum == D.STUCK:
+        son = depo.q1("SELECT code FROM stops WHERE task_id=? ORDER BY id DESC LIMIT 1", tid)
+        if son and son["code"] in D.DURMA_SEBEPLERI:
+            for s in depo.q("SELECT id FROM stops WHERE task_id=? AND code=? ORDER BY id", tid, son["code"]):
+                _ekle(bulgu, DURMA_ON_EKI + son["code"], str(s["id"]))
     if durum != D.CANCELLED:
         for s in depo.q("SELECT id FROM questions WHERE task_id=? AND answer IS NULL", tid):
             if durum in (D.COMPLETED, D.PARTIAL, D.STUCK):
@@ -154,24 +162,36 @@ def denetle(depo: D.Depo, simdi: float | None = None, pencere_sn: float = PENCER
     degisen = []
     for g in depo.q("SELECT * FROM tasks WHERE updated_at>=? OR status NOT IN (?,?,?) ORDER BY updated_at LIMIT 2000",
                     simdi - pencere_sn, *D.KAPALI):
-        s = denetle_gorev(depo, g, simdi)
-        if s is None:
-            continue
-        imza = _imza(s)
-        onceki = depo.q1("SELECT sig FROM audits WHERE task_id=?", g["id"])
-        if onceki and onceki["sig"] == imza:
-            continue
-        b, a, k = (json.dumps(s[x], ensure_ascii=False, sort_keys=True) for x in ("bulgular", "ayrinti", "kalem"))
-        with depo.islem():
-            depo.x("INSERT INTO audits(task_id,verdict,claim,findings,detail,items,sig,at) VALUES(?,?,?,?,?,?,?,?) "
-                   "ON CONFLICT(task_id) DO UPDATE SET verdict=excluded.verdict, claim=excluded.claim, "
-                   "findings=excluded.findings, detail=excluded.detail, items=excluded.items, sig=excluded.sig, at=excluded.at",
-                   g["id"], s["hukum"], s["iddia"], b, a, k, imza, simdi)
-            depo.x("INSERT INTO audit_log(task_id,verdict,claim,findings,detail,items,at) VALUES(?,?,?,?,?,?,?)",
-                   g["id"], s["hukum"], s["iddia"], b, a, k, simdi)
-        s["zaman"] = simdi
-        degisen.append(s)
+        s = _hukmu_yaz(depo, g, simdi)
+        if s is not None:
+            degisen.append(s)
     return degisen
+
+
+def denetle_bir(depo: D.Depo, tid: str, simdi: float | None = None) -> dict | None:
+    """Tek işi şimdi denetler (durma bildirimi gelince; dakikalık turu beklemeden). Hüküm değiştiyse kaydı döner."""
+    g = depo.gorev(tid)
+    return _hukmu_yaz(depo, g, simdi if simdi is not None else D.simdi()) if g else None
+
+
+def _hukmu_yaz(depo: D.Depo, g, simdi: float) -> dict | None:
+    s = denetle_gorev(depo, g, simdi)
+    if s is None:
+        return None
+    imza = _imza(s)
+    onceki = depo.q1("SELECT sig FROM audits WHERE task_id=?", g["id"])
+    if onceki and onceki["sig"] == imza:
+        return None
+    b, a, k = (json.dumps(s[x], ensure_ascii=False, sort_keys=True) for x in ("bulgular", "ayrinti", "kalem"))
+    with depo.islem():
+        depo.x("INSERT INTO audits(task_id,verdict,claim,findings,detail,items,sig,at) VALUES(?,?,?,?,?,?,?,?) "
+               "ON CONFLICT(task_id) DO UPDATE SET verdict=excluded.verdict, claim=excluded.claim, "
+               "findings=excluded.findings, detail=excluded.detail, items=excluded.items, sig=excluded.sig, at=excluded.at",
+               g["id"], s["hukum"], s["iddia"], b, a, k, imza, simdi)
+        depo.x("INSERT INTO audit_log(task_id,verdict,claim,findings,detail,items,at) VALUES(?,?,?,?,?,?,?)",
+               g["id"], s["hukum"], s["iddia"], b, a, k, simdi)
+    s["zaman"] = simdi
+    return s
 
 
 def ozet(depo: D.Depo) -> dict:

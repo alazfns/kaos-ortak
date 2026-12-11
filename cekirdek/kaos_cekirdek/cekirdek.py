@@ -13,6 +13,7 @@ import time
 from typing import Callable
 
 from . import depo as D
+from . import tetikci
 from .araclar import AracKaydi, acik_niyetleri_uzlastir
 from .ayar import Ayar
 from .dongu import Isci
@@ -143,13 +144,32 @@ class Cekirdek:
                 notlar.append(f"{m['key']}: gitmiş")
         return notlar
 
+    def durmalari_isle(self, depo: D.Depo | None = None) -> list[dict]:
+        """Durma bildirimlerini işler: denetçi o işi hemen denetler, tetikçi uygunsa beklemeden sürdürür
+        (tetikci.bildirim_isle). Dakikalık denetim/tetik turu yedek olarak sürer. `depo`: çağıran iş parçacığının
+        bağlantısı (işçi kendi bağlantısını verir)."""
+        try:
+            yapilan = tetikci.bildirim_isle(depo or self.depo, self.ayar, log=self.log)
+        except Exception as h:   # bildirim işlenemezse dakikalık tur yakalar; işçi durmaz
+            self.log(f"[tetikçi] durma bildirimi işlenemedi: {h!r}")
+            return []
+        for y in yapilan:
+            self.log(f"[tetikçi] {y['gorev']}: durma bildirimi → {tetikci.EYLEM_ADI[y['eylem']]} "
+                     f"({y['sira']}/{y['en_fazla']}): {tetikci.SONUC_ADI[y['sonuc']]}")
+        return yapilan
+
     def isciyi_baslat(self, bekleme_sn: float = 1.0) -> None:
         isci = self.isci()
 
         def calis():
             while not self._dur.is_set():
                 try:
-                    if not isci.bir_kez():
+                    tid = isci.bir_kez()
+                    # Bildirim, işçinin işi bıraktığı an işlenir (kilit bırakıldıktan sonra): sürdürülen iş bir
+                    # sonraki turda hemen yeniden alınır.
+                    if self.durmalari_isle(isci.depo):
+                        continue
+                    if not tid:
                         self._dur.wait(bekleme_sn)
                 except Exception as h:  # işçi asla sessizce ölmez
                     self.log(f"[işçi] beklenmeyen hata: {h!r}")

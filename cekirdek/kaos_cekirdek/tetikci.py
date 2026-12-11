@@ -19,6 +19,12 @@ Sınırlar (bir işi sonsuza dek döndürmemek ve model harcamasını kontrolsü
   * ofis durdurulmuşsa ya da tetikçi kapatılmışsa hiçbir şey yapılmaz; iptal edilen ve yetkilinin beklettiği işe dokunulmaz;
   * bir turda en fazla `tur_basina` iş tetiklenir.
 
+Durma bildirimi (`bildirim_isle`): personel işi bitirmeden durunca döngü `stops` tablosuna sabit sebep kodlu bir kayıt
+yazar; işçi iş parçacığı bunu hemen işler (o iş için denetim + tetik). Beklemeden sürdürme yalnız "model durdu/yarım
+bıraktı" sınıfındadır ve yukarıdaki sınırların hepsi geçerlidir; dakikalık tur (`calistir`) yedektir.
+Yarış: karar işlemin (BEGIN IMMEDIATE) içinde yeniden okunan satırla verilir ve UPDATE durum koşulu taşır; arada yetkili
+işi bekletir ya da iptal ederse tetikçi o kararı ezmez.
+
 Her tetikleme `triggers` tablosuna bir satır yazar (silinmez). Merkeze yalnız hüküm, eylem, sıra ve sonuç kodu gider.
 
 Kurallar ofis ayarından gelir (`ofis.json` → `"cekirdek": {"tetikci": {...}}`); verilmeyen alan varsayılanda kalır.
@@ -43,6 +49,7 @@ SON = (TAVAN, VAZGECTI, UYGUN_DEGIL)   # bu sonuçlardan biri yazıldıysa o iş
 
 VARSAYILAN = {
     "acik": True,
+    "anlik": True,   # durma bildirimi gelince "model durdu" sınıfında beklemeden sürdür (bildirim_isle)
     "tur_basina": 5,
     denetci.TAKILDI: {"eylem": SURDUR, "en_fazla": 2, "bekle_sn": 600},
     denetci.SUPHELI: {"eylem": DOGRULAT, "en_fazla": 1, "bekle_sn": 300},
@@ -63,8 +70,9 @@ def kurallar(ayar) -> dict:
     ham = getattr(ayar, "tetikci", None) or {}
     if not isinstance(ham, dict):
         return k
-    if isinstance(ham.get("acik"), bool):
-        k["acik"] = ham["acik"]
+    for b in ("acik", "anlik"):
+        if isinstance(ham.get(b), bool):
+            k[b] = ham[b]
     if isinstance(ham.get("tur_basina"), int) and 1 <= ham["tur_basina"] <= 50:
         k["tur_basina"] = ham["tur_basina"]
     for hukum, uygun in UYGUN.items():
@@ -99,11 +107,13 @@ def _tavanda(g, t: float) -> bool:
     return calisilan > (g["max_seconds"] or 10 ** 9)
 
 
-def _yeniden_baslat(depo: D.Depo, g, not_: str, t: float) -> None:
-    if g["started_at"]:
-        depo.x("UPDATE tasks SET started_at=started_at+? WHERE id=?", max(0.0, t - (g["updated_at"] or t)), g["id"])
-    depo.x("UPDATE tasks SET status=?, no_progress=0, wait_until=NULL, wait_kind=NULL, last_note=?, updated_at=? WHERE id=?",
-           D.RUNNING, not_, t, g["id"])
+def _yeniden_baslat(depo: D.Depo, g, not_: str, t: float) -> bool:
+    """İşi "çalışıyor"a döndürür; yalnız iş hâlâ okunduğu durumdaysa. Arada yetkili beklettiyse ya da iptal ettiyse
+    (bayat satır) hiçbir şey yazılmaz ve False döner: yetkilinin kararı ezilmez."""
+    # Beklerken geçen süre çalışma süresinden sayılmaz: started_at o kadar ileri alınır.
+    return depo.x("UPDATE tasks SET status=?, no_progress=0, wait_until=NULL, wait_kind=NULL, last_note=?, updated_at=?, "
+                  "started_at=started_at+MAX(0.0, ?-COALESCE(updated_at, ?)) WHERE id=? AND status=?",
+                  D.RUNNING, not_, t, t, t, g["id"], g["status"]).rowcount == 1
 
 
 def _surdur(depo: D.Depo, g, sira: int, en_fazla: int, t: float) -> str:
@@ -111,8 +121,10 @@ def _surdur(depo: D.Depo, g, sira: int, en_fazla: int, t: float) -> str:
         return ""
     if _tavanda(g, t):
         return TAVAN
-    _yeniden_baslat(depo, g, f"Denetçi tetikledi ({sira}/{en_fazla or '-'}): iş takılı kalmıştı. Açık kalemleri bitir. Aynı çağrıyı "
-                             "aynı girdiyle yineleme; başka yol yoksa soru_sor ile yetkiliye sor.", t)
+    if not _yeniden_baslat(depo, g, f"Denetçi tetikledi ({sira}/{en_fazla or '-'}): iş takılı kalmıştı. Açık kalemleri bitir. "
+                                    "Aynı çağrıyı aynı girdiyle yineleme; başka yol yoksa soru_sor ile yetkiliye sor, "
+                                    "devam edemiyorsan durum_bildir ile nerede kaldığını bildir.", t):
+        return ""
     return YAPILDI
 
 
@@ -125,12 +137,13 @@ def _dogrulat(depo: D.Depo, g, ayrinti: dict, sira: int, en_fazla: int, t: float
         return UYGUN_DEGIL
     if _tavanda(g, t):
         return TAVAN
+    if not _yeniden_baslat(depo, g, f"Denetçi tetikledi ({sira}/{en_fazla or '-'}): iş kapatılmıştı ama şu kalemlerin kanıtı "
+                                    "eksik: " + ", ".join(kalemler) + ". Her birini programdan geri okuyarak doğrula. Kayıt "
+                                    "programda zaten varsa yeniden yazma; bulamazsan soru_sor ile yetkiliye sor.", t):
+        return ""
     isaret = ",".join("?" * len(kalemler))
     depo.x(f"UPDATE task_items SET klass=?, updated_at=? WHERE task_id=? AND item_id IN ({isaret})",
            D.UYGULANACAK, t, g["id"], *kalemler)
-    _yeniden_baslat(depo, g, f"Denetçi tetikledi ({sira}/{en_fazla or '-'}): iş kapatılmıştı ama şu kalemlerin kanıtı eksik: "
-                             + ", ".join(kalemler) + ". Her birini programdan geri okuyarak doğrula. Kayıt programda "
-                             "zaten varsa yeniden yazma; bulamazsan soru_sor ile yetkiliye sor.", t)
     return YAPILDI
 
 
@@ -155,6 +168,24 @@ def _uygula(depo: D.Depo, g, hukum: str, eylem: str, ayrinti: dict, sira: int, e
     return ""
 
 
+def _onceki(depo: D.Depo, tid: str, hukum: str):
+    return depo.q("SELECT result, at FROM triggers WHERE task_id=? AND verdict=? AND source='otomatik' ORDER BY id", tid, hukum)
+
+
+def _uygun(depo: D.Depo, tid: str, hukum: str, kural: dict, t: float):
+    """(görev satırı, yapılmış deneme sayısı) ya da None: iş yok, otomasyon bu iş için bitmiş ya da bekleme dolmamış."""
+    g = depo.gorev(tid)
+    if not g:
+        return None
+    onceki = _onceki(depo, tid, hukum)
+    if any(o["result"] in SON for o in onceki):
+        return None
+    # Bekleme, işin bu duruma girdiği andan ve son tetiklemeden sayılır.
+    if t - max([g["updated_at"] or 0.0] + [o["at"] for o in onceki]) < kural["bekle_sn"]:
+        return None
+    return g, sum(1 for o in onceki if o["result"] == YAPILDI)
+
+
 def calistir(depo: D.Depo, ayar, simdi: float | None = None) -> list[dict]:
     """Bir tetikleme turu: denetçinin son hükümlerine bakar, kuralların izin verdiği işleri tetikler.
     Yapılanları (ve vazgeçilenleri) döndürür. Denetimden SONRA çağrılır."""
@@ -171,21 +202,19 @@ def calistir(depo: D.Depo, ayar, simdi: float | None = None) -> list[dict]:
         kural = k[hukum]
         if kural["eylem"] == YOK:
             continue
-        g = depo.gorev(tid)
-        if not g:
-            continue
-        onceki = depo.q("SELECT result, at FROM triggers WHERE task_id=? AND verdict=? AND source='otomatik' ORDER BY id", tid, hukum)
-        if any(o["result"] in SON for o in onceki):
-            continue
-        sayi = sum(1 for o in onceki if o["result"] == YAPILDI)
-        # Bekleme, işin bu duruma girdiği andan ve son tetiklemeden sayılır.
-        if t - max([g["updated_at"] or 0.0] + [o["at"] for o in onceki]) < kural["bekle_sn"]:
+        # Önce işlemsiz ucuz eleme; karar ise işlemin İÇİNDE yeniden okunan satırla verilir (arada yetkili işi
+        # bekletmiş/iptal etmiş olabilir: o karar ezilmez).
+        if _uygun(depo, tid, hukum, kural, t) is None:
             continue
         try:
             ayrinti = json.loads(a["detail"] or "{}")
         except ValueError:
             ayrinti = {}
         with depo.islem():
+            hazir = _uygun(depo, tid, hukum, kural, t)
+            if hazir is None:
+                continue
+            g, sayi = hazir
             if sayi >= kural["en_fazla"]:
                 # Hak bitti ve iş hâlâ aynı hükümde: yetkiliye bir kez haber ver, otomasyonu bu iş için kapat.
                 durum_uyuyor = ((hukum == denetci.TAKILDI and g["status"] == D.STUCK) or
@@ -201,6 +230,64 @@ def calistir(depo: D.Depo, ayar, simdi: float | None = None) -> list[dict]:
             if not sonuc:   # iş artık o durumda değil (hüküm kaydı bayat): dokunma, kayıt da yazma
                 continue
             yapilan.append(_kaydet(depo, tid, hukum, kural["eylem"], sayi + (1 if sonuc == YAPILDI else 0),
+                                   kural["en_fazla"], sonuc, "otomatik", t))
+    return yapilan
+
+
+def bildirim_isle(depo: D.Depo, ayar, simdi: float | None = None, log=None) -> list[dict]:
+    """Durma bildirimlerini (stops) dakikalık turu beklemeden işler: her bildirim için o işi denetçi hemen denetler,
+    hükmü tetikçi alır. Beklemeden sürdürme YALNIZ "model durdu/yarım bıraktı" sınıfındadır (D.ANINDA_SURDUR);
+    kota, dış bekleme, masaüstü, bilgi beklenen ve tavana dayanan işte yapılmaz (beklenen şey gelmeden yeniden başlatmak
+    anlamsız). Frenler: ilk sürdürme hemen; aynı yerde, değişmemiş durumla yeniden durduysa beklemeden sürdürülmez
+    (dakikalık tur `bekle_sn` sonra dener); toplam `en_fazla` deneme; hak bitince yetkiliye BİR kez haber. Bir bildirim
+    bir kez işlenir. Yapılan tetiklemeleri döndürür. İşçi iş parçacığı her turdan sonra çağırır (cekirdek.isciyi_baslat)."""
+    t = simdi if simdi is not None else D.simdi()
+    acik = depo.q("SELECT * FROM stops WHERE handled_at IS NULL ORDER BY id LIMIT 200")
+    if not acik:
+        return []
+    k = kurallar(ayar)
+    son: dict[str, object] = {}
+    for s in acik:
+        son[s["task_id"]] = s        # aynı işte birden çok bildirim: yalnız en sonuncusu karar verir
+    depo.x(f"UPDATE stops SET handled_at=? WHERE id IN ({','.join('?' * len(acik))}) AND handled_at IS NULL",
+           t, *[s["id"] for s in acik])
+    yapilan = []
+    for tid, s in son.items():
+        try:
+            denetci.denetle_bir(depo, tid, t)      # denetim tetikçiden bağımsız, her koşulda
+        except Exception as h:
+            if log:
+                log(f"[denetim] {tid}: bildirim denetimi yapılamadı: {h!r}")
+        if not (k["acik"] and k["anlik"]) or depo.ofis_durumu(KAPALI_ANAHTAR) == "0" or depo.ofis_durdu():
+            continue
+        if s["code"] not in D.ANINDA_SURDUR:
+            continue
+        kural = k[denetci.TAKILDI]
+        if kural["eylem"] != SURDUR:
+            continue
+        with depo.islem():
+            g = depo.gorev(tid)                # işlem içinde yeniden okunur: arada beklet/iptal geldiyse dokunulmaz
+            if not g or g["status"] != D.STUCK:
+                continue
+            if depo.q1("SELECT 1 FROM stops WHERE task_id=? AND id>?", tid, s["id"]):
+                continue                       # daha yeni bir durma var: onun bildirimi karar verir
+            onceki = _onceki(depo, tid, denetci.TAKILDI)
+            if any(o["result"] in SON for o in onceki):
+                continue
+            sayi = sum(1 for o in onceki if o["result"] == YAPILDI)
+            if sayi >= kural["en_fazla"]:
+                depo.outbox_ekle(f"{tid}:tetik:vazgecti:{denetci.TAKILDI}", tid, g["sender"], g["channel"], "bilgi",
+                                 M.tetik_vazgecti(denetci.TAKILDI, sayi))
+                yapilan.append(_kaydet(depo, tid, denetci.TAKILDI, SURDUR, sayi, kural["en_fazla"], VAZGECTI, "otomatik", t))
+                continue
+            if sayi:
+                once = depo.q1("SELECT sig FROM stops WHERE task_id=? AND id<? ORDER BY id DESC LIMIT 1", tid, s["id"])
+                if once and once["sig"] == s["sig"]:
+                    continue                   # aynı yerde, değişmemiş durumla yine durdu: bekleme dakikalık turda
+            sonuc = _surdur(depo, g, sayi + 1, kural["en_fazla"], t)
+            if not sonuc:
+                continue
+            yapilan.append(_kaydet(depo, tid, denetci.TAKILDI, SURDUR, sayi + (1 if sonuc == YAPILDI else 0),
                                    kural["en_fazla"], sonuc, "otomatik", t))
     return yapilan
 

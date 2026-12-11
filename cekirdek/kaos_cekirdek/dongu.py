@@ -7,6 +7,7 @@ yazılır ve görev ancak çekirdeğin ölçütüyle biter.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import uuid
@@ -44,6 +45,8 @@ programda (Luca/ETA) gerçekten yapıp doğruluyorsun. İşi sen sürdürürsün
 - Veri, tutar, hesap uydurma. Aynı sonuçsuz çağrıyı tekrarlama.
 - Bütün kalemler 3-6 arasına gelince bitir aracını kısa bir sonuç özetiyle çağır. Özet yetkiliye gider:
   2-4 kısa cümle, sade Türkçe, model/araç adı yok.
+- Devam edemiyorsan sessizce bırakma, yalnız metin yazıp turu bitirme: durum_bildir ile hangi kalemde kaldığını ve
+  neden durduğunu bildir. Bilgi eksikse önce soru_sor, program uzun işlem sürdürüyorsa bekle kullan.
 """
 
 CEKIRDEK_ARACLARI = [
@@ -89,7 +92,23 @@ CEKIRDEK_ARACLARI = [
           "required": ["sebep", "saniye"]}),
     Arac("bitir", "Bütün kalemler 3-6 arasındaysa işi kapat. Özet yetkiliye gider.",
          {"type": "object", "properties": {"ozet": {"type": "string"}}, "required": ["ozet"]}),
+    Arac("durum_bildir", "İşi sürdüremiyorsan sessizce bırakma: nerede kaldığını ve neden durduğunu bildir. "
+                         "Yalnız kayıttır; izin, karar ya da kalem sınıfı değiştirmez.",
+         {"type": "object", "properties": {
+             "sebep": {"type": "string", "enum": ["yarim_kaldi", "bilgi_gerekli", "dis_bekleme", "teknik_engel"],
+                       "description": "yarim_kaldi: işi bitiremeden bıraktım; bilgi_gerekli: eksik bilgi var (önce soru_sor); "
+                                      "dis_bekleme: dış bir sonucu bekliyorum; teknik_engel: araç/program engeli"},
+             "kalem": {"type": "string", "description": "kaldığın kalem"},
+             "aciklama": {"type": "string", "description": "kısa; yalnız ofiste kalır"}},
+          "required": ["sebep"]}),
 ]
+# durum_bildir sebebi → durma sebebi. None: çekirdek kendi gözlemiyle sınıflar (model sınıfı yükseltemez, yalnız
+# "beklenen bir şey var" diyerek anında sürdürmeyi kapatabilir).
+MODEL_SEBEBI = {"yarim_kaldi": None, "bilgi_gerekli": "bilgi_bekleniyor", "dis_bekleme": "dis_bekleme",
+                "teknik_engel": "teknik_engel"}
+MODEL_DURDU_NOTU = {"model_durdu": "iş yarım kaldı", "arac_hatasi": "programdan hata alındı",
+                    "bilgi_bekleniyor": "eksik bilgi var", "dis_bekleme": "dış bir sonuç bekleniyor",
+                    "teknik_engel": "teknik bir engel var"}
 CEKIRDEK_ADLARI = {a.ad for a in CEKIRDEK_ARACLARI}
 CEKIRDEK_SEMA = {a.ad: a.sema for a in CEKIRDEK_ARACLARI}
 
@@ -122,6 +141,8 @@ class Isci:
         self.receteler = receteler or []
         self._ertele: tuple[str, float] | None = None  # (sebep, saniye): tur sonunda dış beklemeye geç
         self._ertele_tur: str | None = None            # bekleme türü (D.BEKLEME_MASAUSTU) ya da None
+        self._ertele_kod: str | None = None            # beklemenin durma sebebi (D.DURMA_SEBEPLERI) ya da None
+        self._bildirim: dict | None = None             # modelin bu turdaki durum_bildir çağrısı (güvenilmez girdi)
         # masaustu_hazir() → kullanıcının masaüstü oturumuna şu an ulaşılabiliyor mu? Çekirdeği çalıştıran servis
         # verir. Verildiyse: masaüstü yokken masaüstü aracı hiç çalıştırılmaz ve bu yüzden bekleyen iş, masaüstü
         # dönene kadar uyandırılmaz (model çağrısı harcanmaz, iş "takıldı"ya düşmez, süre tavanı işlemez).
@@ -209,7 +230,7 @@ class Isci:
 
     # ------------------------------------------------------------------ bir tur
     def tur(self, tid: str) -> str:
-        self._ertele, self._ertele_tur = None, None
+        self._ertele, self._ertele_tur, self._ertele_kod, self._bildirim = None, None, None, None
         g = self.depo.gorev(tid)
         if g["status"] not in D.YAPILABILIR:
             return g["status"]
@@ -220,9 +241,9 @@ class Isci:
 
         # tavanlar
         if g["model_calls"] >= (g["max_calls"] or 10 ** 9):
-            return self._takildi(g, f"model çağrısı tavanı ({g['max_calls']}) doldu")
+            return self._takildi(g, f"model çağrısı tavanı ({g['max_calls']}) doldu", "cagri_tavani")
         if g["started_at"] and D.simdi() - g["started_at"] > (g["max_seconds"] or 10 ** 9):
-            return self._takildi(g, "süre tavanı doldu")
+            return self._takildi(g, "süre tavanı doldu", "sure_tavani")
 
         # süren bir işlem varsa model çağrılmaz: çekirdek aynı aracı kendi yoklar
         if g["poll"]:
@@ -255,8 +276,8 @@ class Isci:
             cevap = self.model.cagir(istek)
         except ModelHatasi as h:
             if h.sinif in (GECICI, KOTA):
-                return self._dis_bekle(g, f"model geçici olarak yanıt vermiyor ({h.sinif})")
-            return self._takildi(g, f"model hatası: {h.aciklama[:120]}")
+                return self._dis_bekle(g, f"model geçici olarak yanıt vermiyor ({h.sinif})", kod="kota")
+            return self._takildi(g, f"model hatası: {h.aciklama[:120]}", "model_hatasi")
 
         self.depo.x("UPDATE tasks SET model_calls=model_calls+1, updated_at=? WHERE id=?", D.simdi(), tid)
         self.depo.kullanim_yaz(tid, n, "muhakeme", cevap.kullanim)
@@ -307,11 +328,12 @@ class Isci:
         if g["status"] != D.RUNNING:
             return g["status"]
         if yazma_reddi:
-            return self._dis_bekle(g, "ana model yanıt vermiyor, yedek model yazma yapamaz")
+            return self._dis_bekle(g, "ana model yanıt vermiyor, yedek model yazma yapamaz", kod="yedek_model")
         if self._ertele:
             self._ilerleme_guncelle(tid, say=self._ertele_tur is None)
-            return self._dis_bekle(g, self._ertele[0], self._ertele[1], self._ertele_tur)
-        return self._degerlendir(tid, bitir_istendi=bitir_ozet is not None, arac_cagrildi=bool(cevap.cagrilar))
+            return self._dis_bekle(g, self._ertele[0], self._ertele[1], self._ertele_tur, kod=self._ertele_kod)
+        return self._degerlendir(tid, bitir_istendi=bitir_ozet is not None, arac_cagrildi=bool(cevap.cagrilar),
+                                 bildirim=self._bildirim)
 
     def _yoklama_turu(self, tid: str, g) -> str:
         """Süren işlemi modelsiz yokla. İşlem bitene kadar model çağrısı harcanmaz; bitince döngü
@@ -337,14 +359,14 @@ class Isci:
             if a and D.simdi() - y["ilk"] > a.surec_tavani_sn:
                 self.depo.x("UPDATE tasks SET poll=NULL WHERE id=?", tid)
                 return self._takildi(g, f"{y['arac']} işlemi {int(a.surec_tavani_sn // 60)} dakikada bitmedi "
-                                        f"(son durum: {sonuc.get('ilerleme') or sonuc.get('gozlem') or '?'})")
+                                        f"(son durum: {sonuc.get('ilerleme') or sonuc.get('gozlem') or '?'})", "islem_bitmedi")
             self.depo.x("UPDATE tasks SET poll=? WHERE id=?", _js(y), tid)
             return self._dis_bekle(g, self._ertele[0] if self._ertele else "işlem sürüyor",
-                                   float(sonuc.get("sonra_sn") or 30), self._ertele_tur)
+                                   float(sonuc.get("sonra_sn") or 30), self._ertele_tur, kod=self._ertele_kod)
         self.depo.x("UPDATE tasks SET poll=NULL WHERE id=?", tid)
         if self._ertele:   # yoklama sırasında kaynak meşgul / masaüstü yok
             self.depo.x("UPDATE tasks SET poll=? WHERE id=?", _js(y), tid)
-            return self._dis_bekle(g, self._ertele[0], self._ertele[1], self._ertele_tur)
+            return self._dis_bekle(g, self._ertele[0], self._ertele[1], self._ertele_tur, kod=self._ertele_kod)
         return self._degerlendir(tid, bitir_istendi=False, arac_cagrildi=True)
 
     def _sonraki_adim(self, tid: str) -> int:
@@ -388,10 +410,10 @@ class Isci:
         self._ilerleme_guncelle(tid, say=self._ertele_tur is None)
         if model_hatasi is not None:
             if model_hatasi.sinif in (GECICI, KOTA):
-                return self._dis_bekle(g, f"model geçici olarak yanıt vermiyor ({model_hatasi.sinif})")
-            return self._takildi(g, f"model hatası: {model_hatasi.aciklama[:120]}")
+                return self._dis_bekle(g, f"model geçici olarak yanıt vermiyor ({model_hatasi.sinif})", kod="kota")
+            return self._takildi(g, f"model hatası: {model_hatasi.aciklama[:120]}", "model_hatasi")
         if self._ertele:
-            return self._dis_bekle(g, self._ertele[0], self._ertele[1], self._ertele_tur)
+            return self._dis_bekle(g, self._ertele[0], self._ertele[1], self._ertele_tur, kod=self._ertele_kod)
         if rs["devir"]:
             self.depo.x("UPDATE tasks SET last_note=? WHERE id=?",
                         f"Bilinen işlem sırası (reçete: {recete.ad}) bu işi tamamlayamadı: {rs['devir']}. "
@@ -532,6 +554,7 @@ class Isci:
             return {"hal": SURUYOR, "islem": s.islem, "ilerleme": s.ilerleme, "gozlem": s.gozlem, "sonra_sn": s.sonra_sn}
         except MasaustuYok as h:
             self._ertele = (f"masaüstü oturumuna ulaşılamıyor: {h}", 60.0)
+            self._ertele_kod = "masaustu_yok"
             sonuc = {"hata": str(h), "hal": ENGELLENDI, "yetenek": "masaustu_yok"}
             if self._masaustu_var() is False:
                 # Yokluk servisçe doğrulandı: çağrı denenmedi sayılır, iş masaüstü dönene kadar bekler.
@@ -649,6 +672,12 @@ class Isci:
             return {"durum": "kaydedildi" + (", önceki kararın yerine geçti" if eski else "")}
         if ad == "hafiza_ara":
             return self._hafiza_ara(str(g.get("mukellef") or ""), str(g.get("arama") or ""))
+        if ad == "durum_bildir":
+            # Güvenilmez girdi: yalnız kayıt ve sebep sınıfı. Kalem sınıfı, yetki ya da karar değişmez.
+            kalem = str(g.get("kalem") or "").strip()
+            self._bildirim = {"sebep": g["sebep"], "kalem": kalem if kalem and self.depo.kalem(tid, kalem) else None,
+                              "aciklama": str(g.get("aciklama") or "")}
+            return {"durum": "bildirim kaydedildi; iş ilerlemediyse burada durur ve denetçiye bildirilir"}
         return {"hata": "bilinmeyen çekirdek aracı"}
 
     # ------------------------------------------------------------------ hafıza (emsal ve önceki cevaplar)
@@ -743,7 +772,30 @@ class Isci:
             self.depo.x("UPDATE tasks SET sig=?, no_progress=0, last_progress_at=? WHERE id=?", imza, D.simdi(), tid)
         return ilerlemesiz
 
-    def _degerlendir(self, tid: str, bitir_istendi: bool, arac_cagrildi: bool) -> str:
+    def _durma_sinifi(self, tid: str) -> str:
+        """Çekirdeğin kendi gözlemi: son model adımındaki program araçlarının hepsi hata verdiyse araç hatası,
+        yoksa personel işi yarım bırakmıştır (araçsız/boş cevap, sonuçsuz tekrar, reddedilen bitirme)."""
+        son = self.depo.q1("SELECT calls FROM steps WHERE task_id=? AND model<>'' AND model<>'yoklama' "
+                           "ORDER BY n DESC LIMIT 1", tid)
+        cagrilar = [c for c in json.loads(son["calls"] or "[]") if c.get("arac") not in CEKIRDEK_ADLARI] if son else []
+        if cagrilar and all(isinstance(c.get("sonuc"), dict) and "hata" in c["sonuc"] for c in cagrilar):
+            return "arac_hatasi"
+        return "model_durdu"
+
+    def _durma_kaydi(self, tid: str, kod: str, kaynak: str = "cekirdek", kalem: str | None = None,
+                     not_: str | None = None, tekil: bool = False) -> bool:
+        """Kalıcı durma kaydı: görev, son adım, kaldığı kalem, sabit sebep kodu, durumun parmak izi. Çağıranın
+        işleminin içinde çalışabilir (kendi işlemini açmaz). Denetçi ve tetikçi bu kaydı hemen işler
+        (tetikci.bildirim_isle); dakikalık tur yedektir."""
+        if not kalem:
+            k = self.depo.q1("SELECT item_id FROM task_items WHERE task_id=? AND klass IN (?,?) ORDER BY rowid LIMIT 1",
+                             tid, D.ARASTIRILACAK, D.UYGULANACAK)
+            kalem = k["item_id"] if k else None
+        adim = self._sonraki_adim(tid) - 1
+        imza = hashlib.sha256(self._imza(tid).encode("utf-8")).hexdigest()[:16]
+        return self.depo.durma_yaz(tid, kod, kaynak, adim or None, kalem, imza, not_, tekil=tekil)
+
+    def _degerlendir(self, tid: str, bitir_istendi: bool, arac_cagrildi: bool, bildirim: dict | None = None) -> str:
         g = self.depo.gorev(tid)
         if g["status"] != D.RUNNING:
             return g["status"]  # tur sırasında iptal/beklet geldi
@@ -765,9 +817,17 @@ class Isci:
         ilerlemesiz = self._ilerleme_guncelle(tid)
         self.depo.x("UPDATE tasks SET last_note=?, updated_at=? WHERE id=?", " ".join(notlar) or None, D.simdi(), tid)
         g = self.depo.gorev(tid)
+        if bildirim is not None:
+            # Model "durdum" dedi. Sebebi çekirdeğin sınıfını yükseltemez: "yarım kaldı" çekirdeğin kendi gözlemine
+            # bırakılır; model yalnız beklenen bir şey olduğunu söyleyerek anında sürdürmeyi kapatabilir.
+            kod = MODEL_SEBEBI.get(bildirim["sebep"]) or self._durma_sinifi(tid)
+            if ilerlemesiz > 0:   # bu turda ilerleme yok: boş turlar harcamadan burada dur
+                return self._takildi(g, f"devam edemedim: {MODEL_DURDU_NOTU[kod]}", kod, kaynak="model",
+                                     kalem=bildirim["kalem"], not_=bildirim["aciklama"])
+            self._durma_kaydi(tid, kod, "model", bildirim["kalem"], bildirim["aciklama"])
         son = g["last_progress_at"] or g["started_at"] or D.simdi()
         if ilerlemesiz >= self.ayar.ilerlemesiz_tur_siniri and D.simdi() - son >= self.ayar.ilerlemesiz_sure_sn:
-            return self._takildi(g, f"{ilerlemesiz} turdur yeni bilgi, kayıt ya da kanıt yok")
+            return self._takildi(g, f"{ilerlemesiz} turdur yeni bilgi, kayıt ya da kanıt yok", self._durma_sinifi(tid))
         return D.RUNNING
 
     def _kapat(self, g, kalemler) -> str:
@@ -784,6 +844,7 @@ class Isci:
                                           M.sorular([s["text"] for s in gonderilmemis]))
                     self.depo.x("UPDATE questions SET sent=1 WHERE task_id=? AND sent=0", tid)
                 self.depo.durum_yaz(tid, D.WAITING_INFORMATION, "yetkiliden bilgi bekleniyor")
+                self._durma_kaydi(tid, "bilgi_bekleniyor", tekil=True)
                 return D.WAITING_INFORMATION
             ozet = g["summary"] or ""
             if self.ayar.yalniz_izle:
@@ -799,15 +860,21 @@ class Isci:
                                   g["channel"], "kismi_sonuc", M.kismi(ozet, kalemler))
             return D.PARTIAL
 
-    def _takildi(self, g, sebep: str) -> str:
+    def _takildi(self, g, sebep: str, kod: str, kaynak: str = "cekirdek", kalem: str | None = None,
+                 not_: str | None = None) -> str:
         tid = g["id"]
         with self.depo.islem():
             self.depo.durum_yaz(tid, D.STUCK, sebep)
+            self._durma_kaydi(tid, kod, kaynak, kalem, not_)
             sayi = self.depo.q1("SELECT COUNT(*) c FROM outbox WHERE task_id=? AND kind='takildi'", tid)["c"]
             self.depo.outbox_ekle(f"{tid}:stuck:{sayi}", tid, g["sender"], g["channel"], "takildi", M.takildi(sebep))
         return D.STUCK
 
-    def _dis_bekle(self, g, sebep: str, saniye: float | None = None, tur: str | None = None) -> str:
+    def _dis_bekle(self, g, sebep: str, saniye: float | None = None, tur: str | None = None, kod: str | None = None) -> str:
+        """`kod`: bu bekleme bir durmaysa (kota, yedek model, masaüstü yok) sebebi; olağan bekleme (bekle aracı, süren
+        işlem, kaynak meşgul) durma sayılmaz ve kaydedilmez. Aynı sebep aynı durumla yinelenirse kayıt bir kez yazılır."""
+        if kod:
+            self._durma_kaydi(g["id"], kod, tekil=True)
         tid = g["id"]
         if saniye is None:
             sira = self.depo.q1("SELECT COUNT(*) c FROM steps WHERE task_id=? AND note LIKE '[dış bekleme]%'", tid)["c"]

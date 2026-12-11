@@ -27,6 +27,24 @@ PARTIAL = "partially_completed"
 
 YAPILABILIR = (ACCEPTED, RUNNING)
 BEKLEME_MASAUSTU = "masaustu"   # tasks.wait_kind: iş kullanıcının masaüstü oturumunu bekliyor
+
+# Durma sebepleri (stops.code): sabit ve içeriksizdir, merkeze yalnız bu kod gider (denetim bulgusu "durma_<kod>").
+DURMA_SEBEPLERI = {
+    "model_durdu": "personel işi yarım bıraktı (araçsız ya da boş cevap, ilerleme yok)",
+    "arac_hatasi": "araç hatalarıyla ilerleyemedi",
+    "model_hatasi": "model hatası",
+    "cagri_tavani": "model çağrısı tavanı doldu",
+    "sure_tavani": "süre tavanı doldu",
+    "islem_bitmedi": "uzun işlem süresinde bitmedi",
+    "kota": "model geçici olarak yanıt vermiyor (kota ya da geçici hata)",
+    "yedek_model": "yedek model programa yazamaz",
+    "masaustu_yok": "masaüstü oturumuna ulaşılamıyor",
+    "bilgi_bekleniyor": "yetkiliden bilgi bekleniyor",
+    "dis_bekleme": "dış bir olay bekleniyor (personelin bildirimi)",
+    "teknik_engel": "teknik engel (personelin bildirimi)",
+}
+# Yalnız bu sınıfta tetikçi beklemeden sürdürür: beklenen bir şey yok, personel yarım bırakmış.
+ANINDA_SURDUR = ("model_durdu",)
 KAPALI = (CANCELLED, COMPLETED, PARTIAL)
 
 # Kalem sınıfları (kural 11)
@@ -81,6 +99,11 @@ CREATE TABLE IF NOT EXISTS triggers(
   id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, verdict TEXT, action TEXT, n INTEGER, max_n INTEGER, result TEXT,
   source TEXT, at REAL);
 CREATE INDEX IF NOT EXISTS ix_triggers_task ON triggers(task_id, verdict);
+CREATE TABLE IF NOT EXISTS stops(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, at REAL, code TEXT, source TEXT, step INTEGER, item TEXT,
+  sig TEXT, note TEXT, handled_at REAL);
+CREATE INDEX IF NOT EXISTS ix_stops_open ON stops(handled_at);
+CREATE INDEX IF NOT EXISTS ix_stops_task ON stops(task_id, id);
 CREATE INDEX IF NOT EXISTS ix_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 """
@@ -94,7 +117,8 @@ CREATE INDEX IF NOT EXISTS ix_outbox_state ON outbox(state);
 #   6: usage.cache_write (önbelleğe yazılan belirteç; eski satırlar NULL = bilinmiyor/0)
 #   7: audits + audit_log (denetçi: işin gerçekten bitip bitmediğinin bağımsız denetimi ve kaydı)
 #   8: triggers (tetikçi: denetçinin hükmüne göre personelin yeniden tetiklenmesi ve kaydı)
-SURUM = 8
+#   9: stops (durma bildirimi: iş bitmeden durunca nerede ve hangi sabit sebeple durduğu; denetçi + tetikçi hemen bakar)
+SURUM = 9
 # Eski veritabanlarına eklenecek sütunlar (CREATE TABLE IF NOT EXISTS var olan tabloya sütun eklemez).
 EK_SUTUNLAR = {
     "tasks": [("sig", "TEXT"), ("kind", "TEXT"), ("recipe", "TEXT"), ("target", "TEXT"),
@@ -205,6 +229,19 @@ class Depo:
     def durum_yaz(self, tid: str, durum: str, not_: str | None = None) -> None:
         self.x("UPDATE tasks SET status=?, updated_at=?, last_note=COALESCE(?, last_note) WHERE id=?",
                durum, simdi(), not_, tid)
+
+    def durma_yaz(self, tid: str, kod: str, kaynak: str, adim: int | None, kalem: str | None, imza: str | None,
+                  not_: str | None = None, tekil: bool = False) -> bool:
+        """Durma kaydı. `tekil`: son kayıt aynı sebep ve aynı durumla yazılmışsa yenisi yazılmaz (bekleme tekrarları)."""
+        if kod not in DURMA_SEBEPLERI:
+            raise ValueError(f"bilinmeyen durma sebebi: {kod}")
+        if tekil:
+            son = self.q1("SELECT code, sig FROM stops WHERE task_id=? ORDER BY id DESC LIMIT 1", tid)
+            if son and son["code"] == kod and son["sig"] == imza:
+                return False
+        self.x("INSERT INTO stops(task_id,at,code,source,step,item,sig,note) VALUES(?,?,?,?,?,?,?,?)",
+               tid, simdi(), kod, kaynak, adim, kalem, imza, (not_ or "")[:300] or None)
+        return True
 
     def kalemler(self, tid: str):
         return self.q("SELECT * FROM task_items WHERE task_id=? ORDER BY rowid", tid)
