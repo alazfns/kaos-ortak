@@ -2,6 +2,14 @@
 
 En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz tarafı yazar.
 
+## 2026-12-11 20:30 · [Alaz] durma bildirimi (anında denetim + tetik), tetikçi yarış açığı, Cloudflare tüketim düzeltmeleri
+- Dosyalar: `cekirdek/kaos_cekirdek/{depo.py,dongu.py,denetci.py,tetikci.py,cekirdek.py}`, `cekirdek/tests/test_durma.py` (yeni), `ofis/kurallar/ortak.json` (madde 21), `ofis/kaos_ofis/servis.py` (olay aralığı), `merkez/panel/src/ofis.ts`, `merkez/gate/src/index.ts`, `merkez/model/src/index.ts`, `merkez/panel/test/e2e.mjs`, belgeler (`MERKEZ-PROTOKOLU.md`, `ARAC-SOZLESMESI.md` 12a, README'ler).
+- Ne: (1) **Durma bildirimi:** iş tamamlanmadan durunca `stops` tablosuna (şema 9) sabit sebep koduyla kayıt düşer; model için `durum_bildir` aracı (güvenilmez girdi: sınıfı çekirdek verir). Kayıt düşünce o iş için denetçi beklemeden çalışır, tetikçi yalnız `model_durdu` sınıfında işi hemen sürdürür; aynı yerde ikinci durmada `bekle_sn`, toplam `en_fazla` deneme, sonra tek "vazgeçti" haberi. Kota, dış bekleme, bilgi bekleme, tavan, bekletilen/iptal iş ve durdurulmuş ofiste anında sürdürme yok. Dakikalık tur yedek olarak duruyor. (2) **Tetikçi yarış açığı kapandı:** görev satırı `BEGIN IMMEDIATE` içinde yeniden okunuyor, `_yeniden_baslat` durum koşuluyla yazıyor. (3) **Tüketim:** panelde `buda()` saatte bire indi ve sıra numaralı tablolar `MAX-MIN` ile ölçülüyor, `etkin_is` önbellekte, aynı meta değeri yeniden yazılmıyor, `gorev`/`adim` olayları tekilleştirme satırı yazmıyor; ofis olay aralığı 10 → 30 sn; kapı canlı olayları en çok 30 sn'de bir yazıyor; geçitte makbuz budaması 50 çağrıda bir. Dizin'e `son_kalp` seyreltmesi bilerek yapılmadı (çevrimiçi göstergesini bozardı).
+- Neden: Alaz'ın isteği (11 Ara): model durunca haber versin, tetikçi hemen yola koysun; Cloudflare tüketimi gerçek işte şişmesin.
+- Doğrulama: çekirdek 168/168, ofis 86/86, panel e2e 237/237, gate e2e 45/45, model e2e 91/91, `tsc` üç Worker'da temiz, `kaos_ofis deneme` 13/13. Yerel ölçüm (`rowsRead`/`rowsWritten`): tipik iş için ofis nesnesinde satır okuma 337.678 → 1.094, yazma 394 → 262. **Denenmedi:** gerçek Gemini ile gerçek takılma ve kurtarma; yayında tüketim ölçümü.
+- Bilinen: panel `durma_*` bulgu kodlarını ham kod olarak gösteriyor (Türkçe etiketi yok). Anında sürdürülen işte yetkiliye önce "ilerleyemedim", sonra sonuç gidebiliyor.
+- Durum: açık / devam ediyor (yan bilgisayar denemesi bekliyor).
+
 ## 2026-12-11 18:45 · [Alaz] canlıya alındı: kapı, model geçidi, panel (deneme ofisi, ekran izleme, tema)
 - Dosyalar: yok (yayın). Sürümler: kaos-gate `07e3d959`, kaos-model `27635dd3`, kaos-panel `a3ef1f3a`; kurulum paketi `DENK-KAOS-Kurulum-2026.12.11` panelde.
 - Ne: `122dfc7` üç Worker'a yayınlandı (sıra: kapı, geçit, panel). Model eşlemesi Gemini (`gemini-3.5-flash` / `gemini-3.5-flash-lite`); Anthropic sağlayıcısı kodda var, anahtar girilmedi, kullanılmıyor. "Alaz PC deneme 3" deneme ofisi olarak işaretlendi ve yeni kurulum kodu üretildi.
