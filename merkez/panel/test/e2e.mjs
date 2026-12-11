@@ -825,6 +825,82 @@ try {
   ok('aktivasyon kodlu eşleşme deneme:true taşır', esleC4.durum === 200 && esleC4.veri.deneme === true && esleC4.veri.nesil === 3);
   r = await post(`/api/ofisler/${C}/deneme`, {acik: false});
 
+  baslik('Tüketim: etkin iş önbelleği, tekilleştirme satırı, saklama sınırları');
+  {
+    // Ayrı ofis: tablo boyutları (yalnız TEST_KISA_SURE=1 iken ayrıntıda `tablo_sayilari`) başka bölümlerden etkilenmesin.
+    const ofisS = await post('/api/ofisler', {ad: 'Örnek Ofis Saklama', program: 'luca'});
+    const S = ofisS.veri.ofis.id;
+    const kS = kimlikAl((await post('/api/cihaz/esle', {kod: ofisS.veri.esleme.kod, cihaz: cihazBilgi})).veri);
+    const ts = simdi();
+    const yolla = async olaylar => {
+      for (let i = 0; i < olaylar.length; i += 100) {
+        const y = await cihaz(kS, '/api/cihaz/olaylar', {olaylar: olaylar.slice(i, i + 100)});
+        if (y.durum !== 200 || y.veri.reddedilen.length) throw new Error('olay yollanamadı: ' + JSON.stringify(y.veri));
+      }
+    };
+    const ayr = async () => (await istek(`/api/ofisler/${S}`)).veri;
+    const listede = async () => (await istek('/api/ofisler')).veri.ofisler.find(o => o.id === S);
+    let a = await ayr();
+    ok('test ayrıntısı tablo boyutlarını verir', typeof a.tablo_sayilari?.olaylar === 'number' && a.etkin_is === 0, JSON.stringify(a.tablo_sayilari));
+
+    await yolla([{id: 's-g1', zaman: ts, tur: 'gorev', gorev: 'sg1', veri: {durum: 'running', guncelleme: ts}}]);
+    a = await ayr();
+    ok('etkin iş: süren görev sayılır (ayrıntı ve liste)', a.etkin_is === 1 && (await listede())?.ozet?.etkin_is === 1, JSON.stringify((await listede())?.ozet));
+    await yolla([{id: 's-g1', zaman: ts, tur: 'gorev', gorev: 'sg1', veri: {durum: 'running', guncelleme: ts}},
+      {id: 's-g2', zaman: ts, tur: 'gorev', gorev: 'sg1', veri: {durum: 'running', guncelleme: ts + 1, model_cagri: 2}}]);
+    ok('etkin iş: aynı durumdaki güncelleme sayıyı değiştirmez', (await ayr()).etkin_is === 1);
+    await yolla([{id: 's-g3', zaman: ts, tur: 'gorev', gorev: 'sg1', veri: {durum: 'completed', guncelleme: ts + 2}}]);
+    ok('etkin iş: görev bitince düşer (ayrıntı ve liste)', (await ayr()).etkin_is === 0 && (await listede())?.ozet?.etkin_is === 0);
+    await yolla([{id: 's-g4', zaman: ts, tur: 'gorev', gorev: 'sg1', veri: {durum: 'running', guncelleme: ts + 1}}]);
+    ok('etkin iş: eski özet bitmiş görevi geri açmaz', (await ayr()).etkin_is === 0);
+
+    // gorev ve adim eş-güçlüdür: tekilleştirme satırı yazılmaz; ikinci gönderim yine "alındı" döner, sayı değişmez.
+    const once = (await ayr()).tablo_sayilari.olaylar;
+    const adimlar = Array.from({length: 5}, (_, i) => ({id: `s-a${i}`, zaman: ts, tur: 'adim', gorev: 'sg1', veri: {n: i + 1, kaynak: 'model'}}));
+    await yolla(adimlar);
+    r = await cihaz(kS, '/api/cihaz/olaylar', {olaylar: adimlar});
+    a = await ayr();
+    ok('görev/adım olayı tekilleştirme satırı yazmaz, tekrarı zararsız', a.tablo_sayilari.olaylar === once && r.veri.alinan.length === 5 && a.tablo_sayilari.adim_en_cok === 5, JSON.stringify(a.tablo_sayilari));
+    const kul = [{id: 's-k1', zaman: ts, tur: 'kullanim', gorev: 'sg1', veri: {adim: 1, model: 'ornek/model-a', giris: 10, cikis: 1}},
+      {id: 's-t1', zaman: ts, tur: 'tetik', gorev: 'sg1', veri: {hukum: 'takildi', eylem: 'surdur', sira: 1, en_fazla: 2, sonuc: 'yapildi'}},
+      {id: 's-d1', zaman: ts, tur: 'denetim', gorev: 'sg1', veri: {sonuc: 'bitti', iddia: 'completed', zaman: ts}}];
+    await yolla(kul);
+    await yolla(kul);
+    a = await ayr();
+    const gS = (await istek(`/api/ofisler/${S}/gorevler/sg1`)).veri.gorev;
+    ok('kullanım/tetik/denetim satır yazar, tekrarında çift sayım yok',
+      a.tablo_sayilari.olaylar === once + 3 && gS.belirtec.cagri === 1 && gS.belirtec.giris === 10 && a.tablo_sayilari.tetikler === 1 && a.tablo_sayilari.denetim_kaydi === 1,
+      JSON.stringify([a.tablo_sayilari, gS.belirtec]));
+
+    // Görev başına adım sınırı (300, eşik 330): adım yazılırken o görev için denetlenir.
+    await yolla(Array.from({length: 345}, (_, i) => ({id: `s-b${i}`, zaman: ts, tur: 'adim', gorev: 'sg2', veri: {n: i + 1, kaynak: 'model'}})));
+    a = await ayr();
+    ok('görev başına adım sınırı korunur (≤ 330)', a.tablo_sayilari.adim_en_cok >= 300 && a.tablo_sayilari.adim_en_cok <= 330, String(a.tablo_sayilari.adim_en_cok));
+    const sg2 = (await istek(`/api/ofisler/${S}/gorevler/sg2`)).veri;
+    ok('budamada en yeni adımlar kalır', sg2.adimlar.some(x => x.n === 345) && !sg2.adimlar.some(x => x.n === 1), JSON.stringify(sg2.adimlar.slice(0, 2)));
+
+    // Tekilleştirme satırı (2000, eşik 2200) ve adım başına belirteç (1000, eşik 1100): kullanım olayı ikisini de büyütür.
+    await yolla(Array.from({length: 2300}, (_, i) => ({id: `s-u${i}`, zaman: ts, tur: 'kullanim', gorev: 'sg3', veri: {adim: i, model: 'ornek/model-a', giris: 1, cikis: 1}})));
+    a = await ayr();
+    ok('tekilleştirme satırı sınırı korunur (2000..2200)', a.tablo_sayilari.olaylar >= 2000 && a.tablo_sayilari.olaylar <= 2200, String(a.tablo_sayilari.olaylar));
+    ok('adım başına belirteç sınırı korunur (1000..1100)', a.tablo_sayilari.belirtec_en_cok >= 1000 && a.tablo_sayilari.belirtec_en_cok <= 1100, String(a.tablo_sayilari.belirtec_en_cok));
+    const sg3 = (await istek(`/api/ofisler/${S}/gorevler/sg3`)).veri.gorev;
+    ok('budama görev toplamına dokunmaz', sg3.belirtec.cagri === 2300 && sg3.belirtec.giris === 2300, JSON.stringify(sg3.belirtec));
+
+    // Görev sınırı (500, eşik 550): tam budama saatte bir, ama 50 yeni görevde bir de beklemeden koşar.
+    await yolla(Array.from({length: 600}, (_, i) => ({id: `s-y${i}`, zaman: ts, tur: 'gorev', gorev: `sy${i}`, veri: {durum: i < 590 ? 'completed' : 'running', guncelleme: ts + 10 + i}})));
+    a = await ayr();
+    ok('görev sınırı korunur (500..550)', a.tablo_sayilari.gorevler >= 500 && a.tablo_sayilari.gorevler <= 550, String(a.tablo_sayilari.gorevler));
+    ok('görev budaması sonrası etkin iş doğru (10 süren)', a.etkin_is === 10 && (await listede())?.ozet?.etkin_is === 10, String(a.etkin_is));
+
+    // Kalp: aynı durum yeniden yazılmaz ama son kalp ve liste özeti güncel kalır.
+    const kalpGovde = {surum: '0.2.0', durum: {kapi: 'bagli', personel: 'calisiyor'}, sayilar: {acik_gorev: 1}};
+    r = await cihaz(kS, '/api/cihaz/kalp', kalpGovde);
+    r = await cihaz(kS, '/api/cihaz/kalp', kalpGovde);
+    a = await ayr();
+    ok('aynı içerikli kalp: durum, sayılar, sürüm korunur; liste çevrimiçi', r.durum === 200 && a.durum?.kapi === 'bagli' && a.sayilar?.acik_gorev === 1 && a.yazilim === '0.2.0' && Math.abs(a.son_kalp - simdi()) < 5 && Math.abs(((await listede())?.ozet?.son_kalp ?? 0) - simdi()) < 5);
+  }
+
   baslik('Eşleştirme deneme sınırı');
   let son = 0;
   for (let i = 0; i < 12; i++) son = (await post('/api/cihaz/esle', {kod: `ZZZZ-ZZZZ-ZZ${String(i).padStart(2, '0')}`, cihaz: cihazBilgi})).durum;

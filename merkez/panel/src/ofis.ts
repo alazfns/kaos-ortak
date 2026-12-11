@@ -78,6 +78,22 @@ export const TETIK_SONUCLARI = ['yapildi', 'tavan', 'vazgecti', 'uygun_degil'] a
 const TETIK_KAYNAKLARI = ['otomatik', 'panel', 'yerel'] as const;
 const BULGU_RE = /^[a-z_]{1,40}$/;
 const BUDAMA_PAYI = 1.1;
+/** Tam budama en çok saatte bir koşar. Arada sıra numaralı tablolar ve görev başına adım tabloları, yazıldıkları istekte
+ *  ucuz ölçüyle (MAX - MIN, dizinden iki satır) denetlenir; görev, denetim ve komut tablosu yeni satır sayısı bu borca
+ *  ulaşınca beklemeden budanır. Böylece hiçbir tablo sınırının %10 fazlasından ve bir saatlik girişten çok büyümez. */
+const BUDAMA_ARALIGI_SN = 3600;
+const BUDAMA_BORCU = 50;
+/** Tekilleştirme satırı yazılmayan olay türleri: ikinci kez işlenmeleri zararsızdır (eş-güçlü). `gorev` güncelleme zamanıyla
+ *  yukarı-yazar (eski ya da aynı özet aynı satırı verir), `adim` aynı `n`'i bir kez ekler. Kullanım, komut, denetim, tetik,
+ *  tanı ve bilinmeyen türler satır yazar: onlarda tekrar çift sayım ya da eski değerle ezme olurdu. */
+const TEKIL_SATIRSIZ = new Set(['gorev', 'adim']);
+
+/** Bir olay isteğinin dokunduğu yerler: budama ve etkin iş sayımı yalnız bunlara bakar. */
+type Iz = {tablolar: Set<string>; adim: Set<string>; belirtec: Set<string>; etkinKirli: boolean; borc: number};
+const yeniIz = (...tablolar: string[]): Iz => ({tablolar: new Set(tablolar), adim: new Set(), belirtec: new Set(), etkinKirli: false, borc: 0});
+const SIRA_SINIRI: Record<string, number> = {
+  olaylar: SAKLAMA.olay, mesajlar: SAKLAMA.mesaj, islemler: SAKLAMA.islem, denetim_kaydi: SAKLAMA.denetimKaydi, tetikler: SAKLAMA.tetik,
+};
 
 export const GOREV_DURUMLARI = [
   'received', 'accepted', 'running', 'waiting_information', 'waiting_external', 'paused_by_user',
@@ -161,6 +177,8 @@ export class OfisKayit extends DurableObject<Env> {
   private m: Map<string, Json> | undefined;
   private senkronSuruyor: Promise<void> | null = null;
   private sonOzet = '';
+  /** Son tam budamadan beri eklenen görev / denetim / komut satırı (bellekte; nesne uyuyunca sıfırlanır, saatlik budama kalır). */
+  private budamaBorcu = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -191,7 +209,10 @@ export class OfisKayit extends DurableObject<Env> {
     return (v === undefined ? varsayilan : v) as T;
   }
 
+  /** Değer değişmediyse yazılmaz (kalpte aynı durum, sayılar, sürüm her seferinde yeniden yazılmasın). */
   private koy(k: string, v: Json) {
+    const onceki = this.meta().get(k);
+    if (onceki !== undefined && JSON.stringify(onceki) === JSON.stringify(v)) return;
     this.meta().set(k, v);
     this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, JSON.stringify(v));
   }
@@ -383,6 +404,7 @@ export class OfisKayit extends DurableObject<Env> {
     const reddedilen: JsonNesne[] = [];
     const etkinOnce = this.etkinIs();
     const t = simdi();
+    const iz = yeniIz();
     this.ctx.storage.transactionSync(() => {
       for (const ham of b.olaylar as unknown[]) {
         const o = ham && typeof ham === 'object' ? (ham as Record<string, unknown>) : {};
@@ -399,22 +421,26 @@ export class OfisKayit extends DurableObject<Env> {
         const gorev = typeof o.gorev === 'string' && GOREV_RE.test(o.gorev) ? o.gorev : null;
         const zaman = unixSn(o.zaman) ?? t;
         const veri = o.veri && typeof o.veri === 'object' && !Array.isArray(o.veri) ? (o.veri as Record<string, unknown>) : {};
-        const neden = this.olayIsle(tur, gorev, zaman, veri);
+        const neden = this.olayIsle(tur, gorev, zaman, veri, iz);
         if (neden) {
           reddedilen.push({id, neden});
           continue;
         }
-        this.sql.exec('INSERT INTO olaylar (id, tur, gorev, zaman, alindi) VALUES (?, ?, ?, ?, ?)', id, tur, gorev, zaman, t);
+        if (!TEKIL_SATIRSIZ.has(tur)) {
+          this.sql.exec('INSERT INTO olaylar (id, tur, gorev, zaman, alindi) VALUES (?, ?, ?, ?, ?)', id, tur, gorev, zaman, t);
+          iz.tablolar.add('olaylar');
+        }
         alinan.push(id);
       }
     });
-    this.buda();
+    this.budaGerekirse(iz);
+    if (iz.etkinKirli) this.etkinYenile();
     if (this.etkinIs() !== etkinOnce) await this.ozetGonder();
     return {durum: 200, govde: {alinan, reddedilen}};
   }
 
   /** Tek olayı işler. Hata nedeni döndürürse olay kaydedilmez (ofis düzeltip yeniden gönderebilir). */
-  private olayIsle(tur: string, gorev: string | null, zaman: number, v: Record<string, unknown>): string | null {
+  private olayIsle(tur: string, gorev: string | null, zaman: number, v: Record<string, unknown>, iz: Iz): string | null {
     switch (tur) {
       case 'gorev': {
         if (!gorev) return 'gorev';
@@ -440,6 +466,8 @@ export class OfisKayit extends DurableObject<Env> {
           Object.keys(kalem).length ? JSON.stringify(kalem) : g?.kalem ?? null,
           typeof v.not === 'string' ? v.not.slice(0, 500) : g?.notu ?? null,
         ] as const;
+        if (!g || g.durum !== durum) iz.etkinKirli = true; // etkin iş sayısı yalnız durum değişince yeniden sayılır
+        if (!g) iz.borc++;
         if (g) {
           this.sql.exec(
             'UPDATE gorevler SET durum=?, kanal=?, tur=?, olusturma=?, guncelleme=?, model_cagri=?, arac_cagri=?, kalem=?, notu=? WHERE id=?',
@@ -467,7 +495,8 @@ export class OfisKayit extends DurableObject<Env> {
             })
           : [];
         const kaynak = typeof v.kaynak === 'string' && KAYNAKLAR.includes(v.kaynak) ? v.kaynak : 'bilinmiyor';
-        this.gorevKocani(gorev, zaman);
+        if (this.gorevKocani(gorev, zaman)) iz.borc++;
+        iz.adim.add(gorev);
         this.sql.exec(
           'INSERT OR IGNORE INTO adimlar (gorev, n, zaman, kaynak, araclar) VALUES (?, ?, ?, ?, ?)',
           gorev,
@@ -490,12 +519,13 @@ export class OfisKayit extends DurableObject<Env> {
         const gi = giris ?? 0;
         const ci = cikis ?? 0;
         if (gorev) {
-          this.gorevKocani(gorev, zaman);
+          if (this.gorevKocani(gorev, zaman)) iz.borc++;
           this.sql.exec(
             'UPDATE gorevler SET giris = giris + ?, cikis = cikis + ?, onbellek = onbellek + ?, yazma = yazma + ?, kullanim_cagri = kullanim_cagri + 1, bilinmeyen = bilinmeyen + ? WHERE id = ?',
             gi, ci, onbellek, yazma, bilinmiyor, gorev,
           );
           if (adim !== null) {
+            iz.belirtec.add(gorev);
             // Adım başına toplam: aynı adımda birden çok model çağrısı olabilir (yeniden deneme, yedek model).
             this.sql.exec(
               `INSERT INTO adim_belirteci (gorev, n, cagri, giris, onbellek, yazma, cikis, bilinmeyen) VALUES (?, ?, 1, ?, ?, ?, ?, ?)
@@ -525,6 +555,7 @@ export class OfisKayit extends DurableObject<Env> {
         const sonuc = typeof v.sonuc === 'string' ? v.sonuc.slice(0, 300) : null;
         const k = this.sql.exec<{durum: string}>('SELECT durum FROM komutlar WHERE id = ?', kid).toArray()[0];
         if (!k) {
+          iz.borc++;
           const ad = typeof v.ad === 'string' && (KOMUTLAR as readonly string[]).includes(v.ad) ? v.ad : 'bilinmiyor';
           this.sql.exec(
             "INSERT INTO komutlar (id, ad, gorev, durum, kaynak, olusturma, sonuc, sonuc_zaman) VALUES (?, ?, ?, ?, 'ofis', ?, ?, ?)",
@@ -568,6 +599,8 @@ export class OfisKayit extends DurableObject<Env> {
           'INSERT INTO denetim_kaydi (gorev, sonuc, iddia, bulgular, zaman, alindi) VALUES (?, ?, ?, ?, ?, ?)',
           gorev, sonuc, iddia, b, anZaman, simdi(),
         );
+        iz.tablolar.add('denetim_kaydi');
+        iz.borc++; // denetimler tablosu (görev başına bir satır) büyüyebilir
         return null;
       }
       case 'tetik': {
@@ -583,6 +616,7 @@ export class OfisKayit extends DurableObject<Env> {
           gorev, hukum, eylem, Math.min(sayi(v.sira) ?? 0, 99), Math.min(sayi(v.en_fazla) ?? 0, 99), sonuc,
           sec(v.kaynak, TETIK_KAYNAKLARI) ?? 'otomatik', unixSn(v.zaman) ?? zaman, simdi(),
         );
+        iz.tablolar.add('tetikler');
         return null;
       }
       case 'tani': {
@@ -597,8 +631,8 @@ export class OfisKayit extends DurableObject<Env> {
   }
 
   /** Adım ya da kullanım, görev özetinden önce gelirse görev satırı boş durumla açılır. */
-  private gorevKocani(gorev: string, zaman: number) {
-    this.sql.exec('INSERT OR IGNORE INTO gorevler (id, guncelleme) VALUES (?, ?)', gorev, zaman);
+  private gorevKocani(gorev: string, zaman: number): boolean {
+    return this.sql.exec('INSERT OR IGNORE INTO gorevler (id, guncelleme) VALUES (?, ?)', gorev, zaman).rowsWritten > 0;
   }
 
   private async mesajYaz(b: Record<string, unknown>): Promise<CihazCevabi> {
@@ -614,7 +648,7 @@ export class OfisKayit extends DurableObject<Env> {
         'INSERT INTO mesajlar (anahtar, yon, tur, gorev, metin, zaman, alindi) VALUES (?, ?, ?, ?, ?, ?, ?)',
         anahtar, yon, kisalt(b.tur, 30), gorev, m, unixSn(b.zaman) ?? t, t,
       );
-      this.buda();
+      this.budaGerekirse(yeniIz('mesajlar'));
     }
     return {durum: 200, govde: {tamam: true, yeni: !once}};
   }
@@ -661,6 +695,8 @@ export class OfisKayit extends DurableObject<Env> {
       deneme: this.al('deneme', false),
       deneme_gecmis: this.al<Json[]>('deneme_gecmis', []),
       yonetim: {kapi: yonetimYapilandirildi(this.env, 'kapi'), model: yonetimYapilandirildi(this.env, 'model')},
+      // YALNIZ YEREL TEST (TEST_KISA_SURE=1): saklama sınırlarının testi tablo boyutlarına bakar. Yayında alan yoktur.
+      ...(this.env.TEST_KISA_SURE === '1' ? {tablo_sayilari: this.tabloSayilari()} : {}),
     };
   }
 
@@ -899,7 +935,9 @@ export class OfisKayit extends DurableObject<Env> {
       "INSERT INTO komutlar (id, ad, gorev, durum, kaynak, olusturma) VALUES (?, ?, ?, 'bekliyor', 'panel', ?)",
       id, ad, gorev, t,
     );
-    this.buda();
+    const iz = yeniIz();
+    iz.borc++;
+    this.budaGerekirse(iz);
     const k = this.sql.exec<KomutSatiri>('SELECT * FROM komutlar WHERE id = ?', id).one();
     return {durum: 201, govde: {komut: this.komutJson(k)}};
   }
@@ -1036,10 +1074,18 @@ export class OfisKayit extends DurableObject<Env> {
     return {...k};
   }
 
+  /** Etkin iş sayısı meta'da durur (kalpte ve her olayda tabloyu taramamak için); görev durumu değişince yeniden sayılır. */
   private etkinIs(): number {
-    return this.sql
+    const v = this.al<Json>('etkin_is', null);
+    return typeof v === 'number' ? v : this.etkinYenile();
+  }
+
+  private etkinYenile(): number {
+    const n = this.sql
       .exec<{n: number}>(`SELECT COUNT(*) AS n FROM gorevler WHERE durum IN (${ETKIN.map(() => '?').join(',')})`, ...ETKIN)
       .one().n;
+    this.koy('etkin_is', n);
+    return n;
   }
 
   /** 24 saatte ofise ulaşmayan komut "süresi doldu" olur; arayüz bunu "iletilemedi" diye gösterir. */
@@ -1054,8 +1100,58 @@ export class OfisKayit extends DurableObject<Env> {
     return this.sql.exec<{n: number}>(`SELECT COUNT(*) AS n FROM ${tablo}`).one().n;
   }
 
-  /** Saklama sınırları. Eşik (sınır × 1.1) aşılınca sınıra kadar silinir. */
+  private tabloSayilari(): JsonNesne {
+    const o: JsonNesne = {};
+    for (const t of ['gorevler', 'denetimler', 'komutlar', ...Object.keys(SIRA_SINIRI)]) o[t] = this.say(t);
+    o.adim_en_cok = this.sql.exec<{n: number | null}>('SELECT MAX(c) AS n FROM (SELECT COUNT(*) AS c FROM adimlar GROUP BY gorev)').one().n ?? 0;
+    o.belirtec_en_cok = this.sql.exec<{n: number | null}>('SELECT MAX(c) AS n FROM (SELECT COUNT(*) AS c FROM adim_belirteci GROUP BY gorev)').one().n ?? 0;
+    return o;
+  }
+
+  /** Yazan istekten sonra: süresi ya da borcu dolduysa tam budama, değilse yalnız dokunulan tabloların ucuz denetimi. */
+  private budaGerekirse(iz: Iz) {
+    this.budamaBorcu += iz.borc;
+    if (this.budamaBorcu >= BUDAMA_BORCU || simdi() - this.al<number>('son_budama', 0) >= BUDAMA_ARALIGI_SN) {
+      this.buda();
+      return;
+    }
+    for (const tablo of iz.tablolar) this.siraBuda(tablo);
+    for (const g of iz.adim) this.gorevBasinaBuda('adimlar', g, SAKLAMA.adim);
+    for (const g of iz.belirtec) this.gorevBasinaBuda('adim_belirteci', g, SAKLAMA.adimBelirteci);
+  }
+
+  /** Sıra numaralı tablo: satırlar yalnız eklenir ve yalnız alttan budanır, MAX - MIN + 1 satır sayısıdır (dizinden iki satır). */
+  private siraBuda(tablo: string) {
+    const sinir = SIRA_SINIRI[tablo];
+    if (!sinir) return;
+    const r = this.sql
+      .exec<{a: number | null; b: number | null}>(`SELECT (SELECT MAX(sira) FROM ${tablo}) AS a, (SELECT MIN(sira) FROM ${tablo}) AS b`)
+      .one();
+    if (r.a === null || r.b === null || r.a - r.b + 1 <= Math.floor(sinir * BUDAMA_PAYI)) return;
+    this.sql.exec(`DELETE FROM ${tablo} WHERE sira <= ?`, r.a - sinir);
+  }
+
+  /** Görev başına adım sınırı (adimlar, adim_belirteci): yalnız o isteğin dokunduğu görevler, önce MAX - MIN ile. */
+  private gorevBasinaBuda(tablo: 'adimlar' | 'adim_belirteci', gorev: string, sinir: number) {
+    const p = Math.floor(sinir * BUDAMA_PAYI);
+    const r = this.sql
+      .exec<{a: number | null; b: number | null}>(
+        `SELECT (SELECT MAX(n) FROM ${tablo} WHERE gorev = ?) AS a, (SELECT MIN(n) FROM ${tablo} WHERE gorev = ?) AS b`, gorev, gorev,
+      )
+      .one();
+    if (r.a === null || r.b === null || r.a - r.b + 1 <= p) return;
+    if (this.sql.exec<{n: number}>(`SELECT COUNT(*) AS n FROM ${tablo} WHERE gorev = ?`, gorev).one().n <= p) return;
+    this.sql.exec(
+      `DELETE FROM ${tablo} WHERE gorev = ? AND n NOT IN (SELECT n FROM ${tablo} WHERE gorev = ? ORDER BY n DESC LIMIT ?)`,
+      gorev, gorev, sinir,
+    );
+  }
+
+  /** Saklama sınırları. Eşik (sınır × 1.1) aşılınca sınıra kadar silinir. En çok saatte bir (ya da borç dolunca) koşar;
+   *  görev başına adım sınırı burada değil, adım yazılırken denetlenir (bütün adım tablosunu taramamak için). */
   private buda() {
+    this.budamaBorcu = 0;
+    this.koy('son_budama', simdi());
     const p = (n: number) => Math.floor(n * BUDAMA_PAYI);
     if (this.say('gorevler') > p(SAKLAMA.gorev)) {
       this.sql.exec(
@@ -1067,18 +1163,7 @@ export class OfisKayit extends DurableObject<Env> {
         SAKLAMA.gorev,
       );
       this.sql.exec('DELETE FROM adim_belirteci WHERE gorev NOT IN (SELECT id FROM gorevler)');
-    }
-    for (const r of this.sql.exec<{gorev: string}>('SELECT gorev FROM adim_belirteci GROUP BY gorev HAVING COUNT(*) > ?', p(SAKLAMA.adimBelirteci)).toArray()) {
-      this.sql.exec(
-        'DELETE FROM adim_belirteci WHERE gorev = ? AND n NOT IN (SELECT n FROM adim_belirteci WHERE gorev = ? ORDER BY n DESC LIMIT ?)',
-        r.gorev, r.gorev, SAKLAMA.adimBelirteci,
-      );
-    }
-    for (const r of this.sql.exec<{gorev: string}>('SELECT gorev FROM adimlar GROUP BY gorev HAVING COUNT(*) > ?', p(SAKLAMA.adim)).toArray()) {
-      this.sql.exec(
-        'DELETE FROM adimlar WHERE gorev = ? AND n NOT IN (SELECT n FROM adimlar WHERE gorev = ? ORDER BY n DESC LIMIT ?)',
-        r.gorev, r.gorev, SAKLAMA.adim,
-      );
+      this.etkinYenile(); // silinen eski görevlerin arasında süren iş olabilir
     }
     if (this.say('denetimler') > p(SAKLAMA.denetim)) {
       this.sql.exec(
@@ -1086,14 +1171,7 @@ export class OfisKayit extends DurableObject<Env> {
         SAKLAMA.denetim,
       );
     }
-    for (const [tablo, sinir] of [
-      ['olaylar', SAKLAMA.olay], ['mesajlar', SAKLAMA.mesaj], ['islemler', SAKLAMA.islem], ['denetim_kaydi', SAKLAMA.denetimKaydi],
-      ['tetikler', SAKLAMA.tetik],
-    ] as const) {
-      if (this.say(tablo) > p(sinir)) {
-        this.sql.exec(`DELETE FROM ${tablo} WHERE sira <= (SELECT sira FROM ${tablo} ORDER BY sira DESC LIMIT 1 OFFSET ?)`, sinir);
-      }
-    }
+    for (const tablo of Object.keys(SIRA_SINIRI)) this.siraBuda(tablo);
     if (this.say('komutlar') > p(SAKLAMA.komut)) {
       this.sql.exec(
         'DELETE FROM komutlar WHERE id IN (SELECT id FROM komutlar ORDER BY olusturma DESC LIMIT -1 OFFSET ?)',
