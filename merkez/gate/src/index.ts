@@ -39,6 +39,10 @@ const SEEN_KEEP_MS = 7 * 24 * 3600 * 1000;
 const CMD_KEEP_MS = 15 * 60 * 1000; // kapı yalnız anlık yoldur; geç kalan komutu panel kalp atışıyla iletir
 const RECENT_KEEP = 50;
 const EVENTS_KEEP = 40;
+// Yeniden oynatma listeleri (recent, events) bellekte tutulur ve depoya en çok bu aralıkla yazılır: her canlı olayda
+// bir satır yazmak yerine. Bekleyen yazma zamanlayıcısı nesneyi uyutmaz; yalnız nesne çökerse ya da yeniden yüklenirse
+// son ≤ 30 sn'nin canlı olayları kaybolur (kalıcı kayıt zaten paneldedir).
+const REPLAY_FLUSH_MS = 30_000;
 const MAX_GEN = 1_000_000;
 
 const enc = new TextEncoder();
@@ -168,6 +172,9 @@ export class OfficeGate implements DurableObject {
   private kareLog: number[] = [];
   private recent: Event[] | undefined;
   private events: Event[] | undefined;
+  private dirty = new Set<'recent' | 'events'>();
+  private lastFlush = 0;
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private ctx: DurableObjectState, private env: Env) {
     // Canlılık kontrolü DO'yu uyandırmadan cevaplanır.
@@ -364,7 +371,7 @@ export class OfficeGate implements DurableObject {
       const e: Event = {t: 'evt', k: m.k, v: m.v, at: now};
       this.broadcast('owner', e);
       this.events = [...this.loadEvents(), e].slice(-EVENTS_KEEP);
-      this.ctx.storage.put('events', this.events, {allowUnconfirmed: true});
+      this.persistLater('events');
       return;
     }
 
@@ -404,7 +411,25 @@ export class OfficeGate implements DurableObject {
     this.broadcast('owner', e);
     this.recent = [...this.loadRecent(), e].slice(-RECENT_KEEP);
     // Geçmiş listesi yalnız yeni açılan sekme içindir: yazma onayı canlı mesajları bekletmesin.
-    this.ctx.storage.put('recent', this.recent, {allowUnconfirmed: true});
+    this.persistLater('recent');
+  }
+
+  /** Yeniden oynatma listesini en çok REPLAY_FLUSH_MS'de bir depoya yazar; aradakiler tek yazmada toplanır. */
+  private persistLater(key: 'recent' | 'events') {
+    this.dirty.add(key);
+    const wait = this.lastFlush + REPLAY_FLUSH_MS - Date.now();
+    if (wait <= 0) return this.flush();
+    this.flushTimer ??= setTimeout(() => this.flush(), wait);
+  }
+
+  private flush() {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    this.lastFlush = Date.now();
+    for (const key of this.dirty) {
+      this.ctx.storage.put(key, key === 'events' ? this.loadEvents() : this.loadRecent(), {allowUnconfirmed: true});
+    }
+    this.dirty.clear();
   }
 
   private loadRecent(): Event[] {
