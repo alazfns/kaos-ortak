@@ -64,7 +64,8 @@ class KapiIstemci:
     def __init__(self, taban_url: str, ofis: str, anahtar: str, nesil: int = 0,
                  mesaj_geldi: MesajIsleyici | None = None, komut_geldi: KomutIsleyici | None = None,
                  baglanti_degisti: Callable[[bool], None] | None = None,
-                 log: Callable[[str], None] = print, saat_farki: float | None = None):
+                 log: Callable[[str], None] = print, saat_farki: float | None = None,
+                 ekran_geldi: Callable[[bool], None] | None = None):
         u = urllib.parse.urlsplit(taban_url)
         if u.scheme not in ("wss", "ws"):
             raise ValueError("kapı adresi wss:// ya da ws:// olmalı")
@@ -78,6 +79,7 @@ class KapiIstemci:
         self.mesaj_geldi = mesaj_geldi or (lambda _i, _m: None)
         self.komut_geldi = komut_geldi or (lambda _i, _a, _g: (False, "komut işleyici yok"))
         self.baglanti_degisti = baglanti_degisti or (lambda _b: None)
+        self.ekran_geldi = ekran_geldi or (lambda _ac: None)   # {"t":"ekran","ac":bool}; bloklamamalı (ekran.py)
         self.log = log
         self.saat_farki = saat_farki            # None: ilk bağlantıda ölçülür
         self.duruyor = threading.Event()
@@ -117,6 +119,16 @@ class KapiIstemci:
     def soyle(self, kimlik: str, tur: str, gorev: str | None, metin: str) -> None:
         """Ofisin kendiliğinden yazdığı mesaj (kabul, soru, sonuç). Bağlantı yoksa gelince gider."""
         self._gonder({"t": "say", "id": kimlik, "tur": tur, "gorev": gorev, "text": metin}, sakla=True)
+
+    def kare_gonder(self, nesne: dict) -> bool:
+        """Ekran karesi ({"t":"kare",...}). Kalıcı değildir: bağlantı yoksa False döner, bellekte beklemez."""
+        if not self.bagli.is_set():
+            return False
+        try:
+            self._ham_gonder(json.dumps(nesne, ensure_ascii=False))
+            return True
+        except Exception:
+            return False
 
     def durum(self, kimlik: str, durum: str) -> None:
         self._gonder({"t": "status", "id": kimlik, "state": durum}, sakla=False)
@@ -213,6 +225,13 @@ class KapiIstemci:
             try:
                 m = json.loads(metin)
             except ValueError:
+                continue
+            if isinstance(m, dict) and m.get("t") == "ekran":      # kimliksiz çerçeve: ekran izleme aç/kapat
+                if isinstance(m.get("ac"), bool):
+                    try:
+                        self.ekran_geldi(m["ac"])
+                    except Exception as h:
+                        self.log(f"kapı: ekran işleyici hatası: {h!r}")
                 continue
             if not isinstance(m, dict) or not isinstance(m.get("id"), str):
                 continue

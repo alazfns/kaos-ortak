@@ -35,7 +35,8 @@ Hepsi `ofis/` klasöründen `python -m kaos_ofis <komut>` ile çalışır. Veri 
 | `servis.db` | Merkeze gidecek olay ve sohbet kuyruğu, imleçler. Kaybı zararsızdır, `is.db`'den yeniden üretilir. |
 | `gunluk/` | Günlük dosyaları, 30 gün saklanır. Ofis bilgisayarından çıkmaz. |
 | `eklentiler/` | Ofise özel eklentiler (kurulumla gelenlerden önce aranır). |
-| `kurallar.json` \| `.md` \| `.txt` | Ofis kuralları. Dosya yoksa kural yoktur, uydurulmaz. |
+| `kurallar.json` \| `.md` \| `.txt` | Ofis kuralları. Dosya yoksa kural yoktur, uydurulmaz (deneme ofisinde kurulumla gelen `kurallar/ortak.json` yüklenir). |
+| `deneme/` | Yalnız deneme ofisinde: Not Defteri aracının kendi dosyaları (`KAOS-deneme-<rastgele>.txt`) ve `durum.json`. |
 
 `ofis.json` içinde sık kullanılan alanlar: `yetkililer` (varsayılan `["panel"]`), `eklentiler`
 (`{"sistem": {}, "eta": {…}}`), `whatsapp` (`{"acik": true, "dizin": "…", "yetkililer": ["+90…"]}`),
@@ -89,6 +90,22 @@ Luca/ETA gibi araçlar kullanıcının açık masaüstüne ihtiyaç duyar. Oturu
 çalıştırılmaz. İş "takıldı"ya düşmez ve model çağrısı harcamaz: oturum açılana kadar bekler, açılınca kimse "devam"
 demeden kaldığı yerden sürer. Bekleme bir dakikayı geçerse yetkiliye bir kez haber verilir.
 
+## Ekran izleme (uzaktan görüntü, kontrol yok)
+
+Panel, açık masaüstünü görüntü olarak izleyebilir; fare ve klavye kontrolü yoktur. Varsayılan KAPALI: kalıcı bir ofis
+işaretiyle (`office_state.ekran_izni`) açılır. İşaret panel komutlarıyla değişir: `ekran_izin_ac` / `ekran_izin_kapat`
+(sonuç kısa Türkçe metin, servis yeniden başlasa da sürer). Kalp atışındaki `durum.ekran_izni` değeri paneli bilgilendirir.
+Kapıdan `{"t":"ekran","ac":true}` gelince ofis, son `ac:true`dan sonra en çok 30 sn, yaklaşık 1,5 sn'de bir
+`{"t":"kare","b64","w","h","n"}` yollar (JPEG, en çok 1280 px, kalite ~50, JSON çerçevesi 400 000 karakteri geçmez; ekran
+değişmediyse en geç 6 sn'de bir). `ac:false`, süre dolması, izin kapatma ya da kapı kopması akışı durdurur. İzin kapalıyken
+`{"t":"kare","hata":"izin_kapali"}`, masaüstü yoksa (oturum 0, kilitli ekran, yakalama hatası) `{"t":"kare","hata":"masaustu_yok"}`
+döner. İzin her gönderimden hemen önce yeniden sorulur; kareler arası en az 1,5 sn her koşulda korunur.
+Akış açıkken ofis ekranında görünür işaret durur: bildirim alanında uyarı simgesi ve akış başlarken bir kez
+"KAOS: ekran panelden izleniyor" balonu; akış durunca simge kalkar (`kaos_ofis/ekran_gosterge.py`, Shell_NotifyIconW, kendi
+mesaj döngüsüyle ayrı iş parçacığı; hataları günlüğe yazılır). İşaret kurulamazsa ya da düşerse kare yollanmaz:
+`{"t":"kare","hata":"gosterge_yok"}`. Kod: `kaos_ofis/ekran.py` (GDI + GDI+, yalnız ctypes; birincil ekran). Servis `yurutucu` kipinde (oturum 0)
+çalışıyorsa kullanıcı masaüstüne erişemez: bu kipte akış `masaustu_yok` verir (yürütücü üzerinden yakalama henüz yok).
+
 ## Eklenti
 
 `kur(ortam)` işlevi olan bir Python modülü; `{"araclar", "kaynaklar", "receteler", "saglik"?, "tani"?}` döndürür.
@@ -96,8 +113,31 @@ Sözleşme: `../mimari/ARAC-SOZLESMESI.md`. Sözleşmeye uymayan eklenti yüklen
 çalışmaktansa o araç olmadan çalışmak güvenlidir); hata tanıda ve günlükte görünür.
 
 - `eklentiler/sistem.py`: her ofiste bulunan salt okur sistem araçları.
+- `eklentiler/not_defteri.py`: Windows Not Defteri'ni süren deneme eklentisi (`not_defteri_yaz` / `_oku` / `_kapat`);
+  zincirin gerçek bir masaüstü programını sürdüğünü muhasebe programı olmadan gösterir. Pencere içeriğine hiç dokunmaz:
+  metni kendi dosyasına (`deneme/KAOS-deneme-<rastgele>.txt`) yazar, dosyayı `notepad.exe <yol>` ile açar, pencereyi
+  başlıktaki bu dosya adından doğrular; `oku` diskteki kendi dosyasından okur; `kapat` yalnız aracın başlattığı, hâlâ kendi
+  dosyasını gösteren, değiştirilmemiş, tek belgeli pencereyi kapatır (sekmeli Windows 11 Not Defteri'nde kapatmaz).
+  Doğrulama tutmazsa hiçbir pencereye dokunmadan hata verir. Metin en çok 2000 karakter. Varsayılan YÜKLENMEZ; deneme
+  ofisinde kendiliğinden yüklenir (aşağıda), elle açmak için `ofis.json` `eklentiler`e `"not_defteri": {}` eklenir.
 - `eklentiler/deneme_defteri.py`: örnek firmalarla (`ORNEK-A`, `ORNEK-B`) çalışan sınama defteri. Gerçek bir
   muhasebe programı değildir; kurulumun uçtan uca sınanması içindir.
+
+## Deneme ofisi
+
+Deneme bilgisayarında kurulumdan sonra elle dosya düzenlemeden ajanın çalışması için. İşareti yalnız panelin yöneticisi
+verir: `POST /api/ofisler/{id}/deneme {"acik":true}` (ya da `python araclar/merkez.py deneme <ofis> ac`). İşaret
+eşleşme cevabıyla (`deneme: true`) ofise iner ve `ofis.json` içine `"deneme_ofisi": true` olarak yazılır; her eşleşmede
+panelin o anki değeriyle yeniden yazılır (işaret sonradan değişirse yeni kurulum bağlantısı gerekir). Açtıkları sabittir:
+
+- Yalnız `not_defteri` eklentisi yüklenir (ofis.json'da `{"kapali": true}` ise yüklenmez). Başka eklenti açılmaz.
+- Ofise özel kural dosyası yoksa `kurallar/ortak.json` yüklenir (her madde kaynağıyla; adımlarda sürüm `ortak:…`).
+- Sınıflandırıcıya "Not Defteri isteği de iştir" eki gider (çekirdek `Ayar.ek_is_tanimi`).
+- Panel sohbeti: iş olarak sınıflanmayan panel mesajı (soru, durum sorusu) modelin kısa, araçsız, tek turluk cevabını
+  alır ve sohbete döner. Normal ofiste bu mesaja eskisi gibi sabit "iş olarak değerlendirilmedi" cevabı gider.
+
+`yetkililer`, `ofis_durdur`, `yalniz_izle` ve "merkeze ne gider" kuralları deneme aracına da aynen uygulanır
+(`tests/test_not_defteri.py`). Servis açılışta günlüğe ve `tani` çıktısına "deneme ofisi" satırı yazar.
 
 ## Testler
 
@@ -105,6 +145,8 @@ Sözleşme: `../mimari/ARAC-SOZLESMESI.md`. Sözleşmeye uymayan eklenti yüklen
 cd ofis/tests
 python -m unittest discover -p "test_*.py"
 ```
+
+Not Defteri testleri sahte masaüstüyle çalışır; testler gerçek Not Defteri'ni açmaz, gerçek pencereye dokunmaz.
 
 Sahte panel gerçek panelle aynı imza kuralını uygular, kapı ağsız bir taklittir, model bir senaryodur. Hiçbir test
 gerçek bir sisteme bağlanmaz; telefon numaraları ve firmalar örnektir.

@@ -7,6 +7,7 @@
 // - Mesaj ve komut yalnız ofis "aldım" diyene kadar DO'nun kendi deposunda durur. Yoklama yok.
 // - Boştaki bağlantılar hibernation'da bekler (süre ücreti işlemez); "ping" metnine DO uyanmadan "pong" döner.
 // - Komut (durdur, devam, iptal) mesaj kuyruğunun arkasında beklemez: ofis onu okuyucu iş parçacığında alır.
+// - Ekran izleme: sekme "ekran" ister, ofis "kare" yollar; kare hiçbir yerde saklanmaz, yalnız o an açık sekmelere gider.
 
 export interface Env {
   OFFICE_GATE: DurableObjectNamespace;
@@ -23,6 +24,14 @@ const MAX_FRAME = 64 * 1024;
 const MAX_TEXT = 12_000;
 const MAX_REPLY = 32_000;
 const MAX_EVT = 8 * 1024;
+const MAX_KARE = 420_000; // ekran karesi (yalnız ofisten; saklanmaz, açık sekmelere aktarılır)
+const EKRAN_PER_MIN = 30;
+// Ofisten gelen kare: ortalama saniyede 1, küçük patlama payıyla (KARE_PATLAMA kare / KARE_PATLAMA sn). Fazlası sessizce düşer.
+const KARE_PATLAMA = 3;
+// Sahip bağlantısı yalnız bağlanırken biletle doğrulanır. Bilet süresi geçmiş bir sekme ekran isteyemez (bağlantı kapanır,
+// panel istemcisi yeniden bağlanırken oturumla yeni bilet alır) ve bu paydan sonra kare almaz. Pay, panelin 10 sn'lik
+// yenileme aralığından büyüktür: izleyen sekme kare kesilmeden önce kendi isteğiyle yenilenir.
+const KARE_BILET_PAYI_MS = 15_000;
 const MAX_ADMIN_BODY = 2048;
 const SEND_PER_MIN = 30;
 const CMD_PER_MIN = 20; // komutun kendi kotası var: yoğun sohbet acil durdurmayı engelleyemez
@@ -88,7 +97,7 @@ async function authOffice(url: URL, env: Env): Promise<{id: string; gen: number}
   return sameHex(sig, expected) ? {id, gen} : null;
 }
 
-async function authOwner(url: URL, env: Env): Promise<string | null> {
+async function authOwner(url: URL, env: Env): Promise<{id: string; exp: number} | null> {
   const parts = (url.searchParams.get('t') ?? '').split('.');
   if (parts.length !== 3) return null;
   const [id, expRaw, sig] = parts;
@@ -96,7 +105,7 @@ async function authOwner(url: URL, env: Env): Promise<string | null> {
   if (!ID_RE.test(id) || !Number.isSafeInteger(exp) || !/^[a-f0-9]{64}$/.test(sig)) return null;
   if (exp < Date.now() / 1000) return null;
   const expected = await hmacHex(env.GATE_SECRET, `owner:${id}.${exp}`);
-  return sameHex(sig.toLowerCase(), expected) ? id : null;
+  return sameHex(sig.toLowerCase(), expected) ? {id, exp} : null;
 }
 
 async function authAdmin(request: Request, body: string, env: Env): Promise<boolean> {
@@ -127,18 +136,22 @@ export default {
     if (!role || request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return notFound();
     let officeId: string | null;
     let gen = 0;
+    let exp = 0;
     if (role === 'office') {
       const a = await authOffice(url, env);
       officeId = a?.id ?? null;
       gen = a?.gen ?? 0;
     } else {
-      officeId = await authOwner(url, env);
+      const a = await authOwner(url, env);
+      officeId = a?.id ?? null;
+      exp = a?.exp ?? 0;
     }
     if (!officeId) return notFound();
     const stub = env.OFFICE_GATE.get(env.OFFICE_GATE.idFromName(officeId));
     const headers = new Headers(request.headers);
     headers.set('X-Gate-Role', role);
     headers.set('X-Gate-Gen', String(gen));
+    headers.set('X-Gate-Exp', String(exp));
     return stub.fetch(new Request(request.url, {method: 'GET', headers}));
   },
 };
@@ -151,6 +164,8 @@ type Event = {t: string; id?: string; [k: string]: unknown};
 export class OfficeGate implements DurableObject {
   private sendLog: number[] = [];
   private cmdLog: number[] = [];
+  private ekranLog: number[] = [];
+  private kareLog: number[] = [];
   private recent: Event[] | undefined;
   private events: Event[] | undefined;
 
@@ -170,7 +185,9 @@ export class OfficeGate implements DurableObject {
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-    this.ctx.acceptWebSocket(server, role === 'office' ? ['office', `g${gen}`] : ['owner']);
+    const exp = Number(request.headers.get('X-Gate-Exp') ?? '0');
+    // Sahip etiketi biletin bitişini taşır (hibernation'da da kalır): ekran isteği ve kare aktarımı buna bakar.
+    this.ctx.acceptWebSocket(server, role === 'office' ? ['office', `g${gen}`] : ['owner', `e${Number.isSafeInteger(exp) ? exp : 0}`]);
     if (role === 'office') {
       // Aynı ofisten eski bağlantı kaldıysa kapat: tek yürütücü.
       for (const ws of this.ctx.getWebSockets('office')) if (ws !== server) this.close(ws, 4000, 'replaced');
@@ -226,13 +243,18 @@ export class OfficeGate implements DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
-    if (typeof raw !== 'string' || raw.length > MAX_FRAME) return this.close(ws, 1009, 'too-big');
+    const role = this.ctx.getTags(ws)[0];
+    // Ofisten gelen ekran karesi büyük olabilir; başka her çerçeve MAX_FRAME ile sınırlı (aşağıda yeniden denetlenir).
+    if (typeof raw !== 'string' || raw.length > (role === 'office' ? MAX_KARE : MAX_FRAME)) return this.close(ws, 1009, 'too-big');
     let m: Event;
     try { m = JSON.parse(raw); } catch { return this.sendTo(ws, {t: 'error', code: 'bad-json'}); }
     if (!m || typeof m !== 'object') return this.sendTo(ws, {t: 'error', code: 'bad-json'});
-    const role = this.ctx.getTags(ws)[0];
     if (role === 'owner') return this.fromOwner(ws, m);
-    if (role === 'office') return this.fromOffice(m, raw.length);
+    if (role === 'office') {
+      if (m.t === 'kare') return this.kare(m);
+      if (raw.length > MAX_FRAME) return this.close(ws, 1009, 'too-big');
+      return this.fromOffice(m, raw.length);
+    }
   }
 
   async webSocketClose(ws: WebSocket) {
@@ -241,6 +263,40 @@ export class OfficeGate implements DurableObject {
 
   async webSocketError(ws: WebSocket) {
     await this.webSocketClose(ws);
+  }
+
+  /** Ofisin yolladığı ekran karesi ya da "izin kapalı / masaüstü yok" bildirimi. Saklanmaz. */
+  private kare(m: Event) {
+    if (this.kareLimited()) return; // hız sınırı: fazlası sessizce düşer
+    if (typeof m.hata === 'string' && KIND_RE.test(m.hata)) return this.broadcast('owner', {t: 'kare', hata: m.hata, at: Date.now()});
+    if (typeof m.b64 !== 'string' || m.b64.length < 100 || !/^[A-Za-z0-9+/]+={0,2}$/.test(m.b64)) return;
+    const boyut = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= 16384 ? v : 0);
+    const e: Event = {t: 'kare', b64: m.b64, w: boyut(m.w), h: boyut(m.h), n: boyut(m.n), at: Date.now()};
+    // Görüntü yalnız bileti taze (ya da en çok KARE_BILET_PAYI_MS önce bitmiş) sekmelere gider.
+    for (const ws of this.ctx.getWebSockets('owner')) if (this.ownerFresh(ws, KARE_BILET_PAYI_MS)) this.sendTo(ws, e);
+  }
+
+  private kareLimited(): boolean {
+    const now = Date.now();
+    this.kareLog = this.kareLog.filter(t => now - t < KARE_PATLAMA * 1000);
+    if (this.kareLog.length >= KARE_PATLAMA) return true;
+    this.kareLog.push(now);
+    return false;
+  }
+
+  /** Sahip bağlantısının bileti `pay` ms öncesinden daha yakın zamanda mı bitiyor/bitti (yani hâlâ taze mi)? */
+  private ownerFresh(ws: WebSocket, pay = 0): boolean {
+    const tag = this.ctx.getTags(ws).find(t => t.startsWith('e')) ?? 'e0';
+    const exp = Number(tag.slice(1));
+    return Number.isSafeInteger(exp) && exp * 1000 + pay > Date.now();
+  }
+
+  private ekranLimited(): boolean {
+    const now = Date.now();
+    this.ekranLog = this.ekranLog.filter(t => now - t < 60_000);
+    if (this.ekranLog.length >= EKRAN_PER_MIN) return true;
+    this.ekranLog.push(now);
+    return false;
   }
 
   private rateLimited(kind: 'send' | 'cmd'): boolean {
@@ -269,6 +325,19 @@ export class OfficeGate implements DurableObject {
       this.kv.put(`c:${id}`, {id, ad, gorev, at: now} satisfies PendingCmd);
       this.kv.put(`s:${id}`, now);
       return this.record({t: 'cmd-status', id, ad, gorev, state: office.length ? 'sent' : 'queued', at: now});
+    }
+
+    if (m.t === 'ekran') {
+      // Ekran izleme isteği: durumsuz aktarılır. Ofis son "ac"tan 30 sn sonra kendiliğinden durur; sekme yeniler.
+      if (typeof m.ac !== 'boolean') return this.sendTo(ws, {t: 'error', code: 'bad-message'});
+      // Bileti bitmiş sekme izleme başlatamaz/yenileyemez: bağlantı kapanır, istemci oturumla yeni bilet alıp yeniden
+      // bağlanır (çıkış yapılmışsa bilet alamaz). Durdurma ("ac:false") her zaman geçer.
+      if (m.ac && !this.ownerFresh(ws)) return this.close(ws, 4401, 'ticket-expired');
+      if (this.ekranLimited()) return this.sendTo(ws, {t: 'error', code: 'rate-limited'});
+      const office = this.ctx.getWebSockets('office');
+      if (!office.length) return this.sendTo(ws, {t: 'kare', hata: 'cevrimdisi', at: now});
+      for (const o of office) this.sendTo(o, {t: 'ekran', ac: m.ac});
+      return;
     }
 
     if (m.t !== 'send') return this.sendTo(ws, {t: 'error', code: 'unknown-type'});

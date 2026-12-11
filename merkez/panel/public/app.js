@@ -55,7 +55,7 @@ function yonlendir() {
   if (!ben) return;
   ustCiz();
   if (!ben.giris) return girisEkrani();
-  const m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(denetim|kullanim|cihaz))?$/.exec(location.hash);
+  const m = /^#\/ofis\/([0-9a-f-]{36})(?:\/(denetim|kullanim|ekran|cihaz))?$/.exec(location.hash);
   if (m) {
     if (ekran?.ofisId === m[1]) {
       ekran.bolum(m[2] ?? 'calisma');

@@ -9,7 +9,10 @@
   "vars": {
     "SAHTE_SAGLAYICI": "1",
     "PROFILLER": "{\"kaos-muhakeme\":{\"saglayici\":\"sahte\",\"model\":\"yanki\"},\"kaos-siniflandirma\":{\"saglayici\":\"sahte\",\"model\":\"yanki\"},\"kaos-ai\":{\"saglayici\":\"workers-ai\",\"model\":\"@cf/yok\"}}",
-    "SAGLAYICILAR": "{}"
+    // Sahte Anthropic ucu: test/e2e.mjs kendisi 127.0.0.1:8799'da açar. Anahtar gerçek değildir (yalnız yerel deneme).
+    // "anthropic-anahtarsiz" bilerek tanımsız bir sırrı gösterir: anahtar yok hatası denetimi.
+    "SAGLAYICILAR": "{\"anthropic\":{\"tur\":\"anthropic\",\"taban\":\"http://127.0.0.1:8799/v1\",\"anahtar\":\"SAHTE_ANTHROPIC_ANAHTARI\"},\"anthropic-anahtarsiz\":{\"tur\":\"anthropic\",\"taban\":\"http://127.0.0.1:8799/v1\",\"anahtar\":\"ANTHROPIC_YOK\"}}",
+    "SAHTE_ANTHROPIC_ANAHTARI": "yerel-deneme-anahtari"
   },
   "observability": { "enabled": false }
 }

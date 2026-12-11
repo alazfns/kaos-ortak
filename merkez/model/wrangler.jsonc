@@ -10,7 +10,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OfisModel"] }],
   "vars": {
     "PROFILLER": "{\"kaos-muhakeme\":{\"saglayici\":\"gemini\",\"model\":\"gemini-3.5-flash\",\"arac_bicimi\":\"openai\"},\"kaos-siniflandirma\":{\"saglayici\":\"gemini\",\"model\":\"gemini-3.5-flash-lite\",\"arac_bicimi\":\"openai\"}}",
-    "SAGLAYICILAR": "{\"gemini\":{\"taban\":\"https://generativelanguage.googleapis.com/v1beta/openai\",\"anahtar\":\"GEMINI_API_KEY\"}}"
+    // anthropic: yerel Messages API (tur "anthropic"); sır ANTHROPIC_API_KEY. Yalnız ofis profiliyle seçilir (README "Ofisi Opus'a almak").
+    "SAGLAYICILAR": "{\"gemini\":{\"taban\":\"https://generativelanguage.googleapis.com/v1beta/openai\",\"anahtar\":\"GEMINI_API_KEY\"},\"anthropic\":{\"tur\":\"anthropic\",\"taban\":\"https://api.anthropic.com/v1\",\"anahtar\":\"ANTHROPIC_API_KEY\"}}"
   },
   "observability": { "enabled": false }
 }

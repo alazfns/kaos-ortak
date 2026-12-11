@@ -88,6 +88,7 @@ const ETKIN = GOREV_DURUMLARI.filter(d => !BITMIS.includes(d));
 
 export const KOMUTLAR = [
   'ofis_durdur', 'ofis_devam', 'gorev_duraklat', 'gorev_devam', 'gorev_iptal', 'tani', 'tetikci_ac', 'tetikci_kapat', 'gorev_tetikle',
+  'ekran_izin_ac', 'ekran_izin_kapat',
 ] as const;
 const KOMUT_OMRU_SN = 24 * 3600;
 const IMZA_PENCERE_SN = 300;
@@ -117,6 +118,8 @@ export type EsleCevabi = {
   gate: {url: string | null; anahtar: string | null};
   model: {url: string | null; belirtec: string | null};
   panel: {url: string; anahtar: string};
+  /** Yönetici bu ofisi deneme ofisi diye işaretlediyse true: ofis yalnız sabit deneme aracını ve ortak kuralları açar. */
+  deneme: boolean;
 };
 export type CihazCevabi = {durum: number; govde: JsonNesne | null; basliklar?: Record<string, string>};
 
@@ -257,7 +260,20 @@ export class OfisKayit extends DurableObject<Env> {
         belirtec: e.MODEL_SECRET ? `${ofis}.${nesil}.${await hmacHex(e.MODEL_SECRET, `model:${ofis}:${nesil}`)}` : null,
       },
       panel: {url: panelUrl, anahtar: await hmacHex(e.PANEL_SECRET!, `cihaz:${ofis}:${nesil}`)},
+      deneme: this.al<boolean>('deneme', false) === true,
     };
+  }
+
+  /** Deneme ofisi işareti (varsayılan kapalı). Ofise eşleşme cevabıyla iner (olağan ve aktivasyon kodlu eşleşmede aynı
+   *  cevap); değişiklik bir sonraki eşleşmede geçerli olur. Her değişiklik zamanıyla saklanır (son 20). */
+  async denemeAyarla(acik: boolean): Promise<JsonNesne | null> {
+    if (!this.hazir() || !this.id) return null;
+    if (this.al('deneme', false) !== acik) {
+      this.koy('deneme', acik);
+      const gecmis = this.al<Json[]>('deneme_gecmis', []);
+      this.koy('deneme_gecmis', [{acik, zaman: simdi()}, ...gecmis].slice(0, 20));
+    }
+    return {deneme: acik, deneme_gecmis: this.al<Json[]>('deneme_gecmis', [])};
   }
 
   /** İmzalı cihaz isteği: zaman, imza, nesil denetimi; sonra uca göre işleme. */
@@ -322,6 +338,7 @@ export class OfisKayit extends DurableObject<Env> {
     }
     const sh = unixSn(d.son_hareket);
     if (sh) durum.son_hareket = sh;
+    if (typeof d.ekran_izni === 'boolean') durum.ekran_izni = d.ekran_izni;
     const sayilar: JsonNesne = {};
     if (b.sayilar && typeof b.sayilar === 'object') {
       for (const [k, v] of Object.entries(b.sayilar).slice(0, 40)) {
@@ -641,6 +658,8 @@ export class OfisKayit extends DurableObject<Env> {
         .toArray()
         .map(k => this.komutJson(k)),
       islemler: this.islemListesi(),
+      deneme: this.al('deneme', false),
+      deneme_gecmis: this.al<Json[]>('deneme_gecmis', []),
       yonetim: {kapi: yonetimYapilandirildi(this.env, 'kapi'), model: yonetimYapilandirildi(this.env, 'model')},
     };
   }

@@ -172,6 +172,16 @@ class GorevKomutlari(unittest.TestCase):
         self.assertNotIn("gizli", sonuc, "hata ayrıntısı merkeze giden sonuca sızmaz")
 
 
+class Siniflandirma(unittest.TestCase):
+    def test_siniflandirma_cagrisi_konuskan_modele_yer_birakir(self):
+        c, _ = kur(SahteModel([]))
+        sinif = c.model.profiller["siniflandirma"][0]
+        is_ver(c)
+        istek = sinif.istekler[-1]
+        self.assertGreaterEqual(istek.en_fazla_cikti, 200, "araç çağrısı kısa çıktı sınırında kesilmesin")
+        self.assertGreaterEqual(istek.zaman_asimi, 60)
+
+
 class SemaGecisi(unittest.TestCase):
     def test_surum_2_veritabani_yedeklenip_guncel_surume_yukselir(self):
         yol = os.path.join(tempfile.mkdtemp(prefix="kaos-test-"), "eski.db")

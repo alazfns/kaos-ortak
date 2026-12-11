@@ -9,18 +9,23 @@ export interface Env {
   MODEL_SECRET: string;
   AI?: {run(model: string, input: unknown): Promise<unknown>};
   PROFILLER?: string;      // JSON: {"kaos-muhakeme": {"saglayici": "workers-ai", "model": "@cf/..."}}
-  SAGLAYICILAR?: string;   // JSON: {"ad": {"taban": "https://.../v1", "anahtar": "SIR_ADI"}}
+  SAGLAYICILAR?: string;   // JSON: {"ad": {"taban": "https://.../v1", "anahtar": "SIR_ADI", "tur"?: "openai"|"anthropic"}}
   AYLIK_TAVAN?: string;    // varsayılan aylık belirteç tavanı: tek sayı ("2000000") ya da {"ofis_id": n, "*": n}; yok = tavan yok
   KAPALI?: string;         // "1": bütün çağrılar 503
   SAHTE_SAGLAYICI?: string; // "1": yalnız yerel testte, modelsiz deneme sağlayıcısı
   [k: string]: unknown;
 }
 
-type Profil = {saglayici: string; model: string; arac_bicimi?: 'openai' | 'duz'; en_fazla_cikti?: number};
-type Saglayici = {taban: string; anahtar: string};
-type Mesaj = {role: string; content: unknown};
+// caba: yalnız anthropic türü, `output_config.effort` (low|medium|high|xhigh|max); yoksa modelin varsayılanı.
+// en_az_cikti: max_tokens tabanı. Düşünmesi kapatılamayan modelde (Opus 5.5) düşünme de max_tokens'tan yer.
+type Profil = {saglayici: string; model: string; arac_bicimi?: 'openai' | 'duz'; en_fazla_cikti?: number; en_az_cikti?: number; caba?: string};
+// tur: "openai" (varsayılan, /chat/completions) ya da "anthropic" (yerel Messages API, /messages). surum: anthropic-version.
+type Saglayici = {taban: string; anahtar: string; tur?: 'openai' | 'anthropic'; surum?: string};
+type Mesaj = {role: string; content: unknown; tool_calls?: unknown; tool_call_id?: unknown};
 type Arac = {type?: string; function?: {name: string; description?: string; parameters?: unknown}};
-type Sonuc = {metin: string; cagrilar: {ad: string; girdi: string}[]; giris: number | null; cikis: number | null; bitis: string};
+type Cagri = {ad: string; girdi: string; id?: string};
+// giris = toplam girdi (önbellekten okunan ve önbelleğe yazılan dahil, OpenAI prompt_tokens anlamı).
+type Sonuc = {metin: string; cagrilar: Cagri[]; giris: number | null; cikis: number | null; bitis: string; okunan?: number; yazilan?: number};
 
 const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 const TAKMA_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
@@ -71,7 +76,8 @@ const hata = (status: number, code: string, message: string, ek: Record<string, 
 const yok = () => new Response(null, {status: 404});
 
 class SaglayiciHatasi extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
+  // giris/cikis: sağlayıcı cevap verdi ama kullanılamaz (ör. ret) ve belirteç faturalandıysa; sayaca ve tavana yazılır.
+  constructor(public status: number, public code: string, message: string, public giris: number | null = null, public cikis: number | null = null) { super(message); }
 }
 
 function ayristir<T>(metin: string | undefined, varsayilan: T): T {
@@ -194,6 +200,129 @@ async function openaiUyumlu(env: Env, s: Saglayici, p: Profil, govde: Record<str
   }
 }
 
+// --- Anthropic (Claude) yerel Messages API.
+// OpenAI uyumlu ucu kullanılmaz: belge "test ve karşılaştırma içindir, üretim için değil" diyor ve `strict`'i yok sayıyor.
+// Belge: https://platform.claude.com/docs/en/api/openai-sdk , https://platform.claude.com/docs/en/build-with-claude/thinking
+// Opus 5.5'te düşünme hep açık: `thinking` gönderilmez, `temperature` 400 verir (gönderilmez), zorunlu `tool_choice` 400 verir
+// (gönderilmez, varsayılan auto). Cevaptaki thinking blokları ofise taşınmaz: çekirdek tek atımlıktır (araç sonucu mesajı yok).
+
+const ANTHROPIC_SURUM = '2026-10-21';
+const TOOL_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+function parcaMetni(v: unknown): string {
+  if (Array.isArray(v)) return v.map(p => (typeof p === 'string' ? p : typeof p?.text === 'string' ? p.text : '')).join('');
+  return metinOl(v);
+}
+
+function kullaniciIcerigi(v: unknown): unknown[] {
+  if (!Array.isArray(v)) return [{type: 'text', text: metinOl(v)}];
+  const bloklar: unknown[] = [];
+  for (const p of v as any[]) {
+    if (typeof p === 'string') bloklar.push({type: 'text', text: p});
+    else if (p?.type === 'text' && typeof p.text === 'string') bloklar.push({type: 'text', text: p.text});
+    else if (p?.type === 'image_url' && typeof p.image_url?.url === 'string') {
+      const m = /^data:(image\/[a-z+.-]+);base64,(.+)$/i.exec(p.image_url.url);
+      bloklar.push(m ? {type: 'image', source: {type: 'base64', media_type: m[1], data: m[2]}}
+                     : {type: 'image', source: {type: 'url', url: p.image_url.url}});
+    }
+  }
+  return bloklar;
+}
+
+/** OpenAI sohbet mesajlarını Messages API biçimine çevirir: system yukarı alınır, tool_calls → tool_use, tool → tool_result. */
+export function anthropicMesajlari(mesajlar: Mesaj[]): {system: string; messages: {role: string; content: unknown[]}[]} {
+  const sistem: string[] = [];
+  const cikti: {role: string; content: unknown[]}[] = [];
+  const ekle = (role: string, bloklar: unknown[]) => {
+    if (!bloklar.length) return;
+    const son = cikti.at(-1);
+    if (son && son.role === role) son.content.push(...bloklar); // ardışık aynı rol tek mesaj olur (paralel araç sonuçları dahil)
+    else cikti.push({role, content: [...bloklar]});
+  };
+  for (const m of mesajlar) {
+    if (m.role === 'system' || m.role === 'developer') { const t = parcaMetni(m.content); if (t) sistem.push(t); continue; }
+    if (m.role === 'user') { ekle('user', kullaniciIcerigi(m.content)); continue; }
+    if (m.role === 'tool') {
+      const id = typeof m.tool_call_id === 'string' ? m.tool_call_id : '';
+      if (!TOOL_ID_RE.test(id)) throw new SaglayiciHatasi(400, 'istek', 'araç sonucu geçersiz tool_call_id taşıyor');
+      ekle('user', [{type: 'tool_result', tool_use_id: id, content: parcaMetni(m.content)}]);
+      continue;
+    }
+    if (m.role === 'assistant') {
+      const bloklar: unknown[] = [];
+      const t = parcaMetni(m.content);
+      if (t) bloklar.push({type: 'text', text: t});
+      for (const c of (Array.isArray(m.tool_calls) ? m.tool_calls : []) as any[]) {
+        const f = c?.function;
+        if (typeof f?.name !== 'string' || !TOOL_ID_RE.test(String(c?.id ?? ''))) throw new SaglayiciHatasi(400, 'istek', 'asistan araç çağrısı eksik (id/name)');
+        let girdi: unknown = {};
+        try { girdi = typeof f.arguments === 'string' ? JSON.parse(f.arguments || '{}') : (f.arguments ?? {}); } catch { girdi = {}; }
+        bloklar.push({type: 'tool_use', id: c.id, name: f.name, input: girdi && typeof girdi === 'object' && !Array.isArray(girdi) ? girdi : {}});
+      }
+      ekle('assistant', bloklar);
+      continue;
+    }
+    throw new SaglayiciHatasi(400, 'istek', `desteklenmeyen mesaj rolü: ${String(m.role).slice(0, 20)}`);
+  }
+  return {system: sistem.join('\n'), messages: cikti};
+}
+
+const sayi = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+
+async function anthropic(env: Env, s: Saglayici, p: Profil, mesajlar: Mesaj[], araclar: Arac[], enFazla: number): Promise<Sonuc> {
+  const anahtar = env[s.anahtar];
+  // Anahtarsız geçit çökmez: ofis 503 `yapilandirma` görür (çekirdekte geçici: anahtar konunca kendiliğinden yürür).
+  if (typeof anahtar !== 'string' || !anahtar) throw new SaglayiciHatasi(503, 'yapilandirma', 'model yapılandırılmamış: sağlayıcı anahtarı merkezde tanımlı değil');
+  const {system, messages} = anthropicMesajlari(mesajlar);
+  if (!messages.length) throw new SaglayiciHatasi(400, 'istek', 'sistem dışında mesaj yok');
+  const govde: Record<string, unknown> = {model: p.model, max_tokens: enFazla, messages};
+  if (system) govde.system = system;
+  if (araclar.length) {
+    govde.tools = araclar.filter(a => a.function?.name).map(a => ({
+      name: a.function!.name, description: a.function!.description ?? '',
+      input_schema: a.function!.parameters ?? {type: 'object', properties: {}},
+    }));
+  }
+  if (p.caba) govde.output_config = {effort: p.caba};
+  let r: Response;
+  try {
+    r = await fetch(s.taban.replace(/\/+$/, '') + '/messages', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'x-api-key': anahtar, 'anthropic-version': s.surum ?? ANTHROPIC_SURUM},
+      body: JSON.stringify(govde),
+      signal: AbortSignal.timeout(SAGLAYICI_SURE_MS),
+    });
+  } catch (h) {
+    throw new SaglayiciHatasi(503, 'saglayici', `sağlayıcıya ulaşılamadı: ${String((h as Error)?.message ?? h).slice(0, 200)}`);
+  }
+  if (!r.ok) {
+    // Hata gövdesi ofise aktarılmaz (hesap ayrıntısı sızmasın); yalnız durum kodu.
+    if (r.status === 429) throw new SaglayiciHatasi(429, 'saglayici_kota', 'sağlayıcı kota/hız sınırı');
+    if (r.status === 401 || r.status === 403 || r.status === 404) throw new SaglayiciHatasi(503, 'yapilandirma', `model yapılandırması geçersiz (HTTP ${r.status}: anahtar ya da model adı)`);
+    if (r.status === 400 || r.status === 413 || r.status === 422) throw new SaglayiciHatasi(400, 'istek', `sağlayıcı isteği reddetti (HTTP ${r.status})`);
+    throw new SaglayiciHatasi(503, 'saglayici', `sağlayıcı hatası (HTTP ${r.status})`); // 500, 529 (aşırı yük) vb.
+  }
+  let j: any;
+  try { j = await r.json(); } catch { throw new SaglayiciHatasi(503, 'saglayici', 'sağlayıcı cevabı okunamadı'); }
+  if (!Array.isArray(j?.content)) throw new SaglayiciHatasi(503, 'saglayici', 'sağlayıcıdan tanınmayan biçimde cevap geldi');
+  const u = j.usage ?? {};
+  const okunan = sayi(u.cache_read_input_tokens) ?? 0, yazilan = sayi(u.cache_creation_input_tokens) ?? 0;
+  const girisHam = sayi(u.input_tokens), cikis = sayi(u.output_tokens); // çıkış düşünme belirteçlerini de içerir (faturalanan)
+  const giris = girisHam === null ? null : girisHam + okunan + yazilan;
+  if (j.stop_reason === 'refusal') {
+    throw new SaglayiciHatasi(400, 'icerik', `model isteği güvenlik gerekçesiyle reddetti (${String(j.stop_details?.category ?? 'kategori yok').slice(0, 40)})`, giris, cikis);
+  }
+  let metin = '';
+  const cagrilar: Cagri[] = [];
+  for (const b of j.content) {
+    if (b?.type === 'text' && typeof b.text === 'string') metin += b.text;
+    else if (b?.type === 'tool_use' && typeof b.name === 'string') cagrilar.push({ad: b.name, girdi: JSON.stringify(b.input ?? {}), id: typeof b.id === 'string' ? b.id : undefined});
+    // thinking / redacted_thinking: ofise gitmez (çıkış belirteci olarak sayılır).
+  }
+  const bitis = j.stop_reason === 'max_tokens' ? 'length' : j.stop_reason === 'tool_use' ? 'tool_calls' : 'stop';
+  return {metin, cagrilar, giris, cikis, bitis, okunan, yazilan};
+}
+
 /** Yalnız yerel test: ilk aracı çağırır ya da kullanıcı mesajını yankılar. */
 function sahte(mesajlar: Mesaj[], araclar: Arac[]): Sonuc {
   const son = metinOl(mesajlar.at(-1)?.content);
@@ -209,7 +338,8 @@ function sahte(mesajlar: Mesaj[], araclar: Arac[]): Sonuc {
 async function cagir(env: Env, p: Profil, govde: Record<string, unknown>): Promise<Sonuc> {
   const mesajlar = govde.messages as Mesaj[];
   const araclar = (Array.isArray(govde.tools) ? govde.tools : []) as Arac[];
-  const enFazla = Math.min(Number(govde.max_tokens) || 2048, p.en_fazla_cikti ?? 8192);
+  const tavan = p.en_fazla_cikti ?? 8192;
+  const enFazla = Math.min(Math.max(Number(govde.max_tokens) || 2048, p.en_az_cikti ?? 0), tavan);
   const sicaklik = typeof govde.temperature === 'number' ? govde.temperature : undefined;
   if (p.saglayici === 'workers-ai') return workersAi(env, p, mesajlar, araclar, enFazla, sicaklik);
   if (p.saglayici === 'sahte') {
@@ -217,14 +347,17 @@ async function cagir(env: Env, p: Profil, govde: Record<string, unknown>): Promi
     return sahte(mesajlar, araclar);
   }
   const s = ayristir<Record<string, Saglayici>>(env.SAGLAYICILAR, {})[p.saglayici];
-  if (!s?.taban || !s?.anahtar) throw new SaglayiciHatasi(503, 'saglayici', `sağlayıcı tanımsız: ${p.saglayici}`);
+  if (!s?.taban || !s?.anahtar) throw new SaglayiciHatasi(503, 'yapilandirma', `model yapılandırılmamış: sağlayıcı tanımsız: ${p.saglayici}`);
+  if (s.tur === 'anthropic') return anthropic(env, s, p, mesajlar, araclar, enFazla);
   return openaiUyumlu(env, s, p, {messages: mesajlar, tools: araclar.length ? araclar : undefined, max_tokens: enFazla, temperature: sicaklik});
 }
 
 function openaiCevabi(s: Sonuc, model: string) {
-  const tool_calls = s.cagrilar.map((c, i) => ({id: `call_${i}_${crypto.randomUUID().slice(0, 8)}`, type: 'function', function: {name: c.ad, arguments: c.girdi}}));
+  // Sağlayıcının çağrı kimliği varsa korunur (araç sonucu aynı kimlikle geri gelebilsin).
+  const tool_calls = s.cagrilar.map((c, i) => ({id: c.id ?? `call_${i}_${crypto.randomUUID().slice(0, 8)}`, type: 'function', function: {name: c.ad, arguments: c.girdi}}));
   const usage = s.giris === null && s.cikis === null ? undefined
-    : {prompt_tokens: s.giris ?? 0, completion_tokens: s.cikis ?? 0, total_tokens: (s.giris ?? 0) + (s.cikis ?? 0)};
+    : {prompt_tokens: s.giris ?? 0, completion_tokens: s.cikis ?? 0, total_tokens: (s.giris ?? 0) + (s.cikis ?? 0),
+       ...(s.okunan || s.yazilan ? {prompt_tokens_details: {cached_tokens: s.okunan ?? 0, cache_creation_input_tokens: s.yazilan ?? 0}} : {})};
   return {
     id: `kaos-${crypto.randomUUID()}`, object: 'chat.completion', created: Math.floor(Date.now() / 1000), model,
     choices: [{index: 0, message: {role: 'assistant', content: s.metin || null, ...(tool_calls.length ? {tool_calls} : {})},
@@ -277,7 +410,7 @@ async function sohbet(request: Request, env: Env): Promise<Response> {
     s = await cagir(env, p, govde);
   } catch (h) {
     const sh = h instanceof SaglayiciHatasi ? h : new SaglayiciHatasi(503, 'saglayici', 'beklenmeyen hata');
-    await kaydet({giris: null, cikis: null, durum: `hata:${sh.code}`});
+    await kaydet({giris: sh.giris, cikis: sh.cikis, durum: `hata:${sh.code}`}); // faturalanmış ret de tavana sayılır
     return hata(sh.status, sh.code, sh.message, sh.status === 429 ? {'Retry-After': '900'} : sh.status === 503 ? {'Retry-After': '60'} : {});
   }
   const yazildi = await kaydet({giris: s.giris, cikis: s.cikis, durum: 'tamam'});
@@ -323,8 +456,11 @@ export default {
     if (yol === '/v1/yonetim/dene' && request.method === 'POST') {
       const ham = await request.text();
       if (ham.length > MAX_YONETIM || !(await yonetim(request, ham, env))) return yok();
-      const m = ayristir<{takma?: string; profil?: Profil}>(ham, {});
-      const p = m.profil ?? ayristir<Record<string, Profil>>(env.PROFILLER, {})[m.takma ?? ''];
+      const m = ayristir<{takma?: string; profil?: Profil; ofis?: string}>(ham, {});
+      // "ofis" verilirse o ofisin eşlemesi denenir (ofis profili, yoksa PROFILLER): ofisi Opus'a aldıktan sonra yoklama.
+      const ofisProfil = typeof m.ofis === 'string' && ID_RE.test(m.ofis)
+        ? (await nesneCagir<{profiller: Record<string, Profil>}>(env, m.ofis, '/profiller')).profiller?.[m.takma ?? ''] : undefined;
+      const p = m.profil ?? ofisProfil ?? ayristir<Record<string, Profil>>(env.PROFILLER, {})[m.takma ?? ''];
       if (!p?.saglayici || !p?.model) return hata(400, 'istek', 'takma ya da profil gerekli');
       const t0 = Date.now();
       try {
@@ -471,6 +607,8 @@ export class OfisModel implements DurableObject {
       if (m.profiller && typeof m.profiller === 'object') yaz('profiller', m.profiller);
       return json({tamam: true, ...this.ayar()});
     }
+
+    if (url.pathname === '/profiller') return json({profiller: this.ayar().profiller});
 
     if (url.pathname === '/kullanim') {
       const gun = url.searchParams.get('gun') || this.gun();

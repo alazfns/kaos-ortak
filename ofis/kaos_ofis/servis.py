@@ -23,11 +23,13 @@ import weakref
 from kaos_cekirdek import Cekirdek, Kapi, ModelKatmani, OpenAIUyumlu, komut_uygula
 from kaos_cekirdek import denetci, tetikci
 from kaos_cekirdek import depo as D
-from kaos_cekirdek.model import KALICI, ModelHatasi, Surucu
+from kaos_cekirdek.kurallar import sec as kural_sec
+from kaos_cekirdek.model import KALICI, Istek, ModelHatasi, Surucu
 from kaos_cekirdek.standart import standart_araclar
 
 from . import SURUM, eklenti, tani
-from .ayarlar import PANEL_GONDEREN, OfisAyari, guvenli_adres
+from .ayarlar import DENEME_ARACI, PANEL_GONDEREN, OfisAyari, guvenli_adres
+from .ekran import EkranAkisi
 from .kapi_istemci import KapiIstemci
 from .kopru import Kopru
 from .olaylar import OlayUretici
@@ -38,8 +40,17 @@ from .sifre import KimlikHatasi, kimlik_oku, kimlik_yaz
 _AD_ALANI = uuid.UUID("6b1f0c5e-5d0a-4f6e-9b57-4b414f532d31")   # giden kutusu anahtarı → kararlı mesaj kimliği
 KURULUM_DIZINI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 YURUTUCU_DOSYASI = "yurutucu.bin"     # masaüstü yürütücünün bağlanacağı port ve anahtar (sifre.py ile korunur)
+EKRAN_IZNI = "ekran_izni"          # ofis_state anahtarı: "1" = panelden ekran izleme açık (varsayılan kapalı)
 KAPAT_DOSYASI = "servis.kapat"        # bu dosya belirince servis düzgünce kapanır (python -m kaos_ofis kapat)
 SUREN = (D.ACCEPTED, D.RUNNING)
+# Deneme ofisinde panel sohbeti (iş dışı mesaja modelin cevabı). Araç verilmez; tek turdur.
+SOHBET_SISTEMI = ("Sen bir ofisin dijital personelisin; yöneticin seninle panelden yazışıyor. Kısa, sade Türkçe cevap ver "
+                  "(en çok birkaç cümle). Bu sohbette hiçbir araç çalıştıramazsın ve hiçbir işi yapmış gibi anlatma. "
+                  "Yönetici bir iş istiyorsa (ör. Not Defteri'ne yazmak) işi açık bir emir olarak yazmasını söyle; "
+                  "iş olarak gelen emirleri araçlarınla ayrıca yaparsın. Bilmediğini uydurma.")
+SOHBET_EN_FAZLA_CIKTI = 1024
+SOHBET_ZAMAN_ASIMI = 120.0
+SOHBET_EN_COK_KARAKTER = 3000
 GUNLUK_SAKLAMA_GUN = 30
 DENETIM_ARALIGI_SN = 60.0   # denetçi turu: işlerin gerçekten bitip bitmediği bu aralıkla yeniden denetlenir
 
@@ -129,7 +140,7 @@ def eklentileri_yukle(ayar: OfisAyari, c_ayar, log) -> tuple[list, "eklenti.Ekle
     standart = standart_araclar(ayar.calisma)
     ortam = {"ayar": c_ayar, "veri_dizini": ayar.dizin, "calisma_klasoru": ayar.calisma, "log": log}
     dizinler = [os.path.join(ayar.dizin, "eklentiler"), os.path.join(KURULUM_DIZINI, "eklentiler")]
-    return standart, eklenti.yukle(ayar.eklentiler, dizinler, ortam, log, {a.ad for a in standart})
+    return standart, eklenti.yukle(ayar.eklenti_listesi(), dizinler, ortam, log, {a.ad for a in standart})
 
 
 def calisiyor_mu(ayar: OfisAyari) -> bool:
@@ -214,6 +225,8 @@ class Servis:
         self._saglik_zaman = 0.0
         self._saglik_kilidi = threading.Lock()
         self._kapat_dosyasi = os.path.join(self.ayar.dizin, KAPAT_DOSYASI)
+        # Ekran izleme: yalnız görüntü, izin kalıcı işaretle açılır; yakalama kendi iş parçacığında (ekran.py)
+        self.ekran = EkranAkisi(self._kare_gonder, self.ekran_izni, self.log)
 
         # araçlar: her ofiste olan standartlar + eklentiler
         standart, self.eklentiler = eklentileri_yukle(self.ayar, self.c_ayar, self.log)
@@ -244,7 +257,8 @@ class Servis:
             try:
                 self.kapi = kapi_sinifi(kapi_adresi(self.ayar.gate_url), self.ayar.ofis, self.kimlik["gate_anahtar"],
                                         self.ayar.nesil, mesaj_geldi=self._mesaj_geldi, komut_geldi=self._kapidan_komut,
-                                        baglanti_degisti=self._kapi_degisti, log=self.log)
+                                        baglanti_degisti=self._kapi_degisti, log=self.log,
+                                        ekran_geldi=self._ekran_geldi)
             except ValueError as h:
                 raise ServisHatasi(f"kapı adresi kullanılamıyor ({self.ayar.gate_url}): {h}")
         else:
@@ -333,6 +347,7 @@ class Servis:
                 "masaustu": "var" if self.masaustu()[0] else "yok",
                 "personel": "durduruldu" if depo.ofis_durdu() else "calisiyor",
                 "tetikci": "acik" if tetikci.acik_mi(depo, self.c_ayar) else "kapali",
+                "ekran_izni": depo.ofis_durumu(EKRAN_IZNI) == "1",
                 "son_hareket": int(son or 0)}
 
     def sayilar(self) -> dict:
@@ -367,11 +382,36 @@ class Servis:
         if karar == "yetkisiz":
             return self._cevapla(kimlik, "Bu ofiste panelden iş verme yetkisi kapalı.", False)
         if karar == "kapsam_disi":
+            if self.ayar.deneme_ofisi:
+                # Deneme ofisinde yönetici panelden personelle konuşarak onu yönetir: düz soru modelin cevabını alır.
+                return self._sohbet(kimlik, metin)
             # WhatsApp'ta iş dışı mesaja sessiz kalınır; panelde yetkili mesajının akıbetini görmelidir.
             return self._cevapla(kimlik, "Bu mesaj iş olarak değerlendirilmedi; işlem yapılmadı.", True)
         if karar == "komut_yok_sayildi":
             return self._cevapla(kimlik, "Sürdürülecek bekleyen bir iş yok; komut uygulanmadı.", True)
         return {"durum": "running" if karar == "cevap" else "accepted"}
+
+    def _sohbet(self, kimlik: str, metin: str) -> dict:
+        """Deneme ofisinde panelden gelen iş dışı mesaja (soru, durum sorusu) modelin kısa cevabı. Araç verilmez: sohbet
+        hiçbir programa dokunmaz; iş isteniyorsa model bunu iş olarak yeniden yazılmasını önerir. Tek turdur (geçmiş yok).
+        Cevap panel sohbetinde saklanır (yetkilinin kendi sohbeti); merkeze ayrıca içerik gitmez."""
+        depo = self._depo()
+        sayilar = {r["status"]: r["c"] for r in depo.q("SELECT status, COUNT(*) c FROM tasks GROUP BY status")}
+        araclar = sorted(self.cekirdek.araclar.araclar)
+        durum = (f"Personel: {'DURDURULDU' if depo.ofis_durdu() else 'çalışıyor'}. "
+                 f"Kullanılabilir araçlar: {', '.join(araclar) or 'yok'}. "
+                 f"Görevler: {', '.join(f'{k} {v}' for k, v in sorted(sayilar.items())) or 'yok'}.")
+        kural, _, _ = kural_sec(self.c_ayar.kurallar, metin, self.c_ayar.program)
+        istek = Istek(profil="muhakeme", sistem=SOHBET_SISTEMI + "\n\nOfis kuralları:\n" + (kural or "(yok)"),
+                      mesaj=f"Ofisin şu anki durumu: {durum}\n\nYöneticinin mesajı:\n{metin}",
+                      en_fazla_cikti=SOHBET_EN_FAZLA_CIKTI, zaman_asimi=SOHBET_ZAMAN_ASIMI)
+        try:
+            c = self.model.cagir(istek)
+        except ModelHatasi as h:
+            self.log(f"[sohbet] model cevap vermedi: {h.sinif}")
+            return self._cevapla(kimlik, "Şu an cevap veremiyorum: model geçidine ulaşılamadı. Biraz sonra yeniden yazın.", False)
+        cevap = (c.metin or "").strip()[:SOHBET_EN_COK_KARAKTER]
+        return self._cevapla(kimlik, cevap or "Bu mesaja verecek bir cevabım yok; bir iş istiyorsanız işi açıkça yazın.", True)
 
     def _cevapla(self, kimlik: str, metin: str, oldu: bool) -> dict:
         self.sdb.mesaj_ekle("cevap:" + kimlik, "giden", "sonuc" if oldu else "hata", None, metin)
@@ -384,11 +424,39 @@ class Servis:
     def komut(self, kimlik: str, ad: str, gorev: str | None, kaynak: str) -> tuple[bool, str]:
         """Komutu bir kez uygular (kapıdan, kalp atışından ya da yerelden gelsin). Sonucu, ana döngü komut
         kaydından olay olarak üretir; böylece komut satırından verilen komut da panelde görünür."""
-        ok, sonuc = komut_uygula(self._depo(), kimlik, ad, gorev, kaynak, ek={"tani": self._tani_komutu})
+        ek = {"tani": self._tani_komutu, "ekran_izin_ac": lambda _g: self._ekran_izin(True),
+              "ekran_izin_kapat": lambda _g: self._ekran_izin(False)}
+        ok, sonuc = komut_uygula(self._depo(), kimlik, ad, gorev, kaynak, ek=ek)
         self.log(f"[komut] {ad}{' ' + gorev if gorev else ''} ({kaynak}): {'uygulandı' if ok else 'reddedildi'}: {sonuc}")
         self._durum_bak.set()
         self._uyandir()
         return ok, sonuc
+
+    # ------------------------------------------------------------------ ekran izleme
+    def ekran_izni(self) -> bool:
+        return self._depo().ofis_durumu(EKRAN_IZNI) == "1"
+
+    def _ekran_izin(self, acik: bool) -> tuple[bool, str]:
+        """`ekran_izin_ac` / `ekran_izin_kapat`: kalıcı işaret; servis yeniden başlasa da sürer. Kapatma akışı hemen durdurur."""
+        depo = self._depo()
+        onceki = depo.ofis_durumu(EKRAN_IZNI) == "1"
+        depo.ofis_durumu_yaz(EKRAN_IZNI, "1" if acik else "0")
+        if not acik:
+            self.ekran.kapat()
+        self._kalp_iste.set()          # panel yeni izni hemen görsün
+        if acik == onceki:
+            return True, "ekran izleme izni zaten " + ("açık" if acik else "kapalı")
+        return True, "ekran izleme izni açıldı" if acik else "ekran izleme izni kapatıldı"
+
+    def _ekran_geldi(self, ac: bool) -> None:
+        """Kapıdan `{"t":"ekran","ac":bool}` (kapı okuyucu iş parçacığı: bloklamaz)."""
+        if ac:
+            self.ekran.ac()
+        else:
+            self.ekran.kapat()
+
+    def _kare_gonder(self, kare: dict) -> bool:
+        return self.kapi is not None and self.kapi.kare_gonder(kare)
 
     def _tani_komutu(self, _gorev) -> tuple[bool, str]:
         satirlar = self.tani_calistir()
@@ -430,7 +498,9 @@ class Servis:
             self.kapi.olay(olay["tur"], {"id": olay["id"], "zaman": int(olay["zaman"]), "gorev": olay.get("gorev"),
                                          "veri": {**olay["veri"], **(ek or {})}})
 
-    def _kapi_degisti(self, _bagli: bool) -> None:
+    def _kapi_degisti(self, bagli: bool) -> None:
+        if not bagli:
+            self.ekran.kapat()          # kapı kopunca izleme durur
         self._kalp_iste.set()
         self._durum_bak.set()
         self._uyandir()
@@ -488,7 +558,8 @@ class Servis:
 
     def _durum_degisti_mi(self) -> None:
         d = self.durum()
-        imza = (d["kapi"], d["whatsapp"], d["masaustu"], d["personel"], d["model"], d["muhasebe"]["durum"], d["tetikci"])
+        imza = (d["kapi"], d["whatsapp"], d["masaustu"], d["personel"], d["model"], d["muhasebe"]["durum"], d["tetikci"],
+                d["ekran_izni"])
         if imza != self._son_durum_imzasi:
             ilk = self._son_durum_imzasi is None
             self._son_durum_imzasi = imza
@@ -550,6 +621,10 @@ class Servis:
             self.tur()
         except Exception as h:
             self.log(f"[servis] açılış turu tamamlanamadı: {h!r}")
+        if self.ayar.deneme_ofisi:
+            self.log(f"[servis] DENEME OFİSİ (panelden işaretli): deneme aracı '{DENEME_ARACI}' "
+                     f"{'yüklü' if DENEME_ARACI in self.eklentiler.yuklenen else 'YÜKLENEMEDİ'}, kural sürümü "
+                     f"{self.c_ayar.kural_surumu or 'yok'}")
         if self._depo().ofis_durdu():
             self.log("[servis] DİKKAT: ofis durdurulmuş durumda; 'ofis_devam' komutu gelene kadar iş yapılmaz")
         if threading.current_thread() is threading.main_thread():
@@ -590,6 +665,7 @@ class Servis:
         self._dur.set()
         self._uyandir()
         self.log("[servis] kapanıyor: süren araç çağrısının bitmesi bekleniyor")
+        self.ekran.durdur()
         if self.kapi is not None:
             self.kapi.durdur()
         self.cekirdek.durdur()

@@ -17,6 +17,12 @@ from .sifre import KimlikHatasi, kimlik_oku, kimlik_yaz
 
 AYAR_DOSYASI, KIMLIK_DOSYASI = "ofis.json", "kimlik.bin"
 PANEL_GONDEREN = "panel"   # panelden yazan yetkilinin çekirdekteki gönderen kimliği
+KURULUM_KOKU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # ofis/ (kurulumla gelen dosyalar)
+# Deneme ofisi: panelin yöneticisi ofisi "deneme" diye işaretlerse eşleşme cevabı bunu getirir (`deneme_ofisi`).
+# Açtığı şeyler sabittir ve yalnız bunlardır: aşağıdaki tek deneme aracı ve kurulumla gelen ortak kurallar.
+DENEME_ARACI = "not_defteri"
+ORTAK_KURALLAR = os.path.join(KURULUM_KOKU, "kurallar", "ortak.json")
+DENEME_IS_TANIMI = "bu deneme ofisinde Windows Not Defteri'ne metin yazma, okuma ya da kapatma isteği de iştir"
 
 
 def guvenli_adres(url: str) -> bool:
@@ -59,6 +65,9 @@ class OfisAyari:
     kalp_sn: int = 300
     deneme_receteleri: bool = False
     yalniz_izle: bool = False       # ilk hafta: program ve dış mesaj yok, yalnız okuma + "yapardım" raporu (çekirdek Ayar.yalniz_izle)
+    # Panelin eşleşme cevabından gelir (yönetici işaretler); her eşleşmede panelin o anki değeriyle yeniden yazılır.
+    # True: DENEME_ARACI yüklenir, ofise özel kural dosyası yoksa ORTAK_KURALLAR yüklenir. Gerçek ofiste False.
+    deneme_ofisi: bool = False
     # Masaüstü araçları (Luca/ETA) nerede çalışır?
     #   ayni_oturum: servis kullanıcının açık oturumunda çalışıyor, araçlar doğrudan çağrılır (varsayılan).
     #   yurutucu:    servis ayrı oturumda (Windows hizmeti); araçlar kullanıcı oturumundaki yürütücüye gider.
@@ -156,26 +165,41 @@ class OfisAyari:
         return [str(x) for x in (self.whatsapp.get("yetkililer") or [])] if self.whatsapp.get("acik") else []
 
     def kurallar(self) -> tuple[object, str]:
-        """(kural metni ya da bölümleri, sürüm). Dosya yoksa kural yoktur; uydurulmaz."""
-        for ad in ("kurallar.json", "kurallar.md", "kurallar.txt"):
-            yol = os.path.join(self.dizin, ad)
+        """(kural metni ya da bölümleri, sürüm). Önce ofise özel dosya; yoksa ve ofis deneme ofisiyse kurulumla gelen
+        ortak kurallar (sürümü "ortak:" önekiyle adımlara yazılır). İkisi de yoksa kural yoktur; uydurulmaz."""
+        adaylar = [os.path.join(self.dizin, ad) for ad in ("kurallar.json", "kurallar.md", "kurallar.txt")]
+        if self.deneme_ofisi:
+            adaylar.append(ORTAK_KURALLAR)
+        for yol in adaylar:
             if not os.path.exists(yol):
                 continue
             with open(yol, encoding="utf-8") as f:
                 ham = f.read()
-            if ad.endswith(".json"):
+            if yol.endswith(".json"):
                 d = json.loads(ham)
                 surum = str(d.pop("surum", "") or "")
+                if yol == ORTAK_KURALLAR:
+                    d.pop("aciklama", None)
+                    surum = "ortak:" + surum
                 return d, surum
             return ham, ""
         return "", ""
+
+    def eklenti_listesi(self) -> dict:
+        """Yüklenecek eklentiler: ofis.json'daki liste; deneme ofisinde buna yalnız sabit deneme aracı eklenir.
+        ofis.json'da o araç `{"kapali": true}` ise kapalı kalır (yerel karar önceliklidir)."""
+        istenen = dict(self.eklentiler or {})
+        if self.deneme_ofisi:
+            istenen.setdefault(DENEME_ARACI, {})
+        return istenen
 
     def cekirdek_ayari(self) -> Ayar:
         kurallar, surum = self.kurallar()
         yetkililer = {str(x) for x in self.yetkililer} | set(self.whatsapp_yetkilileri())
         alanlar = dict(office_id=self.ofis or "eslesmemis", yetkililer=yetkililer, kurallar=kurallar, program=self.program,
                        calisma_klasoru=self.calisma, kural_surumu=surum, deneme_receteleri=bool(self.deneme_receteleri),
-                       yalniz_izle=bool(self.yalniz_izle))
+                       yalniz_izle=bool(self.yalniz_izle),
+                       ek_is_tanimi=DENEME_IS_TANIMI if self.deneme_ofisi else "")
         ek = {k: v for k, v in (self.cekirdek or {}).items() if k in Ayar.__dataclass_fields__ and k not in alanlar}
         if "dis_bekleme_sn" in ek:
             ek["dis_bekleme_sn"] = tuple(ek["dis_bekleme_sn"])

@@ -152,6 +152,8 @@ export const KOMUT_ADI = {
   tetikci_ac: 'Tetikçiyi aç',
   tetikci_kapat: 'Tetikçiyi kapat',
   gorev_tetikle: 'Şimdi tetikle',
+  ekran_izin_ac: 'Ekran iznini aç',
+  ekran_izin_kapat: 'Ekran iznini kapat',
 };
 
 export const KOMUT_DURUM = {

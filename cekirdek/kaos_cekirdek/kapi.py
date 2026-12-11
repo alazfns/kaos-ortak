@@ -169,13 +169,18 @@ class Kapi:
         if ekler and not (metin or "").strip():
             return "is"
         soru_metni = "\n".join(f"- {s['text']}" for s in acik_sorular) or "(yok)"
+        sinif_araci = SINIF_ARACI
+        if self.ayar.ek_is_tanimi:
+            sema = json.loads(json.dumps(SINIF_ARACI.sema))
+            sema["properties"]["tur"]["description"] += f" (ayrıca {self.ayar.ek_is_tanimi})"
+            sinif_araci = Arac(SINIF_ARACI.ad, SINIF_ARACI.aciklama, sema)
         istek = Istek(
             profil="siniflandirma",
             sistem=("Bir muhasebe ofisinin dijital personeline gelen WhatsApp mesajını sınıflandırıyorsun. "
                     "Yalnız 'sinif' aracını çağır."),
             mesaj=f"Personelin cevap beklediği sorular:\n{soru_metni}\n\nGelen mesaj:\n{metin}\n"
                   f"Ek sayısı: {len(ekler)}",
-            araclar=[SINIF_ARACI], en_fazla_cikti=50, zaman_asimi=30)
+            araclar=[sinif_araci], en_fazla_cikti=200, zaman_asimi=60)
         try:
             c = self.model.cagir(istek)
         except ModelHatasi:

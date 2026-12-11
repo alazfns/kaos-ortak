@@ -36,6 +36,10 @@ PYTHON_URL = f"https://www.python.org/ftp/python/{PYTHON_SURUM}/{PYTHON_DOSYA}"
 PYTHON_SHA256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
 
 KOD_YOLLARI = ["ofis", "cekirdek", ":(exclude)ofis/tests", ":(exclude)cekirdek/tests"]
+# Programın arşivde mutlaka bulunması gereken dosyaları. Deneme ofisi (panelden işaretli) Not Defteri eklentisini ve
+# kurulumla gelen ortak kuralları bu yollardan yükler (ofis/kaos_ofis/ayarlar.py: DENEME_ARACI, ORTAK_KURALLAR).
+GEREKLI = ("ofis/kaos_ofis/__main__.py", "cekirdek/kaos_cekirdek/__init__.py",
+           "ofis/eklentiler/not_defteri.py", "ofis/kurallar/ortak.json")
 # Pakete asla girmemesi gerekenler: yanlışlıkla girerse üretim durur.
 YASAK = ("kimlik.bin", "yurutucu.bin", ".env", ".dev.vars", ".db", ".db-wal", ".db-shm", ".pem", ".key")
 
@@ -130,8 +134,9 @@ def main() -> int:
     kotu = [n for n in adlar if n.lower().endswith(YASAK) or "/gunluk/" in n]
     if kotu:
         raise SystemExit("HATA: pakete girmemesi gereken dosya var: " + ", ".join(kotu))
-    if "kaos-ortak-main/ofis/kaos_ofis/__main__.py" not in adlar or "kaos-ortak-main/cekirdek/kaos_cekirdek/__init__.py" not in adlar:
-        raise SystemExit("HATA: program arşivi eksik (ofis ya da cekirdek yok).")
+    eksik = [y for y in GEREKLI if "kaos-ortak-main/" + y not in adlar]
+    if eksik:
+        raise SystemExit("HATA: program arşivi eksik: " + ", ".join(eksik))
     print(f"  program: {len([n for n in adlar if not n.endswith('/')])} dosya")
 
     # 3. çalışma ortamı

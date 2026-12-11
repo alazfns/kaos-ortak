@@ -701,6 +701,41 @@ try {
   r = await cihaz(kA, '/api/cihaz/kalp', {});
   ok('eski nesil hâlâ reddedilir', r.durum === 403);
 
+  baslik('Deneme ofisi işareti');
+  ok('eşleşme cevabında deneme varsayılan false', esleA2.veri.deneme === false && esleB.veri.deneme === false);
+  r = await post(`/api/ofisler/${B}/deneme`, {acik: 'evet'});
+  ok('deneme değeri boolean olmalı', r.durum === 400);
+  r = await post(`/api/ofisler/${B}/deneme`, {acik: true}, {basliklar: {'X-KAOS': '0'}});
+  ok('deneme ayarında X-KAOS denetimi', r.durum === 403);
+  r = await post(`/api/ofisler/${B}/deneme`, {acik: true}, {oturum: false});
+  ok('oturumsuz deneme ayarı reddedilir', r.durum === 401);
+  r = await post(`/api/ofisler/${B}/deneme`, {acik: true});
+  ok('deneme açıldı, zamanıyla geçmişe yazıldı', r.durum === 200 && r.veri.deneme === true && r.veri.deneme_gecmis.length === 1 && r.veri.deneme_gecmis[0].acik === true && r.veri.deneme_gecmis[0].zaman > 0);
+  const kodB2 = await post(`/api/ofisler/${B}/esleme-kodu`, {});
+  const esleB2 = await post('/api/cihaz/esle', {kod: kodB2.veri.kod, cihaz: {...cihazBilgi, ad: 'ORNEK-PC-B'}});
+  ok('deneme ofisinin eşleşme cevabı deneme:true taşır', esleB2.durum === 200 && esleB2.veri.deneme === true);
+  d = await istek(`/api/ofisler/${B}`);
+  const denemeA = await istek(`/api/ofisler/${A}`);
+  ok('ayrıntıda deneme görünür, başka ofis etkilenmez', d.veri.deneme === true && denemeA.veri.deneme === false);
+  r = await post(`/api/ofisler/${B}/deneme`, {acik: false});
+  ok('deneme kapatıldı, geçmiş iki kayıt', r.durum === 200 && r.veri.deneme === false && r.veri.deneme_gecmis.length === 2);
+
+  baslik('Ekran izleme izni');
+  r = await cihaz(kA2, '/api/cihaz/kalp', {surum: '0.1.1', durum: {kapi: 'bagli', personel: 'calisiyor', ekran_izni: true}});
+  d = await istek(`/api/ofisler/${A}`);
+  ok('kalpteki ekran izni ayrıntıda görünür', r.durum === 200 && d.veri.durum.ekran_izni === true);
+  r = await cihaz(kA2, '/api/cihaz/kalp', {surum: '0.1.1', durum: {kapi: 'bagli', personel: 'calisiyor', ekran_izni: 'evet'}});
+  d = await istek(`/api/ofisler/${A}`);
+  ok('boolean olmayan ekran izni saklanmaz', d.veri.durum.ekran_izni === undefined);
+  r = await post(`/api/ofisler/${A}/komut`, {id: randomUUID(), ad: 'ekran_izin_ac'});
+  ok('ekran_izin_ac komutu kabul edilir', r.durum === 201 && r.veri.komut.ad === 'ekran_izin_ac');
+  r = await post(`/api/ofisler/${A}/komut`, {id: randomUUID(), ad: 'ekran_izin_kapat', gorev: 'g-1'});
+  ok('ekran izni komutu göreve bağlanamaz', r.durum === 400);
+  r = await post(`/api/ofisler/${A}/komut`, {id: randomUUID(), ad: 'ekran_izin_kapat'}, {oturum: false});
+  ok('oturumsuz ekran izni komutu reddedilir', r.durum === 401);
+  r = await cihaz(kA2, '/api/cihaz/kalp', {surum: '0.1.1'});
+  ok('kalp atışı ekran izni komutunu ofise taşır', r.veri.komutlar.some(k => k.ad === 'ekran_izin_ac'));
+
   baslik('Askıya alma');
   r = await post(`/api/ofisler/${A}/aski`, {askida: 'evet'});
   ok('askı değeri boolean olmalı', r.durum === 400);
@@ -779,6 +814,16 @@ try {
   ok('eski bilgisayarın eski kimliği iptal sayılır', r.durum === 403 && r.veri.hata === 'iptal');
   r = await istek(`/api/ofisler/${C}`);
   ok('yeni eşleşmede iz eşleştirmeden gelir, eski red kaydı silinip yenisi sayılır', r.veri.cihaz.makine === 'bbbbbbbb' && r.veri.makine_red?.sayi === 1);
+
+  baslik('Deneme işareti aktivasyonlu uzaktan kurulumda');
+  ok('aktivasyonlu eşleşme cevabında deneme alanı var (varsayılan false)', esleC.veri.deneme === false);
+  r = await post(`/api/ofisler/${C}/deneme`, {acik: true});
+  const akt3 = await post(`/api/ofisler/${C}/esleme-kodu`, {aktivasyon: true});
+  r = await post('/api/cihaz/esle', {kod: akt3.veri.kod, cihaz: {...cihazBilgi, makine: izB}});
+  ok('deneme ofisinde de aktivasyon kodu şart', r.durum === 403 && r.veri.hata === 'aktivasyon_gerekli' && r.veri.deneme === undefined);
+  const esleC4 = await post('/api/cihaz/esle', {kod: akt3.veri.kod, aktivasyon: akt3.veri.aktivasyon, cihaz: {...cihazBilgi, makine: izB}});
+  ok('aktivasyon kodlu eşleşme deneme:true taşır', esleC4.durum === 200 && esleC4.veri.deneme === true && esleC4.veri.nesil === 3);
+  r = await post(`/api/ofisler/${C}/deneme`, {acik: false});
 
   baslik('Eşleştirme deneme sınırı');
   let son = 0;

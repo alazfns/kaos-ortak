@@ -50,6 +50,7 @@ class SahtePanel:
         self.bozuk = 0                 # sıradaki kaç istek 503 dönsün
         self.komut_kuyrugu: list[dict] = []
         self.askida = False
+        self.deneme = False            # yönetici ofisi "deneme ofisi" diye işaretlediyse eşleşme cevabı True taşır
         self.kalpler: list[dict] = []
         self.olaylar: dict[str, dict] = {}
         self.mesajlar: dict[str, dict] = {}
@@ -117,7 +118,7 @@ class SahtePanel:
             return 200, {"ofis": self.ofis, "ad": "Örnek Ofis (test)", "nesil": self.nesil,
                          "gate": {"url": "https://kapi.ornek.test", "anahtar": "g" * 64},
                          "model": {"url": "https://model.ornek.test", "belirtec": f"{self.ofis}.{self.nesil}.{'m' * 64}"},
-                         "panel": {"url": self.url, "anahtar": self.anahtar(self.nesil)}}
+                         "panel": {"url": self.url, "anahtar": self.anahtar(self.nesil)}, "deneme": self.deneme}
         uc = yol.rsplit("/", 1)[-1]
         if uc not in ("kalp", "olaylar", "mesajlar"):
             return 404, None
@@ -188,9 +189,11 @@ class SahteKapi:
     son: "SahteKapi | None" = None
 
     def __init__(self, taban_url, ofis, anahtar, nesil=0, mesaj_geldi=None, komut_geldi=None, baglanti_degisti=None,
-                 log=print, saat_farki=None):
+                 log=print, saat_farki=None, ekran_geldi=None):
         self.taban_url, self.ofis, self.anahtar, self.nesil = taban_url, ofis, anahtar, nesil
         self.mesaj_geldi, self.komut_geldi, self.baglanti_degisti = mesaj_geldi, komut_geldi, baglanti_degisti
+        self.ekran_geldi = ekran_geldi
+        self.kareler: list[dict] = []
         self.bagli = threading.Event()
         self.olaylar: list[tuple[str, dict]] = []
         self.soylenen: list[dict] = []
@@ -211,6 +214,16 @@ class SahteKapi:
 
     def soyle(self, kimlik, tur, gorev, metin):
         self.soylenen.append({"id": kimlik, "tur": tur, "gorev": gorev, "metin": metin})
+
+    def kare_gonder(self, nesne):
+        if not self.bagli.is_set():
+            return False
+        self.kareler.append(nesne)
+        return True
+
+    def ekran_ver(self, ac: bool):
+        """Kapıdan gelen {"t":"ekran","ac":bool} çerçevesi."""
+        self.ekran_geldi(ac)
 
     def durum(self, kimlik, durum):
         self.durumlar.append((kimlik, durum))

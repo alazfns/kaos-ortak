@@ -62,6 +62,13 @@ export class KapiIstemcisi {
     return this.ws?.readyState === 1;
   }
 
+  /** Ekran izleme isteği (aç/yenile ya da kapat). Kutuda bekletilmez: bağlantı yoksa false döner. */
+  ekran(ac) {
+    if (this.ws?.readyState !== 1) return false;
+    this.ws.send(JSON.stringify({t: 'ekran', ac: !!ac}));
+    return true;
+  }
+
   durumYaz(d) {
     if (this.durum === d) return;
     this.durum = d;

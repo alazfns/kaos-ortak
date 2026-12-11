@@ -78,6 +78,10 @@ def _esle(a) -> int:
     ayar.gate_url, ayar.model_url = str(gate.get("url") or ""), str(model.get("url") or "")
     if a.program:
         ayar.program = a.program
+    # Deneme ofisi işareti yalnız panelden gelir (yönetici verir); her eşleşmede panelin o anki değeri yazılır.
+    # Yalnız açık `true` kabul edilir: alan yoksa (eski panel) ya da başka bir değerse kapalıdır.
+    # Aktivasyon kodlu eşleşme de aynı cevabı döndürür; işaret iki yoldan da ofise iner.
+    ayar.deneme_ofisi = j.get("deneme") is True
     # Önce kimlik, sonra ayar: ayar dosyası yeni nesli gösteriyorsa anahtarı da yerindedir.
     korumali = ayar.kimlik_yaz({"panel_anahtar": j["panel"]["anahtar"], "gate_anahtar": gate.get("anahtar") or "",
                                 "model_belirtec": model.get("belirtec") or "", "makine": iz})
@@ -99,6 +103,8 @@ def _esle(a) -> int:
     print(f"  makine kilidi: {'bu bilgisayara kilitlendi (iz …' + makine.kisa(iz) + ')' if iz else 'YOK (bilgisayarın izi okunamadı)'}")
     print(f"  kapı         : {'var' if ayar.gate_url and gate.get('anahtar') else 'YOK (anlık mesaj ve canlı görünüm kapalı)'}")
     print(f"  model geçidi : {'var' if ayar.model_url and model.get('belirtec') else 'YOK (servis başlamaz)'}")
+    if ayar.deneme_ofisi:
+        print("  DENEME OFİSİ: Not Defteri deneme aracı ve ortak kurallar açık (panelden işaretli)")
     if durdu:
         print("  DİKKAT: ofis durdurulmuş durumda. Çalıştırmak için: python -m kaos_ofis ofis-devam")
     print("Sıradaki adım: python -m kaos_ofis tani   sonra   python -m kaos_ofis calistir")

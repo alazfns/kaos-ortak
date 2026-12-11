@@ -66,11 +66,15 @@ Bağlantılar: `GET /v1/office?office=&gen=&ts=&sig=` (ofis; `sig = H(ofis anaht
 | sekme → kapı | `{"t":"send","id":uuid,"text"}` | Yetkilinin mesajı. Aynı `id` yeniden gönderilmez (7 gün). |
 | kapı → ofis | `{"t":"msg","id","text","at"}` | Ofis `ack` diyene kadar kapıda bekler, yeniden bağlanınca yeniden gelir. |
 | ofis → kapı | `{"t":"ack","id"}` · `{"t":"status","id","state":"accepted\|running\|waiting"}` · `{"t":"reply","id","text","outcome":"answered\|failed"}` | Mesaj makbuzu, durumu, cevabı. |
-| sekme → kapı | `{"t":"cmd","id":uuid,"ad","gorev"}` | Acil komut. `ad`: `ofis_durdur`, `ofis_devam`, `gorev_duraklat`, `gorev_devam`, `gorev_iptal`, `tani`, `tetikci_ac`, `tetikci_kapat`, `gorev_tetikle`. |
+| sekme → kapı | `{"t":"cmd","id":uuid,"ad","gorev"}` | Acil komut. `ad`: `ofis_durdur`, `ofis_devam`, `gorev_duraklat`, `gorev_devam`, `gorev_iptal`, `tani`, `tetikci_ac`, `tetikci_kapat`, `gorev_tetikle`, `ekran_izin_ac`, `ekran_izin_kapat`. |
 | kapı → ofis | `{"t":"cmd","id","ad","gorev","at"}` | Hemen iletilir; ofis `cmd-ack` diyene kadar bekler. Mesaj kuyruğunun arkasında beklemez. |
 | ofis → kapı | `{"t":"cmd-ack","id","ok":bool,"sonuc":"kısa metin"}` | Komut uygulandı ya da reddedildi. |
 | ofis → kapı | `{"t":"evt","k":tür,"v":{...}}` (≤ 8 KB) | Canlı olay (bölüm 6). Açık sekmelere yayılır; son 40'ı tutulur. |
 | ofis → kapı | `{"t":"say","id":uuid,"tur","gorev","text"}` | Ofisin kendiliğinden yazdığı mesaj (kabul, soru, sonuç). |
+| sekme → kapı | `{"t":"ekran","ac":bool}` | Ekran izleme isteği (bölüm 11). Durumsuz aktarılır; ofis bağlı değilse sekmeye `{"t":"kare","hata":"cevrimdisi"}` döner. Dakikada en çok 30. |
+| kapı → ofis | `{"t":"ekran","ac":bool}` | `ac:true`: ofis en çok 30 sn kare yollar (sekme 10 sn'de bir yeniler); `ac:false`: durur. |
+| ofis → kapı | `{"t":"kare","b64","w","h","n"}` (≤ 420 000 karakter) ya da `{"t":"kare","hata":"izin_kapali\|masaustu_yok"}` | Ekran karesi (JPEG, base64). **Saklanmaz**, yalnız o an açık sekmelere aktarılır. Ofisten gelen başka her çerçeve 64 KB ile sınırlıdır. |
+| kapı → sekme | `kare` (yukarıdaki alanlar + `at`) | |
 | kapı → sekme | `hello` (`online`, `closed`, `pending`, `recent`, `events`, `cmds`) · `presence` (`online`, `closed`) · `status` · `reply` · `cmd-status` (`queued\|sent\|applied\|rejected\|duplicate`) · `evt` · `say` · `error` | |
 
 Yönetim: `POST /v1/admin/office` gövde `{"office","gen_min","closed"}` + `X-KAOS-Yonetim` (sır `GATE_SECRET`).
@@ -102,8 +106,12 @@ kapıda bekliyor) → `sent` (ofise iletildi) → ofis `ack` → `accepted` / `r
   Varsayılan takma adlar: `kaos-muhakeme`, `kaos-siniflandirma`, `kaos-yedek`.
 - **Bir takma ad = bir sağlayıcı + bir model.** Geçit sessizce başka modele geçmez; yedeğe geçiş kararı çekirdeğindir
   (yedek model yazma kararı veremez kuralı orada uygulanır). Cevabın `model` alanı gerçek modeli söyler: `saglayici/model`.
-- Sağlayıcı türleri: `workers-ai` (hesabın kendi AI bağı, anahtar yok) ve `openai` (OpenAI uyumlu her uç; anahtar Worker sırrı).
-- Cevap OpenAI biçimidir: `choices[0].message.{content,tool_calls[]}`, `usage.{prompt_tokens,completion_tokens}`.
+- Sağlayıcı türleri: `workers-ai` (hesabın kendi AI bağı, anahtar yok), `openai` (OpenAI uyumlu her uç) ve `anthropic`
+  (Claude, yerel Messages API; geçit OpenAI biçimine çevirir). Anahtarlar Worker sırrıdır (Anthropic: `ANTHROPIC_API_KEY`).
+  Ayrıntı ve ofisi Claude'a alma çağrısı: [`merkez/model/README.md`](../merkez/model/README.md) "Sağlayıcılar".
+- Cevap OpenAI biçimidir: `choices[0].message.{content,tool_calls[]}`, `usage.{prompt_tokens,completion_tokens}`
+  (`anthropic` türünde `prompt_tokens` önbellek okuma/yazma dahil toplam girdi, ayrıntı `usage.prompt_tokens_details`;
+  `completion_tokens` düşünme belirteçleri dahil).
 - İçerik saklanmaz. Sayaç yalnız sayı tutar: gün, takma ad, model, çağrı, giriş/çıkış belirteci, hata. Bilinmeyen kullanım sıfır yazılmaz, `bilinmiyor` sayılır.
 - **Geçidin günü UTC ile döner** (Türkiye saatiyle 03:00); günlük tavan da bu güne göredir. Panelin kendi kullanım
   kaydı Türkiye gününe göredir (bölüm 5.2). İki sayaç bağımsızdır ve aynı sayıyı göstermek zorunda değildir:
@@ -114,21 +122,25 @@ kapıda bekliyor) → `sent` (ofise iletildi) → ofis `ack` → `accepted` / `r
 
 | HTTP | `error.code` | Çekirdekte karşılığı |
 | --- | --- | --- |
-| 400 | `istek` | kalıcı hata |
+| 400 | `istek`, `icerik` (model isteği reddetti) | kalıcı hata |
 | 401 | `kimlik` | kalıcı hata (anahtar yanlış) |
 | 403 | `iptal` | kalıcı hata (cihaz kimliği iptal edilmiş) |
-| 429 | `gunluk_tavan`, `hiz` (+ `Retry-After`) | kota: yedeğe geçilir, o da yoksa dış bekleme |
-| 503 | `askida`, `saglayici`, `kapali` | geçici: dış bekleme, kendiliğinden yeniden denenir |
+| 429 | `gunluk_tavan`, `aylik_tavan`, `hiz`, `saglayici_kota` (+ `Retry-After`) | kota: yedeğe geçilir, o da yoksa dış bekleme |
+| 503 | `askida`, `saglayici`, `kapali`, `yapilandirma` (model yapılandırılmamış: anahtar/sağlayıcı/model adı) | geçici: dış bekleme, kendiliğinden yeniden denenir |
 
-Yönetim (`X-KAOS-Yonetim`, sır `MODEL_SECRET`): `POST /v1/yonetim/ofis` `{"ofis","nesil_min","askida","gunluk_tavan","profiller"}` ·
-`GET /v1/yonetim/kullanim?ofis=&gun=` · `POST /v1/yonetim/dene` `{"takma"}` (sağlayıcıya araç çağrılı deneme isteği atar).
+Yönetim (`X-KAOS-Yonetim`, sır `MODEL_SECRET`): `POST /v1/yonetim/ofis`
+`{"ofis","nesil_min","askida","gunluk_tavan","aylik_tavan","profiller"}` (`profiller` o ofisin takma ad haritasının
+tamamını yazar; yalnız o ofisi etkiler) · `GET /v1/yonetim/kullanim?ofis=&gun=` · `POST /v1/yonetim/dene`
+`{"takma","ofis"?}` (sağlayıcıya araç çağrılı deneme isteği atar; `ofis` verilirse o ofisin eşlemesiyle).
 
 ## 5. Panel (`kaos-panel`)
 
 ### 5.1 Cihaz uçları (ofis → panel)
 
 `POST /api/cihaz/esle` kimliksizdir: `{"kod","cihaz":{"ad","isletim","surum"}}` →
-`{"ofis","ad","nesil","gate":{"url","anahtar"},"model":{"url","belirtec"},"panel":{"url","anahtar"}}`.
+`{"ofis","ad","nesil","gate":{"url","anahtar"},"model":{"url","belirtec"},"panel":{"url","anahtar"},"deneme":bool}`.
+`deneme` yöneticinin deneme ofisi işaretidir (bölüm 12); ofis yalnız `true` değerini açık sayar, alan yoksa kapalıdır.
+Aktivasyon kodlu eşleşmede de cevap aynıdır (işaret iki yoldan da iner).
 Kod 12 karakterdir, 30 gün geçerlidir, bir kez kullanılır. Yanlış, eski, kullanılmış kodun hepsi aynı 404'tür.
 Eşleştirme kodu WhatsApp QR'ı değildir.
 
@@ -184,6 +196,7 @@ ve `X-KAOS: 1` başlığı ister; `Origin` panelin kendi adresi değilse reddedi
 | `GET /api/ofisler/{id}/gorevler?durum=&once=` · `GET .../gorevler/{gid}` | Görev listesi (imleçli) · görev + adımlar |
 | `GET /api/ofisler/{id}/mesajlar?once=` | Sohbet geçmişi (imleçli) |
 | `GET /api/ofisler/{id}/denetim?sonuc=&once=&adet=` | Denetim: hüküm sayımı, her işin son hükmü (görev türü ve son tetiklemesiyle), tetikçi sayımı ve son tetiklemeler (`tetik`), denetim kaydı (her hüküm değişikliği bir satır, sayfalı) |
+| `POST /api/ofisler/{id}/deneme` `{"acik":bool}` | Deneme ofisi işareti (yalnız yönetici; bölüm 12). Cevap `{"deneme","deneme_gecmis":[{"acik","zaman"}]}`; ayrıntıda da görünür |
 | `GET /api/ofisler/{id}/kullanim?gun=` | Model kullanımı: ofisin bildirdiği kullanım olayları (gün sınırı Türkiye saati) ve ayrıca model geçidinin kendi sayacı (gün sınırı UTC) |
 
 `GET .../gorevler/{gid}` cevabı `{"gorev","adimlar","daha_eski","sayilan_kullanim"}` taşır. `sayilan_kullanim`, bu
@@ -236,6 +249,7 @@ Canlı görünümde adım notu göstermek ofis ayarıdır (`canli_ayrinti`, vars
 | `tani` | Salt-okur tanı çalışır, özeti olay olarak döner. |
 | `tetikci_kapat` · `tetikci_ac` | Tetikçiyi kalıcı olarak kapatır/açar (servis yeniden başlasa da sürer). Denetim kapanmaz; yalnız personelin kendiliğinden yeniden tetiklenmesi durur. |
 | `gorev_tetikle` | Denetçinin dikkat çektiği işi şimdi tetikler: takılan iş sürdürülür, kanıtı eksik "bitti" işinin kalemleri yeniden doğrulatılır, cevap bekleyen işte yetkiliye hatırlatılır. Deneme sınırına bakmaz; model/süre tavanı ve durum denetimi geçerlidir. |
+| `ekran_izin_ac` · `ekran_izin_kapat` | Ekran izleme izninin kalıcı işareti (bölüm 11). Varsayılan kapalı. |
 
 Komut üç yoldan ulaşabilir ve `id` ile bir kez uygulanır: kapı (anında), kalp atışı cevabı (kapı düşükse), yetkili WhatsApp'ı.
 Model çağrılarını kesmek acil durdurma değildir; durdurma ofiste, yerelde ve kalıcı uygulanır.
@@ -271,3 +285,45 @@ Yayından sonra doğrulama: `gate/test/e2e.mjs` (`GATE_URL`, `GATE_SECRET` ile),
 `MODEL_SECRET`, `MODEL_CANLI=1` ile; Workers AI'ya tek küçük gerçek çağrı ve araç çağrısı yoklaması yapar).
 Panelin testi yayındaki panele karşı koşulmaz (taze durum ve kurulum kodu ister); yayındaki panel hesapsız uçlarla
 yoklanır, gerisi sahibin kendi oturumuyla denenir.
+
+## 11. Ekran izleme (yalnız görüntü)
+
+Panelin "Ekran" bölümü ofis bilgisayarının o anki ekranını gösterir. Fare ve klavye gönderilmez.
+
+- **İzin ofis başınadır, varsayılan kapalıdır.** `ekran_izin_ac` / `ekran_izin_kapat` komutuyla değişir, ofiste kalıcı işaret
+  olarak durur ve kalp atışında `durum.ekran_izni` (bool) ile bildirilir. Komut panelin komut kaydına girer (kim, ne zaman).
+- İzin kapalıyken ofis kare yollamaz; `{"t":"kare","hata":"izin_kapali"}` der.
+- Akış istek üzerinedir: sekme `ekran ac:true` yollar ve 10 sn'de bir yeniler; ofis son istekten 30 sn sonra kendiliğinden
+  durur. Sekme kapanınca, bölümden çıkılınca ya da kapı kopunca akış en geç 30 sn içinde biter.
+- **Ofiste görünür işaret:** akış açıkken ofis bilgisayarının bildirim alanında (saat yanında) bir uyarı simgesi durur ve
+  akış başlarken bir kez "KAOS: ekran panelden izleniyor" balonu çıkar; akış durunca simge kalkar
+  (`ofis/kaos_ofis/ekran_gosterge.py`, Shell_NotifyIconW). İşaret kurulamazsa ya da akış sürerken düşerse kare yollanmaz:
+  `{"t":"kare","hata":"gosterge_yok"}`. Öbür hata adları: `izin_kapali`, `masaustu_yok`, `kare_buyuk`, kapıdan `cevrimdisi`.
+- İzin her yakalamadan önce ve her gönderimden hemen önce yeniden sorulur: izin kapatıldıktan sonra kare gitmez.
+  Ofis kareler arasında en az 1,5 sn bekler (aç/kapat yarışında da).
+- **Kapıda sınırlar:** ofisten gelen `kare` çerçeveleri (hata dahil) en çok 3 sn'de 3 (ortalama saniyede 1, küçük patlama
+  payı); fazlası sessizce düşer. Sahip bağlantısı yalnız bağlanırken 5 dakikalık biletle doğrulanır; bu yüzden bileti
+  bitmiş sekme `ekran ac:true` yollarsa kapı bağlantıyı `4401 ticket-expired` ile kapatır (panel istemcisi yeniden
+  bağlanırken oturumla yeni bilet alır; çıkış yapılmışsa alamaz). `ac:false` her zaman geçer. Görüntülü kare yalnız bileti
+  taze ya da en çok 15 sn önce bitmiş sekmelere gider (pay, panelin 10 sn'lik yenilemesinden büyüktür).
+- Kare **hiçbir yerde saklanmaz**: kapı yalnız o an açık sekmelere aktarır, panel deposuna girmez, günlüğe yazılmaz.
+- Bölüm 6'daki "merkeze ne gitmez" listesinin bilinçli istisnasıdır: ekranda firma adı, belge, tutar görünebilir.
+  Bu yüzden gerçek ofiste izin yalnız ofisin bilgisi ve onayıyla açılır; deneme bilgisayarları dışında varsayılan kapalı kalır.
+
+## 12. Deneme ofisi
+
+Deneme bilgisayarında, kurulumdan sonra elle dosya düzenlemeden ajanın sabit bir deneme aracıyla çalışması için.
+
+- **İşaret panelde, yalnız yöneticide:** `POST /api/ofisler/{id}/deneme {"acik":bool}` (yönetici oturumu ya da `X-KAOS-Api`
+  imzası; `araclar/merkez.py deneme <ofis> ac|kapat`). Varsayılan kapalı. Ofis kaydında `deneme` ve son 20 değişiklik
+  (`deneme_gecmis`, zamanıyla) tutulur.
+- **Ofise eşleşme cevabıyla iner** (`deneme: true`, bölüm 5.1; olağan ve aktivasyon kodlu eşleşmede aynı). Ofis bunu `ofis.json` içinde `deneme_ofisi` olarak saklar ve
+  her eşleşmede panelin o anki değeriyle yeniden yazar. İşaret sonradan değişirse etkisi için yeni eşleştirme kodu (yeni
+  kurulum bağlantısı) gerekir. Kalp atışı ya da komutla değişmez: çalışan servise uzaktan araç eklenmez.
+- **Açtıkları sabittir ve kodda yazılıdır** (`ofis/kaos_ofis/ayarlar.py`): yalnız `not_defteri` eklentisi; ofise özel kural
+  dosyası yoksa kurulumla gelen `ofis/kurallar/ortak.json` (adımlara sürüm `ortak:<sürüm>` yazılır); sınıflandırıcıya
+  "Not Defteri isteği de iştir" eki; panel sohbeti (iş olarak sınıflanmayan panel mesajına modelin araçsız, tek turluk kısa
+  cevabı). Uzaktan "herhangi bir eklentiyi aç" yolu yoktur.
+- `yetkililer`, `ofis_durdur`, `yalniz_izle` ve bölüm 6'daki "merkeze ne gitmez" kuralı deneme aracına da uygulanır:
+  merkeze yalnız araç adı ve sonuç hâli gider; yazılan metin ve dosya adı gitmez.
+- Gerçek muhasebe ofisinde işaret kapalı kalır; kapalıyken davranış bu bölümden önceki hâliyle aynıdır.

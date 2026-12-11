@@ -9,9 +9,9 @@ Sağlayıcı anahtarı yalnız buradadır; ofiste model anahtarı durmaz. Sözle
 | Dosya | Ne |
 | --- | --- |
 | `src/index.ts` | Worker ve `OfisModel` (ofis başına bir Durable Object): kimlik, takma ad → model eşlemesi, sağlayıcı çağrısı, sayaç, günlük tavan, hız sınırı, yönetim uçları |
-| `test/e2e.mjs` | Uçtan uca test (yalnız Node 22 yerleşikleri), 67 denetim; yerelde ve yayında aynı dosya (`AYLIK_VAR_TEST=1` ile `AYLIK_TAVAN` varsayılan denetimi de koşar: sunucuyu `--var AYLIK_TAVAN:1` ile başlatıp yalnız o denetimlere bakın, diğerleri tavan yüzünden düşer) |
+| `test/e2e.mjs` | Uçtan uca test (yalnız Node 22 yerleşikleri), 91 denetim (bölüm 15: `127.0.0.1:8799`'da kendi açtığı sahte Anthropic ucu); yerelde ve yayında aynı dosya (`AYLIK_VAR_TEST=1` ile `AYLIK_TAVAN` varsayılan denetimi de koşar: sunucuyu `--var AYLIK_TAVAN:1` ile başlatıp yalnız o denetimlere bakın, diğerleri tavan yüzünden düşer) |
 | `wrangler.jsonc` | Yayın ayarı: `AI` bağı (Workers AI), `PROFILLER`, `SAGLAYICILAR`; tek sır `MODEL_SECRET` |
-| `wrangler.yerel.jsonc` | Yerel ayar: Workers AI bağı yok, modelsiz deneme sağlayıcısı (`SAHTE_SAGLAYICI=1`, model adı `yanki`) |
+| `wrangler.yerel.jsonc` | Yerel ayar: Workers AI bağı yok, modelsiz deneme sağlayıcısı (`SAHTE_SAGLAYICI=1`, model adı `yanki`), sahte Anthropic ucuna giden `anthropic` sağlayıcısı (gerçek olmayan düz anahtar) |
 
 Kurallar:
 
@@ -31,10 +31,48 @@ Kurallar:
   diye dış beklemeye geçer ve artan aralıkla yeniden dener.
 - Yanlış ya da imzasız yönetim isteği gövdesiz 404 alır.
 
-Yayındaki eşleme (9 Aralık 2026): iki takma ad da Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. Bu model
-araç çağrısı yapıyor, ama şemada tam sayı olan alanı metin olarak veriyor; çevrim çekirdekte yapılır
-(`mimari/ARAC-SOZLESMESI.md` bölüm 2). Başka bir sağlayıcı (`openai` türü: OpenAI uyumlu her uç) `SAGLAYICILAR`
-değişkenine eklenir, anahtarı Worker sırrı olur.
+Varsayılan eşleme `wrangler.jsonc` içindeki `PROFILLER`'dadır (Workers AI / Gemini). Workers AI Llama 3.3 araç çağrısı
+yapıyor, ama şemada tam sayı olan alanı metin olarak veriyor; çevrim çekirdekte yapılır (`mimari/ARAC-SOZLESMESI.md` bölüm 2).
+
+## Sağlayıcılar
+
+`SAGLAYICILAR` değişkeni: `{"<ad>": {"taban", "anahtar": "<SIR_ADI>", "tur"?: "openai"|"anthropic", "surum"?}}`.
+Anahtarın kendisi değil, Worker sırrının **adı** yazılır. Profil (`PROFILLER` ya da ofis profili):
+`{"saglayici", "model", "en_fazla_cikti"?, "en_az_cikti"?, "caba"?}`.
+
+- `openai` (varsayılan): OpenAI uyumlu her uç, `<taban>/chat/completions`, `Authorization: Bearer`.
+- `anthropic`: Claude, yerel Messages API (`<taban>/messages`, `x-api-key`, `anthropic-version: 2026-10-21`; `surum` ile
+  değişir). OpenAI uyumlu ucu bilerek kullanılmaz: Anthropic belgesi onu "test ve karşılaştırma içindir, üretim için
+  değil" diye tanımlıyor ve araç şemasındaki `strict`'i yok sayıyor
+  (https://platform.claude.com/docs/en/api/openai-sdk). Geçit çevirir: `system`/`developer` mesajları üstteki `system`'e,
+  `tools[].function.parameters` → `input_schema`, `tool_use` ↔ `tool_calls` (kimlik korunur), `tool` mesajları → tek
+  `user` mesajında `tool_result`. `temperature`, `thinking` ve `tool_choice` gönderilmez (Opus 5.5'te ilk ikisi ve zorunlu
+  araç seçimi 400 verir; düşünme hep açıktır). `caba` → `output_config.effort` (Opus 5.5 varsayılanı `medium`).
+  Kullanım: `prompt_tokens` = `input_tokens + cache_read + cache_creation` (önbellek ayrıntısı `prompt_tokens_details`'te),
+  `completion_tokens` = `output_tokens` (düşünme belirteçleri dahil, faturalanan). Cevaptaki düşünme blokları ofise gitmez.
+  Model reddi (`stop_reason: refusal`) 400 `icerik` olur; faturalanan belirteci sayaca ve tavana yazılır.
+- Hata eşlemesi (iki tür): sağlayıcı 429 → 429 `saglayici_kota`; 5xx/529 → 503 `saglayici`; 400/413/422 → 400 `istek`;
+  anahtar sırrı yok, sağlayıcı tanımsız, ya da (anthropic) 401/403/404 → 503 `yapilandirma` ("model yapılandırılmamış").
+  503 çekirdekte geçicidir: anahtar konunca iş kendiliğinden yürür. Sağlayıcının hata gövdesi ofise aktarılmaz.
+- Düşünmesi kapatılamayan modelde düşünme de `max_tokens`'tan yer. Çekirdek varsayılanı 2048 olduğundan Opus profiline
+  `en_az_cikti` (ör. 4096) konur; `en_fazla_cikti` üst sınırdır.
+
+## Bir ofisi Opus'a almak (yalnız o ofis)
+
+Varsayılan `PROFILLER` değişmez; ofis profili onun önündedir. Profil haritası **bütünüyle** yazılır (eksik takma ad
+`PROFILLER`'dan gelir). Aylık tavan aynı çağrıda konur (maliyet freni; tavan çağrı başında denetlenir, son çağrı aşabilir):
+
+```
+POST /v1/yonetim/ofis   (X-KAOS-Yonetim imzalı)
+{"ofis": "<deneme ofis kimliği>",
+ "profiller": {
+   "kaos-muhakeme":      {"saglayici": "anthropic", "model": "claude-opus-5-5", "en_az_cikti": 4096, "en_fazla_cikti": 16000, "caba": "medium"},
+   "kaos-siniflandirma": {"saglayici": "anthropic", "model": "claude-opus-5-5", "en_az_cikti": 2048, "en_fazla_cikti": 4096, "caba": "low"}},
+ "aylik_tavan": 3000000, "gunluk_tavan": 300000}
+```
+
+Yoklama: `POST /v1/yonetim/dene {"takma": "kaos-muhakeme", "ofis": "<kimlik>"}` (ofisin eşlemesiyle tek araç çağrılı
+deneme; anahtar yoksa `{"tamam": false, "kod": "yapilandirma"}`). Geri almak: aynı uca `{"ofis", "profiller": {}}`.
 
 ## Çalıştırma (yerel)
 
@@ -64,11 +102,14 @@ bir işin gerçekten yapıldığını göstermez. Yerelde gerçek modelle iş ta
    `MODEL_URL=https://kaos-model.<hesap>.workers.dev MODEL_SECRET=<dosyadan> MODEL_CANLI=1 node model/test/e2e.mjs`
 4. Model adı ya da sağlayıcı değişince `POST /v1/yonetim/dene {"takma"}` ile model adının geçerli olduğu ve araç
    çağrısı döndüğü yoklanır; test bunu kendisi de yapar.
+5. Anthropic için: `npx wrangler secret put ANTHROPIC_API_KEY -c model/wrangler.jsonc` (ya da git dışı sır dosyasına
+   ekleyip 2. adım), sonra deploy, sonra yukarıdaki "Bir ofisi Opus'a almak" çağrısı ve `dene` yoklaması.
 
 Sıra: kapıdan sonra, panelden önce (panelin service binding'i `MODEL` bu Worker'ın var olmasını ister).
 
 ## Bilinen sınırlar
 
+- Anthropic türü yalnız yerel sahte uca karşı denendi; gerçek API'ye hiç çağrı yapılmadı.
 - Yalnız bir model denendi. Yeni bir model, gerçek zincirde en az bir okuma ve bir yazma işi koşulmadan
   "destekleniyor" sayılmaz (`mimari/MIMARI.md` bölüm 20).
 - Ofisten gelen istek bir `User-Agent` taşımalıdır; Cloudflare, Python'un varsayılan istemci adını Worker'a

@@ -12,8 +12,13 @@ Sözleşme: [`mimari/MERKEZ-PROTOKOLU.md`](../../mimari/MERKEZ-PROTOKOLU.md) bö
 | `src/ofis.ts` | `OfisKayit` (ofis başına DO): cihaz, nesil, durum, görev, adım, olay, mesaj, komut, kullanım, yönetim bildirimi |
 | `src/yonetim.ts` | Kapı / model geçidi yönetim çağrısı (`X-KAOS-Yonetim` imzası) |
 | `src/ortak.ts` | HMAC, SHA-256, Crockford kodu, imleç, cevap kalıpları, `KURULUM_KOMUTU` (tek sabit) |
-| `public/` | Arayüz: düz ES modülleri (`app.js`, `ofis.js`, `kapi.js`, `ui.js`, `durum.js`, `api.js`), `app.css`, `ikonlar.svg`, `_headers` |
+| `public/` | Arayüz: düz ES modülleri (`app.js`, `ofis.js`, `izleme.js` (Ekran bölümü), `kapi.js`, `ui.js`, `durum.js`, `api.js`), `app.css` + üstüne binen Alexandretta teması `tema.css`, yazı tipleri `yazi/` (panelden sunulur, dış istek yok), `ikonlar.svg`, `_headers` |
 | `test/e2e.mjs` | Uçtan uca test (yalnız Node 22 yerleşikleri) |
+
+**Ekran** bölümü ofis ekranını yalnız görüntü olarak gösterir (kare kapıdan gelir, saklanmaz; izin ofis başına
+`ekran_izin_ac`/`ekran_izin_kapat` komutuyla, varsayılan kapalı; protokol bölüm 11). **Deneme ofisi** işareti
+`POST /api/ofisler/{id}/deneme {"acik":bool}` ile (yalnız yönetici) ofis kaydına yazılır ve eşleşme cevabıyla ofise iner
+(protokol bölüm 12); panelde ayrı bir düğmesi yoktur, `araclar/merkez.py deneme <ofis> ac|kapat` kullanılır.
 
 Ofis verisi yalnız o ofisin `OfisKayit` nesnesindedir; ofisler arası yalıtım yapıdan gelir. Ofis listesi her ofisi
 uyandırmasın diye `OfisKayit` özetini (son kalp, durumlar, etkin iş, askı, nesil) değişince `Dizin`'e yazar.

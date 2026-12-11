@@ -5,6 +5,7 @@
 import {createHash, createHmac, randomBytes} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
+import {createServer} from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -218,6 +219,129 @@ if (!CANLI) {
     {encoding: 'utf8', env: {...process.env, PYTHONIOENCODING: 'utf-8'}});
   for (const s of (p.stdout ?? '').split(/\r?\n/).filter(Boolean)) { if (s.startsWith('OK')) gecen++; else hata++; console.log(s); }
   if (p.status !== 0 && !(p.stdout ?? '').includes('HATA')) { hata++; console.log('HATA çekirdek sürücüsü betiği çalışmadı  → ' + (p.stderr ?? '').slice(-400)); }
+}
+
+// 15. Anthropic sağlayıcısı (yerel sahte Messages API ucu; gerçek API'ye çağrı yok)
+if (!CANLI) {
+  const SAHTE_PORT = Number(process.env.SAHTE_ANTHROPIC_PORT ?? 8799);
+  const gelen = [];
+  const sunucu = createServer((q, s) => {
+    let ham = '';
+    q.on('data', p => { ham += p; });
+    q.on('end', () => {
+      const yaz = (kod, g) => { s.writeHead(kod, {'Content-Type': 'application/json'}); s.end(JSON.stringify(g)); };
+      let g = {};
+      try { g = JSON.parse(ham); } catch { /* boş */ }
+      gelen.push({yol: q.url, basliklar: q.headers, govde: g});
+      if (q.method !== 'POST' || q.url !== '/v1/messages') return yaz(404, {type: 'error', error: {type: 'not_found_error'}});
+      if (q.headers['x-api-key'] !== 'yerel-deneme-anahtari') return yaz(401, {type: 'error', error: {type: 'authentication_error'}});
+      const son = JSON.stringify(g.messages?.at(-1)?.content ?? '');
+      for (const [isaret, kod] of [['[a-429]', 429], ['[a-500]', 500], ['[a-529]', 529], ['[a-400]', 400]]) {
+        if (son.includes(isaret)) return yaz(kod, {type: 'error', error: {type: 'x', message: 'gizli hesap ayrıntısı'}});
+      }
+      const usage = {input_tokens: 21, output_tokens: 9, cache_read_input_tokens: 4, cache_creation_input_tokens: 2};
+      const dusunce = {type: 'thinking', thinking: '', signature: 'sahte-imza'};
+      if (son.includes('[a-ret]')) return yaz(200, {type: 'message', role: 'assistant', model: g.model, content: [], stop_reason: 'refusal',
+        stop_details: {type: 'refusal', category: 'cyber'}, usage});
+      if (Array.isArray(g.tools) && g.tools.length && !son.includes('tool_result')) {
+        return yaz(200, {type: 'message', role: 'assistant', model: g.model, stop_reason: 'tool_use', usage,
+          content: [dusunce, {type: 'text', text: 'Bakıyorum.'}, {type: 'tool_use', id: 'toolu_01Sahte', name: g.tools[0].name, input: {belge_no: 'ABC2026000000123', adet: 3}}]});
+      }
+      return yaz(200, {type: 'message', role: 'assistant', model: g.model, stop_reason: 'end_turn', usage, content: [dusunce, {type: 'text', text: 'Merhaba.'}]});
+    });
+  });
+  await new Promise((ok, red) => { sunucu.once('error', red); sunucu.listen(SAHTE_PORT, '127.0.0.1', ok); });
+  try {
+    const O = yeniOfis(), tok = belirtec(O);
+    const opus = {saglayici: 'anthropic', model: 'claude-opus-5-5', en_az_cikti: 4096, en_fazla_cikti: 16000, caba: 'medium'};
+    const y = await yonetimOfis({ofis: O, profiller: {'kaos-muhakeme': opus, 'kaos-siniflandirma': {...opus, caba: 'low'}}, aylik_tavan: 3_000_000});
+    denetle('15 ofis profili ve aylık tavan tek çağrıyla yazılır', y.http === 200 && y.j.profiller?.['kaos-muhakeme']?.model === 'claude-opus-5-5' && y.j.aylik_tavan === 3_000_000);
+
+    // düz metin
+    gelen.length = 0;
+    const r1 = await sohbet(tok, istek('Selam ver.', {temperature: 0.2}));
+    const g1 = gelen.at(-1);
+    denetle('15 düz metin cevabı OpenAI biçiminde, thinking bloğu sızmaz', r1.http === 200 && r1.j?.choices?.[0]?.message?.content === 'Merhaba.'
+      && r1.j.choices[0].finish_reason === 'stop' && !JSON.stringify(r1.j).includes('sahte-imza'), JSON.stringify(r1.j)?.slice(0, 300));
+    denetle('15 cevap gerçek modeli söyler', r1.j?.model === 'anthropic/claude-opus-5-5', r1.j?.model);
+    denetle('15 istek Messages API biçiminde: x-api-key, anthropic-version, system yukarıda',
+      g1?.yol === '/v1/messages' && g1.basliklar['x-api-key'] === 'yerel-deneme-anahtari' && /^\d{4}-\d{2}-\d{2}$/.test(g1.basliklar['anthropic-version'] ?? '')
+      && !g1.basliklar.authorization && g1.govde.system === 'Kısa cevap ver.' && g1.govde.messages?.length === 1 && g1.govde.messages[0].role === 'user',
+      JSON.stringify(g1?.govde)?.slice(0, 300));
+    denetle('15 temperature/thinking/tool_choice gönderilmez, model profilden', g1 && !('temperature' in g1.govde) && !('thinking' in g1.govde)
+      && !('tool_choice' in g1.govde) && g1.govde.model === 'claude-opus-5-5');
+    denetle('15 max_tokens tabanı (en_az_cikti) ve çaba uygulanır', g1?.govde.max_tokens === 4096 && g1.govde.output_config?.effort === 'medium', JSON.stringify(g1?.govde));
+    denetle('15 kullanım: giriş = girdi + önbellek okuma + yazma, çıkış düşünme dahil', r1.j?.usage?.prompt_tokens === 27 && r1.j.usage.completion_tokens === 9
+      && r1.j.usage.prompt_tokens_details?.cached_tokens === 4 && r1.j.usage.prompt_tokens_details?.cache_creation_input_tokens === 2, JSON.stringify(r1.j?.usage));
+    denetle('15 aylık tavanla kalan başlığı döner', Number(r1.h.get('X-KAOS-Kalan')) > 0 && Number(r1.h.get('X-KAOS-Kalan')) < 3_000_000);
+
+    // araç çağrısı
+    gelen.length = 0;
+    const r2 = await sohbet(tok, istek('ABC2026000000123 kayıtlı mı?', {tools: [arac], max_tokens: 99_999}));
+    const g2 = gelen.at(-1), tc = r2.j?.choices?.[0]?.message?.tool_calls?.[0];
+    denetle('15 araç tanımı input_schema olarak çevrilir', g2?.govde.tools?.[0]?.name === 'belge_ara' && g2.govde.tools[0].input_schema?.required?.[0] === 'belge_no' && !g2.govde.tools[0].function);
+    denetle('15 max_tokens profil tavanını aşamaz', g2?.govde.max_tokens === 16000, String(g2?.govde.max_tokens));
+    denetle('15 tool_use → OpenAI tool_calls (kimlik korunur, girdi JSON metni)', r2.http === 200 && tc?.type === 'function' && tc.id === 'toolu_01Sahte'
+      && tc.function?.name === 'belge_ara' && JSON.parse(tc.function.arguments).adet === 3 && r2.j.choices[0].finish_reason === 'tool_calls'
+      && r2.j.choices[0].message.content === 'Bakıyorum.', JSON.stringify(r2.j)?.slice(0, 400));
+
+    // araç sonucu turu (geçidin kendisi taşır; çekirdek bugün tek atımlık)
+    gelen.length = 0;
+    const r3 = await sohbet(tok, {model: 'kaos-muhakeme', max_tokens: 100, tools: [arac], messages: [
+      {role: 'system', content: 'S1'}, {role: 'user', content: 'soru'},
+      {role: 'assistant', content: null, tool_calls: [{id: 'toolu_01Sahte', type: 'function', function: {name: 'belge_ara', arguments: '{"belge_no":"X"}'}},
+                                                      {id: 'toolu_02Sahte', type: 'function', function: {name: 'belge_ara', arguments: '{"belge_no":"Y"}'}}]},
+      {role: 'tool', tool_call_id: 'toolu_01Sahte', content: 'kayıtlı'}, {role: 'tool', tool_call_id: 'toolu_02Sahte', content: 'yok'},
+      {role: 'system', content: 'S2'}]});
+    const m3 = gelen.at(-1)?.govde.messages ?? [];
+    denetle('15 assistant tool_calls → tool_use, tool → tek user mesajında tool_result, system birleşir', r3.http === 200
+      && m3.length === 3 && m3[1].role === 'assistant' && m3[1].content.map(b => b.type).join() === 'tool_use,tool_use' && m3[1].content[0].input.belge_no === 'X'
+      && m3[2].role === 'user' && m3[2].content.length === 2 && m3[2].content[1].tool_use_id === 'toolu_02Sahte' && gelen.at(-1).govde.system === 'S1\nS2',
+      JSON.stringify(gelen.at(-1)?.govde)?.slice(0, 500));
+
+    // hata sınıfları
+    const e429 = await sohbet(tok, istek('[a-429]'));
+    denetle('15 sağlayıcı 429 → 429 saglayici_kota + Retry-After', e429.http === 429 && e429.kod === 'saglayici_kota' && e429.h.has('Retry-After'));
+    const e500 = await sohbet(tok, istek('[a-500]')), e529 = await sohbet(tok, istek('[a-529]'));
+    denetle('15 sağlayıcı 500/529 → 503 saglayici + Retry-After', e500.http === 503 && e500.kod === 'saglayici' && e529.http === 503 && e529.kod === 'saglayici' && e529.h.has('Retry-After'));
+    denetle('15 sağlayıcının hata gövdesi ofise aktarılmaz', !JSON.stringify([e429.j, e500.j, e529.j]).includes('gizli'));
+    const e400 = await sohbet(tok, istek('[a-400]'));
+    denetle('15 sağlayıcı 400 → 400 istek', e400.http === 400 && e400.kod === 'istek');
+    const ret = await sohbet(tok, istek('[a-ret]'));
+    denetle('15 model reddi (refusal) → 400 icerik', ret.http === 400 && ret.kod === 'icerik', JSON.stringify(ret.j));
+
+    // anahtar yok
+    const P = yeniOfis();
+    await yonetimOfis({ofis: P, profiller: {'kaos-muhakeme': {saglayici: 'anthropic-anahtarsiz', model: 'claude-opus-5-5'}}});
+    const ay = await sohbet(belirtec(P), istek('a'));
+    denetle('15 anahtar yoksa çökmez: 503 yapilandirma "model yapılandırılmamış" + Retry-After', ay.http === 503 && ay.kod === 'yapilandirma'
+      && /yapılandırılmamış/.test(ay.j?.error?.message ?? '') && ay.h.has('Retry-After'), JSON.stringify(ay.j));
+    const T = yeniOfis();
+    await yonetimOfis({ofis: T, profiller: {'kaos-muhakeme': {saglayici: 'tanimsiz-saglayici', model: 'x'}}});
+    denetle('15 tanımsız sağlayıcı da 503 yapilandirma', (await sohbet(belirtec(T), istek('a'))).kod === 'yapilandirma');
+
+    // sayaç
+    const k = await kullanim(O);
+    const sa = k.j?.gunluk?.find(s => s.takma === 'kaos-muhakeme');
+    denetle('15 sayaç: 3 başarılı, 5 hatalı; ret dahil faturalanan belirteç sayılır', sa?.model === 'anthropic/claude-opus-5-5' && sa.cagri === 3 && sa.hata === 5
+      && sa.giris === 27 * 4 && sa.cikis === 9 * 4 && sa.bilinmeyen === 0, JSON.stringify(k.j?.gunluk));
+
+    // başka ofis değişmedi
+    const baska = await sohbet(belirtec(yeniOfis()), istek('a'));
+    denetle('15 başka ofisin eşlemesi değişmez (sahte/yanki)', baska.http === 200 && baska.j?.model === 'sahte/yanki', baska.j?.model);
+    const eskiA = await sohbet(belirtec(A, 2), istek('a'));
+    denetle('15 önceki ofis (A) eşlemesi değişmez', eskiA.http === 200 && eskiA.j?.model === 'sahte/yanki', eskiA.j?.model);
+
+    // deneme ucu ofis profiliyle
+    const ham = JSON.stringify({takma: 'kaos-muhakeme', ofis: O});
+    const d = await fetch(TABAN + '/v1/yonetim/dene', {method: 'POST', body: ham, headers: {'X-KAOS-Yonetim': yonetimBasligi(ham)}}).then(r => r.json());
+    denetle('15 deneme ucu ofisin eşlemesini (Opus) araç çağrısıyla dener', d.tamam === true && d.model === 'anthropic/claude-opus-5-5' && d.arac_cagirdi === true, JSON.stringify(d).slice(0, 300));
+    const hamP = JSON.stringify({takma: 'kaos-muhakeme', ofis: P});
+    const dP = await fetch(TABAN + '/v1/yonetim/dene', {method: 'POST', body: hamP, headers: {'X-KAOS-Yonetim': yonetimBasligi(hamP)}}).then(r => r.json());
+    denetle('15 deneme ucu anahtar yokluğunu açıkça söyler', dP.tamam === false && dP.kod === 'yapilandirma', JSON.stringify(dP));
+  } finally {
+    await new Promise(ok => sunucu.close(ok));
+  }
 }
 
 console.log(hata ? `SONUÇ: ${hata} hata, ${gecen} geçti` : `SONUÇ: hepsi geçti (${gecen})`);

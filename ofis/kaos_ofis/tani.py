@@ -135,6 +135,9 @@ def calistir(ayar, kimlik: dict | None, eklentiler=None, canli: dict | None = No
                          "yok": "WhatsApp bağlayıcısı kapalı"}.get(k, k), k))
     if not ayar.yetkililer:
         s.append(_satir("yetkililer", KOTU, "yetkili listesi boş: hiçbir mesaj kabul edilmez"))
+    if getattr(ayar, "deneme_ofisi", False):
+        s.append(_satir("deneme_ofisi", BILGI, "panelden deneme ofisi olarak işaretli: Not Defteri deneme aracı ve "
+                        "(ofise özel dosya yoksa) ortak kurallar açık", True))
     return s
 
 

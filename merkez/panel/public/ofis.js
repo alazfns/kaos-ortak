@@ -9,11 +9,13 @@ import {
   onayla, duyur, hataKutusu, bosDurum, yukleniyor, sekmeKlavyesi, kalanSure, odakKoru,
 } from './ui.js';
 import {ofisDurumu, gostergeler, eslemeGoster, paketSurumu} from './durum.js';
+import {ekranBolumu} from './izleme.js';
 
 const BOLUMLER = [
   ['calisma', 'Çalışma', 'canli'],
   ['denetim', 'Denetim', 'tik'],
   ['kullanim', 'Kullanım', 'grafik'],
+  ['ekran', 'Ekran', 'ekran'],
   ['cihaz', 'Cihaz', 'cihaz'],
 ];
 const MOBIL = [
@@ -177,6 +179,8 @@ export function ofisEkrani(ofisId, ilkBolum) {
   el.denetim = h('div', {class: 'bolum-ic'});
   el.kullanim = h('div', {class: 'bolum-ic'});
   el.cihaz = h('div', {class: 'bolum-ic'});
+  // Ekran bölümü kendi modülünde (izleme.js); kapı ve komut yolu buradan verilir.
+  const ekranB = ekranBolumu({kapi: {ekran: ac => kapi.ekran(ac)}, komutGonder: ad => komutGonder(ad), detay: () => S.detay});
 
   const bolumSekme = BOLUMLER.map(([k, ad, s]) =>
     h('a', {role: 'tab', class: 'sekme', id: `t-${k}`, href: `#/ofis/${ofisId}${k === 'calisma' ? '' : '/' + k}`, 'aria-controls': `bolum-${k}`}, ik(s), ad),
@@ -195,6 +199,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
       mobilListe, h('div', {class: 'calisma-izgara'}, el.gorevPanel, el.canliPanel, el.sohbetPanel)),
     denetim: h('div', {class: 'bolum', id: 'bolum-denetim', role: 'tabpanel', 'aria-labelledby': 't-denetim'}, el.denetim),
     kullanim: h('div', {class: 'bolum', id: 'bolum-kullanim', role: 'tabpanel', 'aria-labelledby': 't-kullanim'}, el.kullanim),
+    ekran: h('div', {class: 'bolum', id: 'bolum-ekran', role: 'tabpanel', 'aria-labelledby': 't-ekran'}, ekranB.kok),
     cihaz: h('div', {class: 'bolum', id: 'bolum-cihaz', role: 'tabpanel', 'aria-labelledby': 't-cihaz'}, el.cihaz),
   };
 
@@ -334,6 +339,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
     cizYaziNot();
     cizUyari();
     if (S.bolum === 'cihaz') cizCihaz();
+    if (S.bolum === 'ekran') ekranB.yenile();
   }
 
   // ---------------------------------------------------------------- başlık, şerit, kapı, acil
@@ -517,6 +523,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
     cizAcil();
     if (S.gorev) cizGorevEylem();
     if (S.bolum === 'cihaz') cizCihaz();
+    if (S.bolum === 'ekran') ekranB.yenile();
   }
 
   // ---------------------------------------------------------------- kapı olayları
@@ -585,6 +592,9 @@ export function ofisEkrani(ofisId, ilkBolum) {
       }
       case 'evt':
         canliOlay(e.k, e.v);
+        return;
+      case 'kare':
+        ekranB.olay(e);
         return;
       case 'error':
         if (e.code === 'rate-limited') uyariGoster('Çok hızlı mesaj gönderildi; kapı bir dakika bekletiyor.');
@@ -701,6 +711,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
       S.detay.tani = veri.ozet ?? veri;
       S.detay.tani_zaman = t;
       if (S.bolum === 'cihaz') cizCihaz();
+      if (S.bolum === 'ekran') ekranB.yenile();
       return;
     }
     if (tur === 'durum' && S.detay) {
@@ -1649,6 +1660,8 @@ export function ofisEkrani(ofisId, ilkBolum) {
     if (S.bolum === 'denetim') cizDenetim();
     if (S.bolum === 'kullanim') cizKullanim();
     if (S.bolum === 'cihaz') cizCihaz();
+    if (S.bolum === 'ekran') ekranB.goster();
+    else if (onceki === 'ekran') ekranB.gizle();
     // Gizli bölümün kaydırma konumu tutulmaz: çalışma bölümüne dönüşte sohbet ve adımlar en sondan açılır.
     if (S.bolum === 'calisma' && onceki !== 'calisma') {
       kaydirAlta(true);
@@ -1682,6 +1695,7 @@ export function ofisEkrani(ofisId, ilkBolum) {
     kapat() {
       S.kapali = true;
       clearTimeout(varlikZaman);
+      ekranB.kapat();
       kapi.durdur();
     },
   };

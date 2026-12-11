@@ -29,6 +29,9 @@ class Ayar:
     yalniz_izle: bool = False
     # Tetikçi kuralları (tetikci.py): verilmeyen alan varsayılanda kalır. Ör. {"takildi": {"en_fazla": 1}, "acik": false}
     tetikci: dict = field(default_factory=dict)
+    # Gelen mesajın sınıflandırılmasında "iş" tanımına eklenen kısa metin (ör. deneme ofisinde Not Defteri isteği de iştir).
+    # Boşsa sınıflandırma değişmez. Ofis servisi doldurur; gerçek ofiste boştur.
+    ek_is_tanimi: str = ""
 
     @classmethod
     def dosyadan(cls, yol: str) -> "Ayar":
