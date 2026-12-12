@@ -19,6 +19,7 @@ from kaos_cekirdek.cekirdek import BaskaSurecCalisiyor
 from kaos_cekirdek.model import Cevap, cagri
 from kaos_cekirdek.yurutucu import Yurutucu
 
+from kaos_ofis import selam
 from kaos_ofis import servis as S
 from kaos_ofis.ayarlar import OfisAyari
 from kaos_ofis.panel_istemci import IPTAL, SUNUCU, PanelHatasi
@@ -501,6 +502,75 @@ class Yasam(Taban):
             f.write("x")
         t.join(20)
         self.assertFalse(t.is_alive())
+
+
+class MasaustuSelami(Taban):
+    def klasor(self) -> str:
+        import tempfile
+        return tempfile.mkdtemp(prefix="kaos-selam-")
+
+    def test_deneme_ofisinde_ilk_panel_turunda_bir_kez_yazilir(self):
+        s = self.servis(deneme_ofisi=True)
+        s.selam_klasoru = k = self.klasor()
+        yol = os.path.join(k, selam.DOSYA_ADI)
+        self.assertTrue(s.panel_adimi(), self.gunluk)
+        with open(yol, encoding="utf-8-sig") as f:
+            icerik = f.read()
+        self.assertTrue(icerik.startswith(selam.ISARET))
+        self.assertIn("Örnek Ofis (test)", icerik)
+        self.assertIn("[selam] masaüstüne bırakıldı: KAOS-Merhaba.txt", self.gunluk)
+        os.remove(yol)
+        self.assertTrue(s.panel_adimi())
+        self.assertFalse(os.path.exists(yol), "aynı çalışmada ikinci kez yazılmaz")
+
+    def test_panel_yokken_yazilmaz_baglaninca_yazilir(self):
+        s = self.servis(deneme_ofisi=True)
+        s.selam_klasoru = k = self.klasor()
+        self.panel.bozuk = 50
+        self.assertFalse(s.panel_adimi())
+        self.assertEqual(os.listdir(k), [])
+        self.panel.bozuk = 0
+        self.assertTrue(s.panel_adimi(), self.gunluk)
+        self.assertEqual(os.listdir(k), [selam.DOSYA_ADI])
+
+    def test_gercek_ofiste_varsayilan_kapali_ayarla_acilir(self):
+        s = self.servis()
+        s.selam_klasoru = k = self.klasor()
+        self.assertTrue(s.panel_adimi())
+        self.assertEqual(os.listdir(k), [])
+        s2 = self.servis(masaustu_selam=True)
+        s2.selam_klasoru = k2 = self.klasor()
+        self.assertTrue(s2.panel_adimi())
+        self.assertEqual(os.listdir(k2), [selam.DOSYA_ADI])
+
+    def test_deneme_ofisinde_ayarla_kapatilir(self):
+        s = self.servis(deneme_ofisi=True, masaustu_selam=False)
+        s.selam_klasoru = k = self.klasor()
+        self.assertTrue(s.panel_adimi())
+        self.assertEqual(os.listdir(k), [])
+
+    def test_kullanicinin_ayni_adli_dosyasina_dokunulmaz(self):
+        s = self.servis(deneme_ofisi=True)
+        s.selam_klasoru = k = self.klasor()
+        yol = os.path.join(k, selam.DOSYA_ADI)
+        with open(yol, "w", encoding="utf-8") as f:
+            f.write("kullanıcının kendi notu\n")
+        self.assertTrue(s.panel_adimi(), "selam yazılamasa da panel turu başarılı")
+        with open(yol, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "kullanıcının kendi notu\n")
+        self.assertTrue(any(g.startswith("[selam] bırakılmadı: masaüstünde aynı adlı") for g in self.gunluk))
+
+    def test_kendi_eski_dosyasinin_ustune_yazar(self):
+        k = self.klasor()
+        selam.birak("eski", k)
+        yol = selam.birak("yeni", k)
+        with open(yol, encoding="utf-8-sig") as f:
+            self.assertIn("(yeni)", f.read())
+        self.assertEqual(os.listdir(k), [selam.DOSYA_ADI], "geçici dosya kalmaz")
+
+    def test_klasor_yoksa_acik_hata(self):
+        with self.assertRaises(selam.SelamHatasi):
+            selam.birak("x", os.path.join(self.klasor(), "yok"))
 
 
 if __name__ == "__main__":

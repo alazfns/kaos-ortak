@@ -27,7 +27,7 @@ from kaos_cekirdek.kurallar import sec as kural_sec
 from kaos_cekirdek.model import KALICI, Istek, ModelHatasi, Surucu
 from kaos_cekirdek.standart import standart_araclar
 
-from . import SURUM, eklenti, tani
+from . import SURUM, eklenti, selam, tani
 from .ayarlar import DENEME_ARACI, PANEL_GONDEREN, OfisAyari, guvenli_adres
 from .ekran import EkranAkisi
 from .kapi_istemci import KapiIstemci
@@ -212,6 +212,8 @@ class Servis:
         self.model_durumu = {"son": "bilinmiyor", "sinif": "", "zaman": 0.0}
         self.panel_durumu = {"son": "bilinmiyor", "hata": "", "zaman": 0.0}
         self.iptal_edildi = False
+        self.selam_klasoru: str | None = None   # testler için; None ise kullanıcının gerçek masaüstü
+        self._selam_denendi = False
         self.askida = False
         self._son_durum_imzasi = None
         self._son_durum_bakisi = 0.0
@@ -769,7 +771,27 @@ class Servis:
         if self.panel_durumu["son"] == "hata":
             self.log("[panel] bağlantı yeniden kuruldu")
         self.panel_durumu.update(son="hazir", hata="", zaman=time.time())
+        self._selam_birak()
         return True
+
+    def selam_acik(self) -> bool:
+        a = self.ayar.masaustu_selam
+        return bool(self.ayar.deneme_ofisi if a is None else a)
+
+    def _selam_birak(self) -> None:
+        """Servis açıldıktan sonraki ilk başarılı panel turunda bir kez: masaüstüne selam dosyası (selam.py)."""
+        if self._selam_denendi:
+            return
+        self._selam_denendi = True
+        if not self.selam_acik():
+            return
+        try:
+            yol = selam.birak(self.ayar.ad or "", self.selam_klasoru)
+            self.log(f"[selam] masaüstüne bırakıldı: {os.path.basename(yol)}")
+        except selam.SelamHatasi as h:
+            self.log(f"[selam] bırakılmadı: {h}")
+        except Exception as h:   # selam asla servisi bozmaz
+            self.log(f"[selam] beklenmeyen hata: {h!r}")
 
     def _panel_dongusu(self) -> None:
         hata = 0

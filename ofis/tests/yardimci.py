@@ -17,6 +17,8 @@ import time
 import uuid
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Testler gerçek masaüstüne selam dosyası bırakmasın (selam.py bu klasöre yazar).
+os.environ["KAOS_SELAM_KLASORU"] = tempfile.mkdtemp(prefix="kaos-selam-test-")
 sys.path.insert(0, KOK)
 sys.path.insert(0, os.path.join(os.path.dirname(KOK), "cekirdek"))
 

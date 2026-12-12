@@ -43,6 +43,12 @@ Hepsi `ofis/` klasöründen `python -m kaos_ofis <komut>` ile çalışır. Veri 
 `masaustu` (`{"kip": "ayni_oturum"}` ya da `"yurutucu"`), `model` (takma adlar), `canli_ayrinti`, `kalp_sn`,
 `cekirdek` (çekirdek `Ayar` alanlarını geçersiz kılar).
 
+**Masaüstü selamı** (`kaos_ofis/selam.py`): servis açıldıktan sonra panele ilk kez bağlandığında kullanıcının masaüstüne
+`KAOS-Merhaba.txt` bırakır ("bot bu bilgisayarda çalışıyor ve panele bağlı" işareti). Her açılışta bir kez yazılır;
+bağlantı kopup gelince tekrar yazılmaz. Yalnız o tek dosyaya dokunur; aynı adlı ama bizim olmayan bir dosya varsa üstüne
+yazmaz. Oturum 0'da (Windows hizmeti) çalışmaz. Ayar `"masaustu_selam": true | false`; yazılmamışsa deneme ofisinde
+açık, gerçek ofiste kapalı.
+
 **İlk hafta "yalnız izle"** (`"yalniz_izle": true`, varsayılan kapalı; `cekirdek` bölümü bunu kapatamaz): bot muhasebe programına
 yazmaz (yazma araçlarının tek geçidi çekirdekte `dongu.py` `_calistir_ic`: araç hiç çalıştırılmaz, programı yalnız okur ve
 `side_effects` tablosuna `yapardim` kaydı yazar; kalem 4. sınıfa, "yetkilinin üstlendiği", alınır, iş "tamamlandı" sayılmaz).

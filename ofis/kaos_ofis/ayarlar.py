@@ -68,6 +68,8 @@ class OfisAyari:
     # Panelin eşleşme cevabından gelir (yönetici işaretler); her eşleşmede panelin o anki değeriyle yeniden yazılır.
     # True: DENEME_ARACI yüklenir, ofise özel kural dosyası yoksa ORTAK_KURALLAR yüklenir. Gerçek ofiste False.
     deneme_ofisi: bool = False
+    # Panele ilk bağlanınca masaüstüne `KAOS-Merhaba.txt` (selam.py). None: deneme ofisinde açık, gerçek ofiste kapalı.
+    masaustu_selam: bool | None = None
     # Masaüstü araçları (Luca/ETA) nerede çalışır?
     #   ayni_oturum: servis kullanıcının açık oturumunda çalışıyor, araçlar doğrudan çağrılır (varsayılan).
     #   yurutucu:    servis ayrı oturumda (Windows hizmeti); araçlar kullanıcı oturumundaki yürütücüye gider.
