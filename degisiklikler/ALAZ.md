@@ -6,8 +6,8 @@ En yeni kayıt en üstte. Biçim `AGENTS.md` içinde. Bu dosyaya yalnız Alaz ta
 - Dosyalar: `ofis/kaos_ofis/selam.py` (yeni), `ofis/kaos_ofis/servis.py`, `ofis/kaos_ofis/ayarlar.py`, `ofis/tests/test_servis.py`, `ofis/tests/yardimci.py`, `ofis/README.md`
 - Ne: Servis açıldıktan sonraki ilk başarılı panel turunda kullanıcının masaüstüne (OneDrive'a taşınmışsa oraya) bir kez `KAOS-Merhaba.txt` yazar ("bot çalışıyor, panele bağlı" + ofis adı + saat). Bağlantı kopup gelince tekrar yazmaz. Yalnız o tek dosyaya dokunur; aynı adlı başka bir dosya varsa üstüne yazmaz; oturum 0'da yazmaz. Ayar `ofis.json` `masaustu_selam`; yazılmamışsa deneme ofisinde açık, gerçek ofiste kapalı. Testler `KAOS_SELAM_KLASORU` ile geçici klasöre yazar.
 - Neden: Alaz'ın isteği (13 Ara): yan bilgisayarda bot başlayınca masaüstüne "Merhaba" bıraksın; uzaktan kurulumla birlikte denensin.
-- Doğrulama: `test_servis.MasaustuSelami` 7/7. Bu bilgisayarda masaüstü yolu doğru çözülüyor (`C:\Users\...\Desktop`). Paket `2026.12.13` (`bf0136f`) üretildi, `selam.py` içinde. **Denenmedi:** bütün ofis test takımı bu değişiklikten sonra (Alaz gerek yok dedi); panel yayını; yan bilgisayarda uzaktan kurulum ve selam dosyası.
-- Durum: açık / devam ediyor (panel yayını ve yan bilgisayar denemesi bekliyor).
+- Doğrulama: `test_servis.MasaustuSelami` 7/7. Bu bilgisayarda masaüstü yolu doğru çözülüyor (`C:\Users\...\Desktop`). Paket `2026.12.13` (`bf0136f`) üretildi, `selam.py` içinde. Panel yayınlandı (kaos-panel `85f3deac`); `/indir/paket.json` yeni paketi gösteriyor, zip 200. "Alaz PC deneme" (`80f563e8`) deneme ofisi yapıldı, ona aktivasyon kodlu uzaktan kurulum bağlantısı üretildi (kod Alaz'da). **Denenmedi:** bütün ofis test takımı bu değişiklikten sonra (Alaz gerek yok dedi); yan bilgisayarda uzaktan kurulum ve selam dosyası.
+- Durum: açık / devam ediyor (yan bilgisayar denemesi bekliyor).
 
 ## 2026-12-11 21:00 · [Alaz] canlıya alındı: durma bildirimi + tüketim düzeltmeleri; panel `kaos.tadilatyap.com` adresinde
 - Dosyalar: `merkez/panel/wrangler.jsonc` (`workers_dev: true`, `preview_urls: false`); gerisi yayın.
